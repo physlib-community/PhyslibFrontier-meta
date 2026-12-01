@@ -51,7 +51,7 @@ const filterGroups = Array.from(goalFilters.querySelectorAll(".goal-filter-group
   const buttons = [...group.querySelectorAll("button[data-facet]")];
   return {
     name: buttons[0].dataset.facet,
-    label: group.querySelector(".goal-filter-label").textContent,
+    label: document.getElementById(group.getAttribute("aria-labelledby")).textContent,
     labels: new Map(buttons.map((button) => {
       const short = button.textContent.trim();
       return [button.value, { short, full: button.getAttribute("aria-label") ?? short }];

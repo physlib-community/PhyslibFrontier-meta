@@ -93,3 +93,5 @@ The non-vendored source paths are relative to the ProjectTheoria checkout. Arena
 - Tab through links, chips, and pagers. Check visible focus, accessible arrow names, disabled ends, and the page count after paging.
 - Open direct links and use browser back and forward. Verify the active navigation link and that each visible page has one title.
 - If a served stylesheet changes, update its version query where it is loaded, then reload and confirm the changed stylesheet is the one the browser received.
+
+Goals uses the Physics & Prompts group selector. Place the active chip panel above the row of `site-filter-tabs` radio labels and the comment sort. Keep one panel visible. Switching groups preserves selected chips. On phones the active chips scroll horizontally.
