@@ -1,0 +1,41 @@
+"""Build an isolated read-only preview fixture in a new directory."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from board import Board
+from workers import Workers
+
+
+def seed(directory, roadmaps):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    board = Board(directory / "board.sqlite3")
+    workers = Workers(directory / "board-workers.sqlite3")
+    for key, ticket in roadmaps.items():
+        owner = "preview-author"
+        with closing(board.connect()) as conn, conn:
+            conn.execute("""
+                INSERT INTO goals (id, title, category, description, evidence, author_voter, source_label, source_url)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (key, ticket["title"], ticket["category"], ticket["broad"], "", owner,
+                  ticket["source"]["title"], ticket["source"]["url"]))
+            board._save_revision(conn, key, None)
+        board.add_direction(owner, key, ticket["comment"], question_revision=1)
+        board.edit_goal(owner, key, ticket["title"], ticket["category"], ticket["question"], ticket["evidence"],
+                        queued=key in ("preview-amps", "preview-compactification"), revision=1)
+        if key != "preview-null-cone":
+            board.add_direction(owner, key, ticket["alternative"], question_revision=2)
+        if key == "preview-compactification":
+            board.add_direction(owner, key, ticket["review"], question_revision=2)
+            invitation = workers.invite(key, revision=2, brief=ticket["question"], owner="Example contributor")
+            workers.report(invitation["pairing_code"], {"name": "Example agent", "status": "blocked",
+                           "summary": "Illustrative report: waiting for the character-table convention before comparing multiplicities."})
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, help="New directory for sample state")
+    seed(parser.parse_args().directory, json.load(sys.stdin))

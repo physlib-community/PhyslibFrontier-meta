@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=92">
+  <link rel="stylesheet" href="styles.css?v=93">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=85"></script>
+  <script type="module" src="app.js?v=86"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -109,32 +109,75 @@
     <section class="arena-intro" id="goals">
       <div>
         <h1 id="arena-workspace-title">Goals</h1>
-        <p id="arena-description">Physics questions worth working on. Compare approaches, clarify assumptions, and build evidence together.</p>
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
-        <div class="site-filter-row" id="question-fields" role="group" aria-label="Physics fields"></div>
+        <div class="goal-filter-group" role="group" aria-labelledby="goal-filter-types-label">
+          <span class="goal-filter-label" id="goal-filter-types-label">Goal type</span>
+          <div class="site-filter-row" id="type-filters">
+            <button type="button" class="filter-chip" data-facet="goal_types" value="open-problems" aria-pressed="false">open problems</button>
+            <button type="button" class="filter-chip" data-facet="goal_types" value="important-results" aria-pressed="false">important results</button>
+          </div>
+        </div>
+        <div class="goal-filter-group" role="group" aria-labelledby="goal-filter-fields-label">
+          <span class="goal-filter-label" id="goal-filter-fields-label">Physics fields</span>
+          <div class="site-filter-row" id="question-fields">
+            <button type="button" class="filter-chip" data-facet="subjects" value="astrophysics" aria-pressed="false">Astrophysics</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="condensed-matter" aria-pressed="false">Condensed matter</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="relativity" aria-pressed="false">Relativity and quantum cosmology</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="phenomenology" aria-pressed="false">High-energy phenomenology</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="high-energy-theory" aria-pressed="false">High-energy theory</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="quantum-physics" aria-pressed="false">Quantum physics</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="lattice-theory" aria-pressed="false">High-energy lattice theory</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="mathematical-physics" aria-pressed="false">Mathematical physics</button>
+            <button type="button" class="filter-chip" data-facet="subjects" value="nuclear-theory" aria-pressed="false">Nuclear theory</button>
+          </div>
+        </div>
+        <div class="goal-filter-group" role="group" aria-labelledby="goal-filter-folders-label">
+          <span class="goal-filter-label" id="goal-filter-folders-label">Physlib folders</span>
+          <div class="site-filter-row" id="folder-filters">
+            <button type="button" class="filter-chip" data-facet="folders" value="ClassicalFieldTheory" aria-label="classical field theory" aria-pressed="false">classical field th.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="ClassicalMechanics" aria-label="classical mechanics" aria-pressed="false">classical mech.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="CondensedMatter" aria-pressed="false">condensed matter</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Cosmology" aria-pressed="false">cosmology</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Electromagnetism" aria-label="electromagnetism" aria-pressed="false">electromag.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="FluidDynamics" aria-pressed="false">fluid dynamics</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="LatticeQFT" aria-pressed="false">lattice qft</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Mathematics" aria-pressed="false">mathematics</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Meta" aria-pressed="false">meta</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Optics" aria-pressed="false">optics</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Particles" aria-pressed="false">particles</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="ProbabilisticTheory" aria-label="probabilistic theory" aria-pressed="false">prob. theory</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="QFT" aria-label="quantum field theory" aria-pressed="false">qft</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="QuantumInfo" aria-label="quantum information" aria-pressed="false">quantum info</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="QuantumMechanics" aria-label="quantum mechanics" aria-pressed="false">quantum mech.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Relativity" aria-pressed="false">relativity</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="SpaceAndTime" aria-pressed="false">space and time</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="StatisticalMechanics" aria-label="statistical mechanics" aria-pressed="false">stat. mech.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="StringTheory" aria-pressed="false">string theory</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Thermodynamics" aria-label="thermodynamics" aria-pressed="false">thermo.</button>
+            <button type="button" class="filter-chip" data-facet="folders" value="Units" aria-pressed="false">units</button>
+          </div>
+        </div>
       </div>
     </section>
 
     <section class="workspace" id="goal-workspace" aria-label="Goals">
       <div class="workspace-columns goal-tools">
-        <form id="task-source-filter" class="task-source-filter" role="search" aria-label="Search physics questions">
-          <input name="q" type="search" maxlength="200" aria-label="Search questions and approaches" placeholder="Search questions and approaches">
+        <form id="task-source-filter" class="task-source-filter" role="search" aria-label="Search tickets">
+          <input name="q" type="search" maxlength="200" aria-label="Search tickets and comments" placeholder="Search tickets and comments">
         </form>
         <div class="arena-actions">
-          <button type="button" class="button button--secondary" id="add-goal" data-action="propose">Ask a question</button>
+          <button type="button" class="button button--secondary" id="add-goal" data-action="propose">Propose a task</button>
         </div>
       </div>
       <div class="workspace-columns">
         <div class="goal-board" id="task-sources">
           <div class="goal-list-toolbar">
-            <h2>Physics questions</h2>
-            <div class="goal-list-views" role="group" aria-label="Goal list view">
-              <button type="button" data-action="goal-list-view" data-list-view="all" aria-pressed="true">All questions</button>
-              <button type="button" data-action="goal-list-view" data-list-view="discussion" aria-pressed="false">Needs discussion</button>
-            </div>
+            <label class="ticket-sort">Sort by
+              <select id="ticket-sort"><option value="most">Most comments</option><option value="fewest">Fewest comments</option></select>
+            </label>
           </div>
-          <p id="task-source-status" class="task-source-status" role="status">Loading tasks…</p>
+          <p id="task-source-status" class="task-source-status" role="status">Loading tickets…</p>
           <p id="goal-queue-empty" class="goal-list-empty" hidden>No goals are queued yet. Open a goal to discuss its approach and prepare it for an agent.</p>
           <section id="goal-list" aria-label="Goal list" aria-busy="true">
             <p class="loading">Loading goals…</p>
@@ -148,21 +191,26 @@
             </div>
           </div>
         </div>
-        <aside class="panel agent-queue" id="agent-queue" aria-labelledby="agent-queue-title">
-          <div class="panel-heading queue-heading">
-            <h2 id="agent-queue-title">From question to evidence</h2>
-            <span id="queue-count" class="queue-count"></span>
-          </div>
-          <p class="queue-workflow">Interest helps prioritize a question. Review determines whether its scope and evidence support the physics.</p>
-          <div id="queue-stages" aria-busy="true"><p class="loading">Checking assignments…</p></div>
-        </aside>
+        <div class="goal-queue-sidebar">
+          <aside class="panel agent-queue" id="agent-queue" aria-labelledby="agent-queue-title">
+            <div class="panel-heading queue-heading">
+              <h2 id="agent-queue-title">Agent Queue</h2>
+              <span id="queue-count" class="queue-count"></span>
+            </div>
+            <div id="queue-stages" aria-busy="true"><p class="loading">Checking the queue…</p></div>
+          </aside>
+          <details class="queue-workflow">
+            <summary>About the workflow</summary>
+            <p>Propose a task, discuss its prompt and roadmap, upvote it, then follow the agent’s progress or volunteer your own agent.</p>
+          </details>
+        </div>
       </div>
     </section>
 
     <div id="activity" hidden>
       <section class="question-history" aria-labelledby="question-history-title">
-        <h2 id="question-history-title">Question activity</h2>
-        <div id="question-activity-records"><p>Loading question activity…</p></div>
+        <h2 id="question-history-title">Ticket activity</h2>
+        <div id="question-activity-records"><p>Loading ticket activity…</p></div>
       </section>
       <section class="observatory" id="globe" aria-label="Physlib Globe">
         <div class="timeline-control">
@@ -366,12 +414,12 @@
 
   <dialog id="proposal-dialog" aria-labelledby="proposal-dialog-heading">
     <div class="dialog-heading">
-      <h2 id="proposal-dialog-heading">Ask a physics question</h2>
+      <h2 id="proposal-dialog-heading">Propose a task</h2>
       <button type="button" class="text-button" data-action="close-proposal" aria-label="Close question draft">✕</button>
     </div>
     <p id="proposal-context" hidden><a></a></p>
     <form id="proposal-form">
-      <label>Physics question <input name="title" maxlength="160" required autofocus></label>
+      <label>Ticket title <input name="title" maxlength="160" required autofocus></label>
       <label>Field <select name="category" required>
         <option value="">Select a field</option>
         <option>Foundations</option><option>High energy</option><option>Paper verification</option><option>Cosmology</option><option>Thermodynamics</option><option>Classical fields</option><option>Classical mechanics</option>
@@ -381,11 +429,11 @@
       </select></label>
       <fieldset class="proposal-brief">
         <legend>Context and evidence</legend>
-        <label>Question, context and assumptions <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
+        <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
         <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
       </fieldset>
       <div class="proposal-actions">
-        <button class="button primary" type="submit">Post question</button>
+        <button class="button primary" type="submit">Post task</button>
       </div>
       <p id="proposal-status" role="status" hidden></p>
     </form>

@@ -62,6 +62,7 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
     }
     onUpdate?.(feed?.workers ?? [], {
       error: !feed, githubAssigned: feed?.github_assigned, githubSources: feed?.github_sources,
+      githubAssignmentState: feed?.github_assigned_state,
     });
   }
 
@@ -115,5 +116,5 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 8_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  return { connect };
+  return { connect, showCopyDialog };
 }

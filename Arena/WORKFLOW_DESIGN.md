@@ -1,39 +1,43 @@
-# Arena workflow from physics question to reviewed evidence
+# Arena ticket workflow from prompt to reviewed evidence
 
-A Goal is a physics question, a result to formalize, or a research objective. Its
-Arena thread brings together the question, competing approaches, the work people
-have agreed to pursue, and the evidence and decisions that follow. A Goal can
-stay open for discussion with no roadmap. A roadmap can produce several
-reviewed results while the original question remains open.
+In **Goals**, choose **Propose a task** to open a ticket for a physics question,
+a claim to check, or a task to undertake. Debate how to frame the prompt on
+the ticket, suggest different approaches, and work out the roadmap together.
+Upvote tickets you want to see move forward.
+
+An agent can pick up ready work, or you can volunteer and claim a task with
+your own agent. Follow progress on the ticket and in the **Agent Queue**.
+Submitted evidence goes through independent checks and physics review. A ticket
+can stay open while people discuss the prompt or review individual results.
 
 ## Workflow at a glance
 
 ```mermaid
 flowchart LR
-    Q["Question and discussion"] --> A["Approach proposed for review"]
-    Q --> B["Alternative approach"]
-    A --> R["Human review of question, approach, and roadmap"]
-    R --> T1["A · Locate the theorem"]
-    T1 --> T2["B · Review its assumptions"]
-    T1 --> T3["C · Review the derivation"]
-    T2 --> T4["D · Assemble the result"]
-    T3 --> T4
-    T4 --> C["Candidate and evidence"]
-    C --> V["Independent checks and physics verdict"]
+    P["Propose a task"] --> Q["Debate the prompt and roadmap on the ticket"]
+    Q --- U["Upvote to signal interest"]
+    Q --> R["Task ready to claim"]
+    R --> A["An agent picks it up"]
+    R --> B["Volunteer and claim with your own agent"]
+    A --> F["Follow progress on the ticket and in the Agent Queue"]
+    B --> F
+    F --> C["Candidate and evidence submitted"]
+    C --> V["Independent checks and physics review"]
     V -->|Request changes| C
-    V -->|Accept within scope| E["Reviewed evidence on the Goal"]
+    V -->|Accept within scope| E["Reviewed evidence on the ticket"]
 ```
 
-The task labels use the oscillator example below. Each dependency unlocks
-work only after the required result has been accepted. A requested change
-returns to the same brief with a new candidate revision.
+Upvotes help prioritize attention. A roadmap can contain parallel work, and
+a dependent task becomes ready after its required results are accepted. A
+requested change returns to the same brief with a new candidate revision.
 
 ## Implementation status
 
 | Stage | What the checkout supports |
 | --- | --- |
-| Baseline at `ce8c7ab` | Native question list and stable Goal links, proposals, interest votes, individual comments under **Approaches & discussion**, and question revision history. Goals can link to an existing source. Activity has a Physlib PR feed and timeline. |
-| This local slice | Question Activity reads native revisions and current comments from the Board. Links open the exact saved revision or the current discussion entry inside its Goal. New comments in the native form record their starting question revision. |
+| Baseline at `ce8c7ab` | Ticket list and stable links, proposals, interest votes, individual comments under **Approaches & discussion**, and prompt revision history. A ticket can link to an existing source. Activity has a Physlib PR feed and timeline. |
+| This local slice | Activity reads native ticket revisions and current comments from the Board. Links open the exact saved revision or the current discussion entry inside its ticket. New comments in the native form record their starting prompt revision. The Goals view can sort all tickets by comment count and shows the existing Agent Queue. |
+| Preview walkthroughs | The cases below use published physics as source material. They show draft approaches and roadmaps with expected outputs and review criteria. Attempts and verdicts belong to the proposed workflow. |
 | Proposed workflow below | Structured approaches, scoped human decisions, versioned roadmaps with dependencies, exact work briefs and leases, candidate and evidence intake, independent checks, result decisions, and publication. These require new records and authorization. |
 
 The Board serves `GET /api/board`, `GET /api/goals/revisions?id=…`, and the
@@ -50,9 +54,9 @@ paths use different stores. [Board](backend/board.py) · [API](backend/server.py
 
 ## Collaborate on the physics prompt
 
-1. **Propose a question.** Provide the physical question, model and domain,
+1. **Open a ticket.** Provide the question, claim, or task, its model and domain,
    assumptions, sources where available, and what would count as an answer.
-   Let an interested reader see the question and discuss it immediately.
+   Let an interested reader see the prompt and discuss it immediately.
    Interest votes help prioritize attention and leave all review decisions
    untouched. Existing issue links can supply context or track implementation.
 2. **Propose an approach.** A participant can turn a discussion contribution into
@@ -80,12 +84,12 @@ paths use different stores. [Board](backend/board.py) · [API](backend/server.py
    its prerequisites and exact handoff are approved.
 
 The native form shows **Comment on revision N** and keeps N fixed while the
-draft is open. The server validates that N belongs to the Goal. Edits preserve
-the starting revision. Old comments and submissions from older clients can
+draft is open. The server validates that N belongs to the same Goal ID. Edits
+preserve the starting revision. Old comments and submissions from older clients can
 have an unknown starting revision. Comments have stable IDs while present
 and expose current text. The Board stores no historical comment bodies.
 
-Add structured approaches as opt-in records linked to the existing Goal.
+Add structured approaches as opt-in records linked to the ticket's Goal ID.
 When a comment is used as a starting point, link the original direction and
 give the approach its own authored wording and revision history. Freeze the
 cited approach text and source references in the reviewed revision. Further
@@ -103,8 +107,8 @@ review. These are patterns from TheoryBench's `tickets.tsx`,
 
 ## Record identities and scope
 
-Use the native Goal ID as the stable public identity. All identifiers in an
-evidence chain are server-issued or validated against existing records. Make
+Use the native Goal ID as the ticket's stable public identity. All identifiers
+in an evidence chain are server-issued or validated against existing records. Make
 the following records additive to the Board. They may share its SQLite
 database during the pilot.
 
@@ -150,15 +154,15 @@ claims through it and flag active work for review.
   and roadmap, an approved brief with valid accepted inputs, and absence of
   an active lease or a submission awaiting decision for the same task identity.
   Interest can rank ready tasks. Relevant blockers, pending checks, and
-  decisions remain visible on the Goal. Progress on one task never becomes a
-  Goal-wide resolution by implication.
+  decisions remain visible on the ticket. Resolving a ticket requires a separate
+  decision tied to its answer criterion.
 - Signed-out readers can copy a published brief without receiving a credential.
   A signed-in volunteer can request a short-lived one-use claim ticket. Core
   rechecks the brief digest, approvals, dependency validity and reservation
-  state when the ticket is redeemed. Consume the ticket and create the lease
-  in one transaction, using a uniqueness constraint on active reservations
+  state when the claim ticket is redeemed. Consume the claim ticket and create
+  the lease in one transaction, using a uniqueness constraint on active reservations
   for the task identity. Support renewal, release, and expiry. A consumed or
-  stale ticket gives an explicit conflict, and a replacement worker receives
+  stale claim ticket gives an explicit conflict, and a replacement worker receives
   a separate attempt. A worker may voluntarily stop. Their progress and
   submitted evidence retain their original provenance.
 - Keep legacy issue and worker entry points for legacy work. A native task in
@@ -216,45 +220,46 @@ submitted but cannot create a verification receipt or a verdict.
 
 ## Arena pages and Activity
 
-The Goals list remains a list of native questions. Show the question, field,
-interest and actual discussion counts, and any review or progress state
-derived from recorded decisions. The detail page opens on the question,
-sources, assumptions and answer criterion. It then shows approaches and
-discussion, versioned roadmap, attempts and evidence, and exact checks and
-decisions as records appear. The ready queue is a view of approved handoffs.
-Questions with open discussion remain discoverable while the queue is empty.
+The Goals view lists tickets and offers a sort by comment count across the
+list. Show each prompt, field, interest and comment counts, and any review or
+progress state derived from recorded decisions. The existing Agent Queue is
+visible in Goals. The ticket detail opens on the prompt, sources, assumptions,
+and answer criterion. It then shows approaches and discussion, a versioned
+roadmap, attempts and evidence, and exact checks and decisions as records
+appear. The proposed ready queue is a view of approved handoffs. Tickets with
+open discussion remain discoverable while that queue is empty.
 
 Keep the existing `#goal-<id>` and issue-backed routes. The local slice uses
 `#question/<id>/revision/<number>` and `#question/<id>/comment/<id>`. Open the
-containing Goal before selecting a revision or discussion entry on direct
+containing ticket before selecting a revision or discussion entry on direct
 load or browser Back. A deep link must open even when a list filter would
 otherwise hide the parent. If a selected comment is removed, show the
-containing question when it remains public. For structured approaches and
-work history, resolve the specific revision within the authorized Goal and
+containing ticket when it remains public. For structured approaches and
+work history, resolve the specific revision within the authorized ticket and
 maintain a revision link alongside the current thread link.
 
 The native Activity lane reads `GET /api/question-activity` independently of
 the Globe and the public PR feed. It shows saved Goal revisions and surviving
 comments, with undated history identified as such. An edited comment projects
 its current text and edit time. Historical comment versions and deletion
-tombstones require new records. A contribution link from a PR to a Goal
+tombstones require new records. A contribution link from a PR to a ticket
 requires an actual relationship. The local AMPS fixture links PR #2193 as
 related work. Linking to a specific approach or comment additionally
-requires that the Goal owns the target. [Arena API](backend/server.py) ·
+requires that the target belongs to the same Goal ID. [Arena API](backend/server.py) ·
 [Repository Activity feed](backend/activity.py)
 
 As reviewed records are added, project attributable events for published
 approaches, roadmap and brief decisions, submissions, verification and
 physics decisions, and promoted artifacts. Give each event a stable record ID,
-time if known, actor display when publishable, and links to the Goal and the
-exact public object. Backlinks on the Goal let a reader trace the same chain
+time if known, actor display when publishable, and links to the ticket and the
+exact public object. Backlinks on the ticket let a reader trace the same chain
 from question to work. Keep the same event ID across refresh and retries.
 Treat GitHub PR metadata as repository history. Requested reviewers, merger
 status, and textual similarity supply no Arena evidence or review.
 
 ## Service boundaries and public data
 
-Arena owns the public question and discussion experience and renders authorized
+Arena owns the public ticket and discussion experience and renders authorized
 projections of work and evidence. The Goals database owns the record and
 decision history. Core validates workflow transitions, coordinates leases
 and handoffs, and assembles review packets. A Writer receives an exact brief
@@ -272,10 +277,10 @@ work on Physlib-frontier, and evidence assembled into GoalEvidence. The
 [execution diagram](public/about-arena-build.png) describes approval, exact
 handoff, independent verification, physicist review, and protected promotion.
 Its issue-centered identity belongs to the earlier [backend plan](backend/GOALS_PLAN.md).
-The native Goal and approved task revisions are the identity of the proposed
+The native Goal ID and approved task revisions are the identity of the proposed
 workflow. External issues, PRs, and local artifacts remain valid inputs.
 
-Publishing a question or comment sends its text to the current public Board.
+Publishing a ticket or comment sends its text to the current public Board.
 Make that visible before submission. Current Board data can include author
 or editor logins and verified positive voter attribution. Keep private drafts
 and candidate artifacts in storage with explicit access controls. Give
@@ -283,7 +288,7 @@ reviewers access to the required revision and record publication consent for
 excerpts, identities, attachments and linked receipts. Apply the same
 visibility checks to direct detail links and to Activity discovery. Use
 explicit public field projections, including for work associated with an
-otherwise public Goal. Keep worker tokens, identity keys, internal endpoints,
+otherwise public ticket. Keep worker tokens, identity keys, internal endpoints,
 private source and log URLs, and unapproved text out of public APIs, copied
 briefs, and Activity. An independently checked private result can display a
 publisher-approved summary and its access limits. A controlled withdrawal
@@ -299,7 +304,7 @@ the decision and dependency history where permitted.
    save, return a conflict with the new head while retaining the draft.
 2. Extend that detail read with the roadmap, task dependencies, blockers,
    and approved briefs. Give dispatch, reservation, and submission a single
-   server-side transaction path. A ticket, lease, or retry key must be scoped
+   server-side transaction path. A claim ticket, lease, or retry key must be scoped
    to the specific operation and record. Generate the queue from that same
    path so its availability agrees with actual claims.
 3. Add authorized writes for candidate submissions, independent receipts,
@@ -308,43 +313,82 @@ the decision and dependency history where permitted.
    checks succeed. Exercise the pilot with existing local fixtures and
    isolated reviewer roles before enabling public workflow writes.
 
-## Example and pilot checks
+## Preview walkthroughs
 
-**Does an ideal harmonic oscillator conserve energy?** Use the example from
-the bundled [demo data](public/goal-demo.js) to exercise the contracts. The
-proposed task is one-dimensional and assumes constant mass and spring
-constant. For a sufficiently smooth trajectory obeying
-`m x'' = -k x`, differentiate `E = m (x')² / 2 + k x² / 2` to obtain
-`E' = x' (m x'' + k x) = 0`. A discussion reply can propose a
-time-translation argument as an alternative. The scope reviewer chooses
-which explanation should be written and preserves the alternative.
+### AMPS premise audit
 
-In the proposed roadmap, task A locates the exact pinned Physlib declaration.
-Tasks B and C use the accepted output of A to explain its actual Lean
-assumptions and trace the energy derivative, respectively. Task D uses both
-accepted outputs to assemble the explanation and verified references. A
-candidate for C that compiles by assuming energy conservation up front fails
-the physics criterion. A candidate that derives conservation under the
-specified equation of motion can satisfy C after review. D stays blocked
-until B and C both supply reviewed outputs. A later damping approach has a
-different equation of motion and requires its own scope. This is an example
-of data the pilot should be able to record. The demo's displayed approval,
-check, and verdict are simulated.
+Preview route `#goal-preview-amps`.
 
-1. Propose a question without a GitHub issue, vote, and post a comment.
-   Confirm direct Goal and discussion links, browser Back, and that Activity
-   links still resolve with the GitHub feed unavailable. Open the former demo
-   link and confirm that it creates no Arena decision, receipt, or activity
-   record. Edit the question while a comment draft is open. Confirm the
-   posted comment retains its starting revision.
+- **Question.** Which physical premises make the entropy argument apply to
+  a single joint state of early radiation (A), a late outgoing mode (B),
+  and its interior partner (C)? Start with the assumptions `S(AB) < S(A)`
+  and `S(BC) = 0` in the strong-subadditivity argument.
+  [AMPS, v4, §2, eq. (2.3)](https://arxiv.org/html/1207.3123v4#S2)
+- **Roadmap.** Pin the joint state and marginals while locating the entropy
+  inequalities. Use the state description to show that purity on `BC` implies
+  factorization across `A` and `BC`. The contradiction uses that intermediate
+  result and the checked entropy inequalities. The discussion distinguishes the
+  paper's physical premises from the lemma's hypotheses.
+- **Evidence and review.** Pair the lemma and its build receipt with the source
+  audit. A physicist can accept a conditional contradiction for the same joint
+  state and leave the modeling assumptions open for discussion.
+
+### Heterotic compactification and the MSSM spectrum
+
+Preview route `#goal-preview-compactification`.
+
+- **Question.** The larger project is to derive the observable spectrum of the
+  paper's heterotic compactification. Start by asking which multiplets of the
+  Spin(10) `10` survive its Wilson-line projection.
+  [Braun, He, Ovrut and Pantev, v3, eqs. (27)–(29)](https://arxiv.org/html/hep-th/0512177v3)
+- **Roadmap.** Review the reported cohomology representations and the Wilson-line
+  character assignments as separate tasks. Their accepted tables feed a
+  finite calculation of invariant multiplicities. The discussion can compare
+  matching inverse characters with averaging over the Wilson-line group and
+  defer a derivation of the bundle cohomology.
+- **Evidence and review.** A contributor can submit an existing character
+  table or calculation for this brief. Independently reproduce the projection
+  from the pinned inputs. A physicist can accept one pair of Higgs doublets and
+  zero color triplets in this sector. Counting matter families and completing
+  the hidden sector remain separate tasks.
+
+### Null-cone quantization and its classical inputs
+
+Preview route `#goal-preview-null-cone`.
+
+- **Question.** Start with one expanding null generator. Can the normalized
+  affine clock to a fixed endpoint area density be shorter than in the
+  shear-free case? This is a classical input to the larger quantization question.
+  [Chandrasekaran, v2, §3.2, eqs. (3.25f)–(3.27)](https://arxiv.org/html/2611.34924v2#S3.SS2)
+- **Roadmap.** State when `v = ρ/ρ_S` is a valid coordinate on the interval
+  from `0 < ε < 1` to `1`. Integrate the focusing equation and derive the
+  lower bound `u* ≥ ρ_S(1 − ε)`. Check when the affine slope can vanish and
+  where the coordinate argument then stops.
+- **Evidence and review.** Independently check the shear-free equality and
+  invariance of the normalized clock under positive affine rescaling. A
+  physicist can accept the classical clock lemma. A subsequent bracket audit
+  can trace how varying that clock moves the cut, then check the boundary
+  terms and canonical normalization. The operator algebra needs separate
+  evidence. [Cut displacement, eq. (A.22)](https://arxiv.org/html/2611.34924v2#A1.SS2) ·
+  [Canonical pairs, Appendix A.4](https://arxiv.org/html/2611.34924v2#A1.SS4)
+
+## Pilot checks
+
+1. Open a ticket without a GitHub issue, vote, and post a comment.
+   Confirm direct ticket and discussion links, browser Back, and that Activity
+   links still resolve with the GitHub feed unavailable. Open each preview
+   route and confirm that it creates no Arena decision, receipt, or activity
+   record. Check that the former demo link still resolves to the real
+   oscillator issue when it is on the board. Edit the question while a comment
+   draft is open. Confirm the posted comment retains its starting revision.
 2. Admit one question revision, endorse one approach, and approve a roadmap
    with a fork and join. Verify an alternative approach retains its discussion.
    Reject a cyclic roadmap. Confirm unresolved prerequisites block the join.
-   Give another Goal many votes, set its legacy queue flag, and attach a
+   Give another ticket many votes, set its legacy queue flag, and attach a
    merged PR with no scoped review. It remains absent from the ready queue.
 3. Copy an exact approved brief. Edit an upstream issue or add a comment and
    confirm the saved brief stays intact. Approve a changed task and confirm an
-   old unredeemed ticket conflicts. Redeem in parallel and confirm one lease.
+   old unredeemed claim ticket conflicts. Redeem in parallel and confirm one lease.
 4. Review one externally authored candidate and one candidate produced under
    a lease. Confirm a green build for a weakened statement earns no positive
    physics verdict, a receipt on a stale commit cannot apply to the new

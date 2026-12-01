@@ -46,3 +46,15 @@ The goals backend owns persistent goal, vote, session, and claim state. The Aren
 The Goals board follows [Joseph Tooby-Smith's mockup](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644046072). PolyMarkov supplied SQLite vote uniqueness, TheoryBench supplied idempotent voting semantics, AlphaBot supplied the goal handoff and activity reference, and [pequalnp](https://pequalnp.com/) supplied the one-click agent entry point.
 
 The Arena adapts the Physlib site's footer, theme, and Globe. See the [footer and theme provenance](vendor-navbar/UPSTREAM.md), [Globe provenance and build instructions](vendor-globe/UPSTREAM.md), and [Geist font license](public/fonts/OFL.txt).
+
+### Read-only roadmap preview
+
+The [worked ticket preview](https://physcode.org/arena/roadmap-preview/#goals) has
+a separate sample board. Its three tickets, discussions and example agent report
+illustrate prompt edits and draft roadmaps. To run it locally, from the repository
+root with Node and Python 3.11:
+
+```sh
+node --input-type=module -e "import {previewRoadmaps} from './Arena/public/preview-roadmaps.js'; console.log(JSON.stringify(previewRoadmaps))" | python3.11 Arena/preview/seed.py Arena/backend/.local/roadmap-preview
+python3.11 Arena/backend/server.py --frontend-dir Arena/public --port 8878 --database Arena/backend/.local/roadmap-preview/board.sqlite3 --public-read-only --public-origin http://127.0.0.1:8878
+```
