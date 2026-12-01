@@ -1,0 +1,314 @@
+"""Track progress reports from agents paired to Arena goals."""
+
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import time
+from urllib.parse import unquote, urlsplit
+
+from github_auth import LOGIN as GITHUB_LOGIN
+
+
+PAIRING_SECONDS = 10 * 60
+ONLINE_SECONDS = 5 * 60
+EVENT_LIMIT = 24
+STATUSES = ('online', 'working', 'evidence-ready', 'blocked', 'done')
+ACTIVE_STATUSES = ('online', 'working', 'blocked')
+REPORT_FIELDS = ('name', 'status', 'summary', 'evidence_url')
+GOAL_ID = re.compile(r'[a-zA-Z0-9_-]{1,128}')
+TOKEN = re.compile(r'oracle_(pair|worker)_[A-Za-z0-9_-]{32}')
+PUBLIC_HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})')
+PRIVATE_SUFFIXES = ('.localhost', '.local', '.lan', '.internal', '.home', '.test', '.invalid', '.example', '.onion', '.arpa')
+
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS worker_pairings (
+    code_hash TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    owner TEXT,
+    owner_github TEXT,
+    revision INTEGER,
+    brief TEXT
+);
+CREATE INDEX IF NOT EXISTS worker_pairings_by_expiry ON worker_pairings(expires_at);
+CREATE TABLE IF NOT EXISTS oracle_workers (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT UNIQUE NOT NULL,
+    goal_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    evidence_url TEXT,
+    claimed_at REAL,
+    updated_at REAL NOT NULL,
+    owner TEXT,
+    owner_github TEXT,
+    revision INTEGER
+);
+CREATE INDEX IF NOT EXISTS oracle_workers_by_goal_updated ON oracle_workers(goal_id, updated_at);
+CREATE TABLE IF NOT EXISTS worker_updates (
+    worker_id TEXT NOT NULL REFERENCES oracle_workers(id),
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    evidence_url TEXT,
+    recorded_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS worker_updates_by_worker ON worker_updates(worker_id);
+'''
+
+
+class WorkerError(ValueError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _timestamp(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def _secret(kind: str) -> str:
+    return f'oracle_{kind}_{secrets.token_urlsafe(24)}'
+
+
+def _digest(secret: str) -> str:
+    return sha256(secret.encode('ascii')).hexdigest()
+
+
+def _text(value: object, label: str, limit: int, *, required: bool = False) -> str:
+    if not isinstance(value, str):
+        raise WorkerError(f'{label} must be text.')
+    value = value.strip()
+    if required and not value:
+        raise WorkerError(f'Enter a {label.lower()}.')
+    if len(value) > limit:
+        raise WorkerError(f'{label} must be {limit} characters or fewer.')
+    if any(ord(char) < 32 or ord(char) == 127 or 0xd800 <= ord(char) <= 0xdfff for char in value):
+        raise WorkerError(f'{label} contains unsupported characters.')
+    if TOKEN.search(unquote(value)):
+        raise WorkerError(f'{label} must not contain a worker credential.')
+    return value
+
+
+def _evidence_url(value: object) -> str | None:
+    if value is None:
+        return None
+    value = _text(value, 'Evidence URL', 1500)
+    if not value:
+        return None
+    error = 'Enter a public HTTPS evidence URL.'
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ''
+        valid = (
+            url.scheme == 'https' and not url.username and not url.password and '@' not in url.netloc
+            and url.port in (None, 443) and len(host) <= 253 and PUBLIC_HOST.fullmatch(host)
+            and not host.endswith(PRIVATE_SUFFIXES) and '\\' not in value
+            and not any(char.isspace() for char in value)
+        )
+    except ValueError:
+        raise WorkerError(error) from None
+    if not valid:
+        raise WorkerError(error)
+    return value
+
+
+def _owner(value: object) -> str | None:
+    return None if value is None else _text(value, 'Human name', 80) or None
+
+
+def _check_fields(payload: dict, *, pairing: bool) -> dict:
+    fields = (*REPORT_FIELDS, 'owner') if pairing else REPORT_FIELDS
+    if not isinstance(payload, dict) or any(field not in fields for field in payload):
+        raise WorkerError('Send a name, status, summary or evidence URL. A human name can only be supplied when pairing.')
+    changes = {}
+    if 'name' in payload:
+        changes['name'] = _text(payload['name'], 'Worker name', 80, required=True)
+    if 'status' in payload:
+        if payload['status'] not in STATUSES:
+            raise WorkerError(f'Choose a status from {", ".join(STATUSES)}.')
+        changes['status'] = payload['status']
+    if 'summary' in payload:
+        changes['summary'] = _text(payload['summary'], 'Summary', 800)
+    if 'evidence_url' in payload:
+        changes['evidence_url'] = _evidence_url(payload['evidence_url'])
+    if 'owner' in payload:
+        changes['owner'] = _owner(payload['owner'])
+    return changes
+
+
+def _public(worker: sqlite3.Row, now: float) -> dict:
+    status = worker['status']
+    active = status != 'done' if worker['revision'] is None else status in ACTIVE_STATUSES
+    claimed_at = worker['claimed_at']
+    return {
+        'id': worker['id'],
+        'goal_id': worker['goal_id'],
+        'owner': worker['owner'],
+        'owner_github': worker['owner_github'],
+        'revision': worker['revision'],
+        **{field: worker[field] for field in REPORT_FIELDS},
+        'claimed_at': _timestamp(claimed_at) if claimed_at is not None else None,
+        'updated_at': _timestamp(worker['updated_at']),
+        'online': active and worker['updated_at'] > now - ONLINE_SECONDS,
+    }
+
+
+class Workers:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as conn, conn:
+            conn.executescript(SCHEMA)
+            conn.execute('BEGIN IMMEDIATE')
+            for table, columns in (
+                ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'brief': 'TEXT'}),
+                ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL'}),
+            ):
+                existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
+                for name, datatype in columns.items():
+                    if name not in existing:
+                        conn.execute(f'ALTER TABLE {table} ADD COLUMN {name} {datatype}')
+                if table == 'oracle_workers' and 'claimed_at' not in existing:
+                    # The first event is recorded in the same transaction as pairing.
+                    conn.execute('''
+                        UPDATE oracle_workers SET claimed_at = (
+                            SELECT recorded_at FROM worker_updates
+                            WHERE worker_id = oracle_workers.id ORDER BY rowid LIMIT 1
+                        )
+                    ''')
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys = ON')
+        return conn
+
+    def invite(self, goal_id: str, *, owner: str | None = None, owner_github: str | None = None, revision: int | None = None,
+               brief: str | None = None) -> dict:
+        if not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id):
+            raise WorkerError('Choose an Arena goal.')
+        if owner_github is not None and (not isinstance(owner_github, str) or not GITHUB_LOGIN.fullmatch(owner_github)):
+            raise WorkerError('Invalid GitHub login.')
+        owner = owner_github or _owner(owner)
+        if revision is not None or brief is not None:
+            if type(revision) is not int or revision < 1 or not isinstance(brief, str) or not brief.strip():
+                raise WorkerError('Choose a saved task revision with a brief.')
+        pairing_code = _secret('pair')
+        now = time.time()
+        expires_at = now + PAIRING_SECONDS
+        with closing(self._connect()) as conn, conn:
+            conn.execute('DELETE FROM worker_pairings WHERE expires_at <= ?', (now,))
+            self._check_active_assignment(conn, goal_id, revision, now)
+            conn.execute('''
+                INSERT INTO worker_pairings (code_hash, goal_id, expires_at, owner, owner_github, revision, brief)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief))
+        return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at)}
+
+    def _check_active_assignment(self, conn: sqlite3.Connection, goal_id: str, revision: int | None,
+                                 now: float) -> None:
+        assignment = conn.execute('''
+            SELECT revision, status FROM oracle_workers
+            WHERE goal_id = ? AND (
+                (revision = ? AND status = 'evidence-ready')
+                OR (updated_at > ? AND (
+                    (revision IS NOT NULL AND status IN (?, ?, ?))
+                    OR (revision IS NULL AND ? IS NOT NULL AND status != 'done')
+                ))
+            )
+            ORDER BY (revision IS NOT NULL AND status = 'evidence-ready') DESC
+            LIMIT 1
+        ''', (goal_id, revision, now - ONLINE_SECONDS, *ACTIVE_STATUSES, revision)).fetchone()
+        if assignment is not None:
+            if assignment['revision'] is not None and assignment['status'] == 'evidence-ready':
+                raise WorkerError('A draft for this task revision is already awaiting review.', 409)
+            raise WorkerError('An agent is already working on this task.', 409)
+
+    def report(self, token: str, payload: dict, *, validate_task=None) -> dict:
+        match = TOKEN.fullmatch(token) if isinstance(token, str) and len(token) < 60 else None
+        if not match:
+            raise WorkerError('Invalid worker credential or pairing code.', 401)
+        changes = _check_fields(payload, pairing=match[1] == 'pair')
+        token_hash = _digest(token)
+        result = {}
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            now = time.time()
+            if match[1] == 'pair':
+                pairing = conn.execute('SELECT * FROM worker_pairings WHERE code_hash = ? AND expires_at > ?',
+                                       (token_hash, now)).fetchone()
+                if pairing is None:
+                    raise WorkerError('Pairing code is invalid, expired or already used.', 401)
+                if 'name' not in changes:
+                    raise WorkerError('Enter a worker name to pair.')
+                goal_id, revision = pairing['goal_id'], pairing['revision']
+                if revision is not None and validate_task is not None:
+                    validate_task(goal_id, revision)
+                self._check_active_assignment(conn, goal_id, revision, now)
+                credential = _secret('worker')
+                worker_id = secrets.token_hex(12)
+                owner = pairing['owner'] or changes.get('owner')
+                conn.execute('''
+                    INSERT INTO oracle_workers (id, token_hash, goal_id, name, status, summary, evidence_url,
+                                                claimed_at, updated_at, owner, owner_github, revision)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (
+                    worker_id, _digest(credential), goal_id, changes['name'], changes.get('status', 'online'),
+                    changes.get('summary', ''), changes.get('evidence_url'), now, now,
+                    owner, pairing['owner_github'], revision,
+                ))
+                conn.execute('DELETE FROM worker_pairings WHERE code_hash = ?', (token_hash,))
+                result['token'] = credential
+                if revision is not None:
+                    result.update(brief=pairing['brief'], revision=revision)
+                changed = True
+            else:
+                previous = conn.execute('SELECT * FROM oracle_workers WHERE token_hash = ?', (token_hash,)).fetchone()
+                if previous is None:
+                    raise WorkerError('Invalid worker credential.', 401)
+                worker_id = previous['id']
+                changed = any(previous[field] != changes[field] for field in changes)
+                if previous['revision'] is not None:
+                    if previous['status'] not in ACTIVE_STATUSES:
+                        if changed:
+                            raise WorkerError('This assignment has ended. Ask your human for a new task prompt.', 409)
+                        return {'worker': _public(previous, now)}
+                    if previous['updated_at'] <= now - ONLINE_SECONDS:
+                        raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
+                values = [changes.get(field, previous[field]) for field in REPORT_FIELDS]
+                conn.execute('UPDATE oracle_workers SET name = ?, status = ?, summary = ?, evidence_url = ?, '
+                             'updated_at = ? WHERE id = ?', (*values, now, worker_id))
+
+            worker = conn.execute('SELECT * FROM oracle_workers WHERE id = ?', (worker_id,)).fetchone()
+            if changed:
+                conn.execute('INSERT INTO worker_updates VALUES (?, ?, ?, ?, ?, ?)',
+                             (worker_id, *(worker[field] for field in REPORT_FIELDS), now))
+            result['worker'] = _public(worker, now)
+        return result
+
+    def get(self) -> dict:
+        now = time.time()
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN')
+            workers = [_public(row, now) for row in conn.execute('''
+                SELECT id, goal_id, name, status, summary, evidence_url, claimed_at, updated_at, owner, owner_github, revision
+                FROM oracle_workers ORDER BY updated_at DESC, id
+            ''')]
+            events = []
+            for row in conn.execute('''
+                SELECT updates.rowid AS id, updates.worker_id, workers.goal_id, workers.owner, workers.owner_github,
+                       workers.revision, updates.name,
+                       updates.status, updates.summary, updates.evidence_url, updates.recorded_at
+                FROM worker_updates AS updates JOIN oracle_workers AS workers ON workers.id = updates.worker_id
+                ORDER BY updates.rowid DESC LIMIT ?
+            ''', (EVENT_LIMIT,)):
+                event = dict(row)
+                event['recorded_at'] = _timestamp(row['recorded_at'])
+                events.append(event)
+        return {'workers': workers, 'events': events, 'checked_at': _timestamp(now)}

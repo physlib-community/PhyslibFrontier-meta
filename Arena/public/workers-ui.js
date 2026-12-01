@@ -1,0 +1,119 @@
+export const agentGuideURL = new URL("agent-guide.txt", location.href).href;
+
+function connectionBrief(goal, invite) {
+  const endpoint = new URL("api/workers/report", location.href);
+  const revision = goal.revision == null ? "" : ` (revision ${goal.revision})`;
+  const lines = [
+    `Help me work on the Physlib Arena task ${JSON.stringify(goal.title)}${revision}.`,
+    `Read and follow the agent guide at ${agentGuideURL}`,
+    "",
+    `Pair before ${invite.expires_at} by making a POST to ${endpoint}`,
+    `Authorization: Bearer ${invite.pairing_code}`,
+    'Content-Type: application/json',
+    '{"name":"your public agent name","status":"working"}',
+    'Include an "owner" display name only if your human wants it shown on Arena.',
+    "",
+    "Use the brief returned by Arena. Keep the pairing code and worker token private.",
+    "Post an empty JSON object to the same URL with the returned token every two minutes while working.",
+    "Show me a draft for review before publishing. Use evidence-ready when the draft is ready for review.",
+  ];
+  if (invite.brief ?? goal.brief) lines.push("", invite.brief ?? goal.brief);
+  return lines.join("\n");
+}
+
+export function workerAge(date, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(date)) / 1000));
+  if (seconds < 5) return "Just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+export function writePreparedBrief(prepared) {
+  if (typeof ClipboardItem !== "function" || !navigator.clipboard?.write) return null;
+  const blob = prepared.then(({ text }) => new Blob([text], { type: "text/plain" }));
+  blob.catch(() => {});
+  try {
+    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).then(() => true, () => false);
+  } catch {
+    return null;
+  }
+}
+
+export function initWorkers({ request, formatDate, announce, onUpdate }) {
+  const dialog = document.querySelector("#worker-dialog");
+  const note = document.querySelector("#worker-invite-note");
+  const brief = document.querySelector("#worker-brief");
+  const copy = dialog.querySelector('[data-worker-action="copy"]');
+  let pending = false;
+  let connecting = false;
+
+  async function refresh() {
+    if (pending) return;
+    pending = true;
+    let feed;
+    try {
+      feed = await request("api/workers");
+    } catch {
+      feed = null;
+    } finally {
+      pending = false;
+    }
+    onUpdate?.(feed?.workers ?? [], {
+      error: !feed, githubAssigned: feed?.github_assigned, githubSources: feed?.github_sources,
+    });
+  }
+
+  function showCopyDialog(text, instruction) {
+    brief.value = text;
+    brief.hidden = false;
+    copy.hidden = false;
+    note.textContent = instruction;
+    dialog.showModal();
+    brief.focus();
+    brief.select();
+  }
+
+  async function connect(goal) {
+    if (!goal || dialog.open || connecting) return;
+    connecting = true;
+    const prepared = request("api/workers/invite", { goal_id: goal.id, revision: goal.revision })
+      .then((invite) => ({ text: connectionBrief(goal, invite), expiresAt: invite.expires_at }));
+    const clipboardWrite = writePreparedBrief(prepared);
+    try {
+      const { text, expiresAt } = await prepared;
+      const copied = clipboardWrite && await clipboardWrite;
+      try {
+        if (!copied) await navigator.clipboard.writeText(text);
+        announce("Copied. Paste it into your agent within 10 minutes.");
+      } catch {
+        showCopyDialog(text, `Copy the selected brief and paste it into your agent before ${formatDate(expiresAt)}.`);
+      }
+    } catch (error) {
+      announce(error.message);
+    } finally {
+      connecting = false;
+    }
+  }
+
+  dialog.addEventListener("click", async (event) => {
+    const action = event.target.closest("button")?.dataset.workerAction;
+    if (action === "close") dialog.close();
+    if (action !== "copy") return;
+    try {
+      await navigator.clipboard.writeText(brief.value);
+      announce("Copied. Paste it into your agent.");
+      dialog.close();
+    } catch {
+      brief.focus();
+      brief.select();
+      note.textContent = "Copy the selected text and paste it into your agent.";
+    }
+  });
+  dialog.addEventListener("close", () => { brief.value = ""; });
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 8_000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  return { connect };
+}
