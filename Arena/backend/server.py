@@ -360,6 +360,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     body = asset.read_bytes()
                     tag = f'"{sha256(body).hexdigest()}"' if path != "/" else None
                     return self.respond(HTTPStatus.OK, mime_type, body, asset_tag=tag)
+            if path == "/api/question-activity":
+                return self.json(HTTPStatus.OK, board.question_activity())
             if path == "/api/activity":
                 refresh = parse_qs(url.query).get("refresh") == ["1"]
                 feed = pr_additions.activity(activity.get(refresh=refresh))
@@ -648,7 +650,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     board.edit_direction(voter, payload.get("id"), payload.get("text"))
                 else:
                     created = board.add_direction(voter, payload.get("goal_id"), payload.get("text"),
-                                                  author_login=user.login if user else None)
+                                                  author_login=user.login if user else None,
+                                                  question_revision=payload.get("question_revision"))
             except PermissionError as error:
                 return self.json(HTTPStatus.FORBIDDEN, {"error": str(error)})
             except TaskCatalogUnavailable as error:

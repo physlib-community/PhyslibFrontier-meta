@@ -218,7 +218,60 @@ function openDraft(sourceId, comment) {
   if (!proposal.open) proposal.showModal();
 }
 
+// Activity links identify a stored record within a question. Existing #goal links
+// continue to open the current question.
+function activityTarget(hash = location.hash) {
+  const match = /^#question\/([^/]+)\/(revision|comment)\/([^/]+)$/.exec(hash);
+  if (!match) return null;
+  try {
+    return { goal: decodeURIComponent(match[1]), kind: match[2], target: decodeURIComponent(match[3]) };
+  } catch {
+    return null;
+  }
+}
+
+async function loadQuestionActivity() {
+  const container = document.getElementById("question-activity-records");
+  try {
+    const { records, has_more } = await request("api/question-activity");
+    const rows = records.map((record) => {
+      const revision = record.kind === "revision";
+      const action = revision ? `Question revision ${record.target}` : record.edited ? "Edited comment" : "Discussion comment";
+      const time = record.recorded_at
+        ? `<time datetime="${escape(record.recorded_at)}">${escape(formatDate(record.recorded_at))}</time>` : "Date unavailable";
+      const url = `#question/${encodeURIComponent(record.goal_id)}/${record.kind}/${encodeURIComponent(record.target)}`;
+      return `<li><small>${escape(action)} · ${time}</small><a href="${escape(url)}">${escape(record.title)}</a>
+        ${record.excerpt ? `<p>${escape(record.excerpt)}</p>` : ""}</li>`;
+    });
+    const expanded = container.querySelector("details")?.open;
+    const extra = rows.length > 4 ? `<details ${expanded ? "open" : ""}><summary>More question activity</summary><ol>${rows.slice(4).join("")}</ol></details>` : "";
+    container.innerHTML = rows.length ? `<ol>${rows.slice(0, 4).join("")}</ol>${extra}${has_more ? "<p>Showing the latest 20 records.</p>" : ""}`
+      : '<p>No question revisions or discussion yet. <a href="#goals">Browse questions</a></p>';
+  } catch {
+    container.innerHTML = '<p>Question activity could not load. <button class="text-button" type="button" data-action="retry-question-activity">Try again</button></p>';
+  }
+}
+
+function scrollToActivityRecord() {
+  const record = activityTarget();
+  if (!record) return;
+  const card = document.getElementById("goal-" + record.goal);
+  const target = record.kind === "revision" ? card?.querySelector(".prompt-history") :
+    document.getElementById("comment-" + record.target);
+  if (target && card?.contains(target)) {
+    target.dataset.activityTarget = "";
+    const focusTarget = target.querySelector("summary") ?? target;
+    if (focusTarget === target) target.tabIndex = -1;
+    focusTarget.focus({ preventScroll: true });
+    target.scrollIntoView();
+  } else {
+    card?.scrollIntoView();
+    announce("This activity record is unavailable.");
+  }
+}
+
 function viewForHash(hash) {
+  if (activityTarget(hash)) return "priorities";
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
   if (["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash) || hash.startsWith("#goal-")) return "priorities";
   if (["#activity", "#globe"].includes(hash)) return "work";
@@ -590,14 +643,18 @@ function goalDetails(goal) {
     ${issuePanel(goal.source_id)}
   </div>`;
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
+  const record = activityTarget();
+  const linkedRevision = record?.goal === goal.id && record.kind === "revision";
+  const draft = directionDrafts.get(goal.id);
+  const commentRevision = draft?.revision ?? goal.revision;
   return `<div class="goal-details" id="details-${id}">
     <div class="prompt-body">
       <h4>Question and assumptions</h4>
       <p>${escape(goal.description || "Add the task scope.")}</p>
       ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
     </div>
-    ${goal.revision > 1 ? `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) ? "open" : ""}>
-      <summary>Edited · revision ${escape(goal.revision)}</summary>
+    ${goal.revision > 1 || linkedRevision ? `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) || linkedRevision ? "open" : ""}>
+      <summary>Question history · revision ${escape(goal.revision)}</summary>
       <div data-revision-list></div>
     </details>` : ""}
     ${taskByline(goal)}
@@ -622,6 +679,7 @@ function goalDetails(goal) {
           ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
           <div class="comment-byline">${direction.author_login ? githubProfile(direction.author_login) : "Contributor"}
             ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
+            ${direction.question_revision ? `<a href="#question/${encodeURIComponent(goal.id)}/revision/${direction.question_revision}">Started on revision ${direction.question_revision}</a>` : ""}
             ${direction.edited_at ? '<span>Edited</span>' : ""}</div>
           ${editingDirection?.id === direction.id ? `<form class="direction-form" data-goal="${id}" data-direction="${escape(direction.id)}">
             <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
@@ -634,10 +692,10 @@ function goalDetails(goal) {
           </div>
         </li>`).join("")}
       </ul>
-      <form class="direction-form" data-goal="${id}">
+      <form class="direction-form" data-goal="${id}" data-revision="${commentRevision}">
         <textarea name="text" rows="1" maxlength="1000" required aria-label="Comment or suggest an approach for ${escape(goal.title)}"
-          placeholder="Suggest an approach, question an assumption, or add a reference…">${escape(directionDrafts.get(goal.id))}</textarea>
-        <button class="button" type="submit">Post comment</button>
+          placeholder="Suggest an approach, question an assumption, or add a reference…">${escape(draft?.text)}</textarea>
+        <button class="button" type="submit">Comment on revision ${commentRevision}</button>
       </form>`}
     </section>
   </div>`;
@@ -658,7 +716,12 @@ async function loadRevisionHistory(details) {
       preview.textContent = [revision.title, revision.description, revision.evidence].filter(Boolean).join("\n\n");
     };
     select.addEventListener("change", showRevision);
-    showRevision();
+    const record = activityTarget();
+    if (record?.goal === details.dataset.goal && record.kind === "revision") {
+      select.selectedIndex = revisions.findIndex((revision) => String(revision.revision) === record.target);
+    }
+    if (select.selectedIndex >= 0) showRevision();
+    else preview.textContent = "This question revision is unavailable.";
     details.dataset.loaded = "ready";
   } catch {
     delete details.dataset.loaded;
@@ -817,6 +880,7 @@ function setView(mode) {
     loadGoals();
   }
   if (working) {
+    loadQuestionActivity();
     globeUI.show();
     issuesModule ||= import("./issue-picker.js?v=7").then(({ initIssuePicker }) => initIssuePicker({ request, announce }));
     issuesModule.then((showIssues) => showIssues()).catch(() => {});
@@ -885,7 +949,8 @@ async function loadGoals() {
     goals = board.goals;
     if (location.hash === "#demo-goal") openFormerDemo();
     renderGoals();
-    if (location.hash.startsWith("#goal-")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    if (activityTarget()) scrollToActivityRecord();
+    else if (location.hash.startsWith("#goal-")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   } catch {
     goalList.setAttribute("aria-busy", "false");
     goalList.innerHTML = '<p class="loading">Goals could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
@@ -931,6 +996,7 @@ document.addEventListener("click", async (event) => {
     renderGoals();
     return;
   }
+  if (action === "retry-question-activity") return loadQuestionActivity();
   if (action === "retry-goals") return loadGoals();
   if (action === "retry-sources") return loadTaskSources(taskSourceOffset, taskSourceBack);
   if (action === "issue-editor") {
@@ -1015,7 +1081,7 @@ document.addEventListener("click", async (event) => {
       goals = board.goals;
       const goal = goals.find((item) => item.id === board.created);
       if (goal && editable(goal)) {
-        if (commentDraft) directionDrafts.set(goal.id, commentDraft);
+        if (commentDraft) directionDrafts.set(goal.id, { text: commentDraft, revision: goal.revision });
         editInPlace(goal);
       }
       else announce("This goal’s prompt is already owned by another contributor.");
@@ -1178,7 +1244,15 @@ goalList.addEventListener("input", (event) => {
   const form = event.target.closest(".direction-form");
   if (!form) return;
   if (form.dataset.direction && editingDirection?.id === form.dataset.direction) editingDirection.text = event.target.value;
-  else directionDrafts.set(form.dataset.goal, event.target.value);
+  else if (event.target.value) directionDrafts.set(form.dataset.goal, { text: event.target.value, revision: Number(form.dataset.revision) });
+  else {
+    directionDrafts.delete(form.dataset.goal);
+    const current = goals.find((goal) => goal.id === form.dataset.goal);
+    if (current) {
+      form.dataset.revision = String(current.revision);
+      form.querySelector('[type="submit"]').textContent = `Comment on revision ${current.revision}`;
+    }
+  }
 });
 
 goalList.addEventListener("toggle", (event) => {
@@ -1344,7 +1418,7 @@ document.addEventListener("submit", async (event) => {
     const board = isGoalEdit
       ? await request("api/goals/edit", { ...data, id: goalId, category: inlineEdit.category, revision: inlineEdit.revision, queued: inlineEdit.queued })
       : directionId ? await request("api/directions/edit", { id: directionId, text: data.text })
-        : await request("api/directions", { ...data, goal_id: goalId });
+        : await request("api/directions", { ...data, goal_id: goalId, question_revision: Number(form.dataset.revision) });
     if (isGoalEdit) inlineEdit = null;
     else {
       if (directionId) editingDirection = null;
@@ -1404,13 +1478,15 @@ function openFormerDemo() {
 function applyLocation() {
   if (location.hash === "#demo-goal" && goals.length) openFormerDemo();
   const fragment = location.hash;
-  if (fragment.startsWith("#goal-")) {
-    openGoal = fragment.slice(6);
+  const record = activityTarget(fragment);
+  const boardAlreadyStarted = Boolean(workerUI);
+  if (record || fragment.startsWith("#goal-")) {
+    openGoal = record ? record.goal : fragment.slice(6);
     openSource = null;
     questionField = "";
     goalListView = "all";
     taskSourceFilter.reset();
-    renderGoals();
+    if (!record) renderGoals();
   } else if (fragment === "#goals" && openGoal) {
     openGoal = null;
     renderGoals();
@@ -1420,6 +1496,12 @@ function applyLocation() {
   if (requested === "about") {
     const targetId = fragment === "#arena-workflow" ? "about-design" : fragment.slice(1);
     setAboutSection(aboutLinks.has(targetId) ? targetId : "about-idea");
+  }
+  // Activity can see a newer revision or discussion than the board cached in this tab.
+  // The initial setView already starts this request on a direct visit.
+  if (record) {
+    if (boardAlreadyStarted) loadGoals();
+    return;
   }
   if (fragment === "#workers" && document.querySelector("#workers")?.hidden) goalList.scrollIntoView();
   else if (fragment) document.getElementById(fragment === "#arena-workflow" ? "about-design" : fragment.slice(1))?.scrollIntoView();
@@ -1438,6 +1520,9 @@ setInterval(async () => {
         JSON.stringify(current) === JSON.stringify(board.goals)) return;
     goals = board.goals;
     renderGoals();
+    if (view === "work" && !document.getElementById("question-activity-records").contains(document.activeElement)) {
+      loadQuestionActivity();
+    }
   } catch {
     // Keep the last board visible until the next successful refresh.
   }

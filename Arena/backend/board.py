@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS directions (
     author_voter TEXT,
     author_login TEXT,
     created_at TEXT,
-    edited_at TEXT
+    edited_at TEXT,
+    question_revision INTEGER
 );
 CREATE TABLE IF NOT EXISTS goal_revisions (
     goal_id TEXT NOT NULL REFERENCES goals(id),
@@ -113,7 +114,7 @@ def check_ready(description: str, evidence: str) -> None:
 
 
 def check_revision(revision: int | None) -> None:
-    if revision is not None and (type(revision) is not int or revision < 1):
+    if revision is not None and (type(revision) is not int or not 1 <= revision <= 2**63 - 1):
         raise ValueError('Choose a valid goal revision.')
 
 
@@ -193,6 +194,8 @@ class Board:
             for column in ('author_voter', 'author_login', 'created_at', 'edited_at'):
                 if column not in direction_columns:
                     conn.execute(f'ALTER TABLE directions ADD COLUMN {column} TEXT')
+            if 'question_revision' not in direction_columns:
+                conn.execute('ALTER TABLE directions ADD COLUMN question_revision INTEGER')
             revision_columns = {column['name'] for column in conn.execute('PRAGMA table_info(goal_revisions)')}
             if 'editor_login' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
@@ -241,6 +244,7 @@ class Board:
                     'author_login': row['author_login'],
                     'created_at': row['created_at'],
                     'edited_at': row['edited_at'],
+                    'question_revision': row['question_revision'],
                     'can_edit': can_edit,
                     'can_delete': can_edit,
                     **tallies.get(('direction', row['id']), no_votes),
@@ -271,6 +275,24 @@ class Board:
                     'directions': directions.get(row['id'], []),
                 })
         return {'goals': goals}
+
+    def question_activity(self) -> dict:
+        """Latest public records for native questions; older boards can lack timestamps."""
+        with closing(self.connect()) as conn:
+            rows = conn.execute("""
+                SELECT r.goal_id, r.title, 'revision' AS kind, r.revision AS target,
+                       r.saved_at AS recorded_at, NULL AS excerpt, 0 AS edited
+                FROM goal_revisions r JOIN goals g ON g.id = r.goal_id
+                WHERE COALESCE(g.source_id, '') = ''
+                UNION ALL
+                SELECT d.goal_id, g.title, 'comment', d.id,
+                       COALESCE(d.edited_at, d.created_at), substr(d.text, 1, 180),
+                       d.edited_at IS NOT NULL
+                FROM directions d JOIN goals g ON g.id = d.goal_id
+                WHERE COALESCE(g.source_id, '') = ''
+                ORDER BY recorded_at DESC, goal_id, kind, target DESC LIMIT 21
+            """).fetchall()
+        return {"records": [dict(row) for row in rows[:20]], "has_more": len(rows) > 20}
 
     def revisions(self, goal_id: str) -> list[dict]:
         """Return the saved prompt and queue state at each known revision, newest first."""
@@ -524,7 +546,9 @@ class Board:
                 conn.execute('UPDATE goals SET queued = ?, revision = revision + 1 WHERE id = ?', (queued, goal_id))
                 self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 
-    def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None) -> str:
+    def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
+                      question_revision: int | None = None) -> str:
+        check_revision(question_revision)
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         text = checked_text(text, 'Comment', 1000)
@@ -532,10 +556,14 @@ class Board:
         with closing(self.connect()) as conn, conn:
             if conn.execute('SELECT 1 FROM goals WHERE id = ?', (goal_id,)).fetchone() is None:
                 raise KeyError(goal_id)
+            if question_revision is not None and not conn.execute(
+                'SELECT 1 FROM goal_revisions WHERE goal_id = ? AND revision = ?', (goal_id, question_revision)
+            ).fetchone():
+                raise ValueError('That question revision is unavailable.')
             conn.execute('''
-                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-            ''', (direction_id, goal_id, text, voter, author_login, datetime.now(timezone.utc).isoformat()))
+                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at, question_revision)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (direction_id, goal_id, text, voter, author_login, datetime.now(timezone.utc).isoformat(), question_revision))
         return direction_id
 
     def edit_direction(self, voter: str, direction_id: str, text: str) -> None:
