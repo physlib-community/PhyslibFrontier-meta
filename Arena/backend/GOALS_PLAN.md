@@ -1,5 +1,7 @@
 # Physlib Arena Goals and agent prompts
 
+> Historical issue-centric execution plan. The current physics-question-first direction is documented in [WORKFLOW_DESIGN.md](../WORKFLOW_DESIGN.md). Existing Physlib issues can support a question; they are not the primary Goals catalogue. The exact-scope and verification concerns below remain execution design proposals.
+
 This plan proposes changes to the Goals catalogue, Agent Queue, and the path from a GitHub issue to an agent claim. It covers this backend and the paired Arena frontend.
 
 ## Product decisions

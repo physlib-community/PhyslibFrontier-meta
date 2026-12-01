@@ -4,7 +4,7 @@ This directory follows Joseph Tooby-Smith’s proposed `Arena/` placement in
 PhyslibFrontier-meta PR #2. The frontend is here; its existing Goals API is in
 `backend/`. `Core/`, `Reviewer/`, and `Writer/` retain their existing roles.
 
-Imported from the exact revisions serving https://physcode.org/arena/:
+Initially imported from the exact revisions serving https://physcode.org/arena/:
 
 - Frontend: physlib-community/PhyslibArena, `codex/port-physlib-arena`,
   `3c7eab9e15c05a065e2f5fc75face50a88d2ec20`.
@@ -14,6 +14,10 @@ Imported from the exact revisions serving https://physcode.org/arena/:
 The hosted deployment combines these at `/opt/physlib-arena/current`.
 Credentials, production databases, caches, and local runtime files are excluded.
 Original licenses and vendor attribution are preserved.
+
+The frontend has since been refined for native physics questions and approach
+discussion. The revisions above identify the import baseline, not the current
+frontend tree. See `WORKFLOW_DESIGN.md`.
 
 ## Run the combined app
 

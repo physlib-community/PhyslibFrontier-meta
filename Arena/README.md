@@ -1,6 +1,6 @@
 ## The front end code for the Arena.
 
-Imported with its existing API in `backend/`. See [source revisions and local setup](SOURCE_REVISIONS.md).
+Imported with its existing API in `backend/`. Goals now centers on native physics questions, interest votes, and approach discussion. See [workflow design](WORKFLOW_DESIGN.md) for the diagram-driven direction and remaining review/execution work. See [source revisions and local setup](SOURCE_REVISIONS.md).
 
 # PhyslibArena
 

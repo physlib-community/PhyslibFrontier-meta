@@ -42,6 +42,8 @@ function matchesGoalFilters(metadata) {
 }
 
 let goals = [];
+let goalListView = "all";
+let questionField = "";
 let view;
 let workerUI;
 let mutating = false;
@@ -75,6 +77,47 @@ function sourceURL(value) {
   }
 }
 
+function goalStatus(item, source = false) {
+  const sourceId = source ? item.id : item.source_id;
+  const state = issueLifecycle(sourceId);
+  const goal = source ? goals.find((entry) => entry.source_id === sourceId) : item;
+  const workers = goal ? goalWorkers(goal) : [];
+  if (state === "resolved") return ["Resolved", "resolved"];
+  if (state === "review") return ["In review", "review"];
+  if (state === "draft") return ["Draft PR", "active"];
+  if (workers.length || state === "claimed" || item.assignees?.length || githubSources[sourceId]?.assignees?.length) return ["In progress", "active"];
+  if (goal?.queued) return ["Queued", "queued"];
+  return ["Open", "open"];
+}
+
+function questionMeta(item, source = false) {
+  const sourceId = source ? item.id : item.source_id;
+  const [label, state] = source || isGithubIssue(item.source_id) ? goalStatus(item, source) : ["Proposed", "open"];
+  const metadata = githubSources[sourceId];
+  const count = isGithubIssue(sourceId) ? metadata?.comments : item.directions?.length;
+  const tags = [...new Set([...(item.folders ?? []), ...(item.labels ?? []), ...(!source && item.category ? [item.category] : [])])].slice(0, 4);
+  const updated = metadata?.updated_at ?? item.created_at;
+  return `<div class="question-footer"><div class="question-tags">${tags.map((tag) => `<span class="question-tag">${escape(tag.replace(/([a-z])([A-Z])/g, "$1 $2"))}</span>`).join("")}</div>
+    <div class="question-activity"><span class="question-state question-state--${state}">${label}</span>${Number.isInteger(count) ? `<span>${count} ${count === 1 ? "comment" : "comments"}</span>` : ""}
+    ${metadata?.reporter ? `<span>by ${githubProfile(metadata.reporter)}</span>` : ""}
+    ${updated ? `<time datetime="${escape(updated)}" title="${escape(formatDate(updated))}">updated ${escape(workerAge(updated))}</time>` : ""}</div></div>`;
+}
+
+function updateGoalListView() {
+  for (const button of document.querySelectorAll("[data-list-view]")) button.setAttribute("aria-pressed", String(button.dataset.listView === goalListView));
+  taskSourceResults.hidden = true;
+  document.querySelector(".task-source-footer").hidden = true;
+  document.querySelector("#goal-queue-empty").hidden = true;
+  taskSourceStatus.hidden = false;
+}
+
+function renderQuestionFields() {
+  const fields = [...new Set(goals.filter((goal) => !goal.source_id).map((goal) => goal.category))].sort();
+  const host = document.querySelector("#question-fields");
+  const markup = ["", ...fields].map((field) => `<button type="button" class="filter-chip" data-question-field="${escape(field)}" aria-pressed="${field === questionField}">${escape(field || "All fields")}</button>`).join("");
+  if (host.innerHTML !== markup) host.innerHTML = markup;
+}
+
 function renderTaskSources() {
   const markup = taskSources.filter((task) => !visibleSourceIds.has(task.id)).map((task) => {
     const url = sourceURL(task.url);
@@ -83,11 +126,12 @@ function renderTaskSources() {
     const open = task.id === openSource;
     const target = { ...task, id: task.goal_id || task.id, votes: task.votes ?? 0 };
     return `<li><article class="goal${open ? " goal-open" : ""}">
-      <div class="goal-row" data-open-source="${id}"><div class="goal-vote">${voteControls(target, task.goal_id ? "goal" : "source")}</div><div class="goal-copy">
+      <div class="goal-row" data-open-source="${id}"><div class="goal-vote">${voteControls(target, task.goal_id ? "goal" : "source")}<span class="vote-caption">interest</span></div><div class="goal-copy">
         <h3><button type="button" class="goal-title" id="source-title-${id}" data-action="expand-source" data-id="${id}"
           aria-expanded="${open}" aria-controls="source-details-${id}">${escape(task.title)}</button></h3>
         <div class="goal-meta">${url ? `<a href="${escape(url)}">${escape(task.source || metadata.join(" · "))} ↗</a>` : `<span>${escape(task.source || metadata.join(" · "))}</span>`}</div>
         ${!open && task.summary ? `<p class="goal-summary">${escape(issuePanels.get(task.id)?.payload?.issue.agent_prompt ?? task.summary)}</p>` : ""}
+        ${questionMeta(task, true)}
       </div></div>
       <div class="goal-details" id="source-details-${id}" ${open ? "" : "hidden"}>${open ? `
         ${taskByline(task, true)}
@@ -149,13 +193,13 @@ async function loadTaskSources(offset = 0, back = []) {
 function openDraft(sourceId, comment) {
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
-  proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "Propose a task";
+  proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "Ask a physics question";
   const original = proposalContext.querySelector("a");
   proposalContext.hidden = !followUp;
   proposalStatus.hidden = true;
   proposalStatus.replaceChildren();
   const submit = proposalForm.querySelector('[type="submit"]');
-  submit.textContent = !followUp ? "Continue on GitHub ↗" :
+  submit.textContent = !followUp ? "Post question" :
     access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
   submit.disabled = Boolean(followUp && !access.issue_writes);
   if (followUp) {
@@ -530,10 +574,10 @@ function voteControls(item, kind) {
   const vote = item.vote ?? (item.voted ? 1 : 0);
   const button = (value, verb, symbol, prefix) => `<button type="button" class="vote-button" id="${prefix}-${escape(item.id)}"
     aria-label="${vote === value ? `Remove ${verb.toLowerCase()} from` : verb} ${escape(name)}" aria-pressed="${vote === value}"
-    data-action="vote" data-kind="${kind}" data-id="${escape(item.id)}" data-vote-value="${value}" ${kind !== "direction" ? `title="${value === 1 ? "Raise agent priority" : "Lower agent priority"}"` : ""}>
+    data-action="vote" data-kind="${kind}" data-id="${escape(item.id)}" data-vote-value="${value}" ${kind !== "direction" ? `title="${value === 1 ? "Express interest in this question" : "Lower interest in this question"}"` : ""}>
     <span aria-hidden="true">${symbol}</span></button>`;
   return `<div class="vote-controls" role="group" aria-label="Vote on ${escape(name)}">
-    ${button(1, "Upvote", "▲", "vote")}<span class="vote-score" aria-label="${kind === "direction" ? "Score" : "Priority"} ${item.votes}">${item.votes}</span>${button(-1, "Downvote", "▼", "downvote")}
+    ${button(1, "Upvote", "▲", "vote")}<span class="vote-score" aria-label="${kind === "direction" ? "Score" : "Interest"} ${item.votes}">${item.votes}</span>${button(-1, "Downvote", "▼", "downvote")}
   </div>`;
 }
 
@@ -548,8 +592,9 @@ function goalDetails(goal) {
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
   return `<div class="goal-details" id="details-${id}">
     <div class="prompt-body">
+      <h4>Question and assumptions</h4>
       <p>${escape(goal.description || "Add the task scope.")}</p>
-      ${goal.evidence ? `<p><strong>Checks</strong> ${escape(goal.evidence)}</p>` : ""}
+      ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
     </div>
     ${goal.revision > 1 ? `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) ? "open" : ""}>
       <summary>Edited · revision ${escape(goal.revision)}</summary>
@@ -559,15 +604,15 @@ function goalDetails(goal) {
     <section class="directions" aria-label="Discussion and prompt editing">
       <div class="discussion-heading">
         ${edit ? `<button type="button" class="workspace-mode" data-action="cancel-goal-edit" data-id="${id}">Discussion</button>
-          <h4 class="workspace-mode current-mode">Edit prompt</h4>` :
-          `<h4 class="workspace-mode current-mode">Discussion</h4>
-          <button type="button" class="workspace-mode" data-action="edit-goal" data-id="${id}" ${editable(goal) ? "" : "hidden"}>Edit prompt</button>`}
-        ${(goal.can_manage_queue ?? goal.can_edit) ? `<button type="button" class="text-button discussion-queue-action" id="queue-${id}" data-action="toggle-goal-queue" data-id="${id}">${goal.queued ? "Pause queue" : "Queue for agents"}</button>` : ""}
+          <h4 class="workspace-mode current-mode">Edit question</h4>` :
+          `<h4 class="workspace-mode current-mode">Approaches & discussion</h4>
+          <button type="button" class="workspace-mode" data-action="edit-goal" data-id="${id}" ${editable(goal) ? "" : "hidden"}>Edit question</button>`}
+        ${isGithubIssue(goal.source_id) && (goal.can_manage_queue ?? goal.can_edit) ? `<button type="button" class="text-button discussion-queue-action" id="queue-${id}" data-action="toggle-goal-queue" data-id="${id}">${goal.queued ? "Pause queue" : "Queue for agents"}</button>` : ""}
       </div>
       ${edit ? `<form class="goal-edit-form" data-goal="${id}">
       <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
-      <label>Task <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
-      <label>Checks <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
+      <label>Question and assumptions <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
+      <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
       <p class="form-note" role="status">${escape(edit.error)}</p>
       <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
         <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
@@ -582,7 +627,7 @@ function goalDetails(goal) {
             <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
             <button class="button" type="submit">Save</button><button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${escape(direction.id)}">Cancel</button></form>` : `
             <p class="direction-text">${escape(direction.text)}</p><div class="comment-actions">
-            ${editable(goal) ? `<button class="text-button" type="button" data-action="use-suggestion" data-id="${escape(direction.id)}" data-goal="${id}">Add to prompt</button>` : ""}
+            ${editable(goal) ? `<button class="text-button" type="button" data-action="use-suggestion" data-id="${escape(direction.id)}" data-goal="${id}">Incorporate in question</button>` : ""}
             ${direction.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${escape(direction.id)}" data-goal="${id}">Edit</button>` : ""}
             ${direction.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction"
               data-id="${escape(direction.id)}" data-goal="${id}" aria-label="Delete comment">Delete</button>` : ""}</div>`}
@@ -591,7 +636,7 @@ function goalDetails(goal) {
       </ul>
       <form class="direction-form" data-goal="${id}">
         <textarea name="text" rows="1" maxlength="1000" required aria-label="Comment or suggest an approach for ${escape(goal.title)}"
-          placeholder="Leave a comment…">${escape(directionDrafts.get(goal.id))}</textarea>
+          placeholder="Suggest an approach, question an assumption, or add a reference…">${escape(directionDrafts.get(goal.id))}</textarea>
         <button class="button" type="submit">Post comment</button>
       </form>`}
     </section>
@@ -652,97 +697,18 @@ function queueGroups() {
   return groups;
 }
 
-function renderQueue(groups = queueGroups()) {
-  if (goalList.getAttribute("aria-busy") === "true") return;
-  const ready = workerFeedState === "ready";
-  const chosen = groups.available[0];
-  const focused = document.activeElement;
-  const linkedClaims = new Set(groups.claimed.map((goal) => goal.source_id));
-  const prsOutsideQueue = Object.keys(githubSources).filter((id) =>
-    !linkedClaims.has(id) && ["draft", "review"].includes(issueLifecycle(id)));
-  const otherClaims = githubAssigned.filter((issue) =>
-    !linkedClaims.has(issue.source_id) && !prsOutsideQueue.includes(issue.source_id));
-  const previewSize = 4;
-  const goalLink = (goal, body, current = false) => `<a class="queue-card-link" href="#goal-${escape(goal.id)}"
-    data-queue-focus="${escape(goal.id)}"${current ? ' aria-current="true"' : ""}>${body}</a>`;
-  const prClaim = (pr, link) => ({
-    people: pr.author ? githubProfile(pr.author) : "GitHub contributor",
-    link,
-    time: pr.created_at,
-    timeLabel: "PR opened",
-  });
-  const claimFromGoal = (goal) => {
-    const pr = activeIssuePR(goal.source_id);
-    const link = goalLink(goal, escape(goal.title));
-    if (pr) return prClaim(pr, link);
-    const workers = goalWorkers(goal);
-    const worker = workers.find((entry) => entry.online) ?? workers[0];
-    const upstream = upstreamAssignment(goal);
-    const assignees = upstream?.assignees ?? issuePanels.get(goal.source_id)?.payload?.issue.assignees;
-    return {
-      people: worker ? (worker.owner_github ? githubProfile(worker.owner_github) : escape(worker.name)) :
-        (assignees ?? []).map((login) => githubProfile(login)).join(""),
-      link,
-      time: worker?.claimed_at ?? upstream?.claimed_at,
-      status: worker && (workerStatus[worker.status] ?? worker.status),
-      evidence: sourceURL(worker?.evidence_url),
-      evidenceLabel: "View work",
-    };
-  };
-  const claims = [...groups.claimed.map(claimFromGoal), ...otherClaims.map((issue) => ({
-    people: issue.assignees.map((login) => githubProfile(login)).join(""),
-    link: `<a class="queue-card-link" href="${escape(sourceURL(issue.url))}">${escape(issue.title)}</a>`,
-    time: issue.claimed_at,
-    timeLabel: "Assigned on GitHub",
-  }))];
-  for (const id of prsOutsideQueue) {
-    const pr = activeIssuePR(id);
-    const link = `<a class="queue-card-link" href="${escape(githubIssueURL(id))}">${escape(pr.title)}</a>`;
-    claims.push(prClaim(pr, link));
-  }
-  claims.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
-  queueCount.textContent = ready ? String(groups.available.length) : "";
-  const claimed = `<section class="queue-stage" id="workers">
-    <div class="panel-heading queue-stage-heading"><h3>Claimed</h3><span class="queue-count">${claims.length}</span></div>
-    ${claims.length ? `<ul>${claims.map(({ people, link, time, timeLabel = "Claimed", status, evidence, evidenceLabel }) => `<li>
-      <div class="queue-claim-line"><div class="queue-people">${people}</div>
-        <div class="queue-claim-task">${link}
-          ${evidence ? `<a class="queue-evidence" href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel)} ↗</a>` : ""}
-          ${status ? `<small>${escape(status)}</small>` : ""}</div>
-        ${time ? `<time datetime="${escape(time)}" title="${escape(`${timeLabel} ${formatDate(time)}`)}"></time>` : ""}</div>
-    </li>`).join("")}</ul>` : "<p>No current claims.</p>"}
-  </section>`;
-  const markup = `<section class="queue-stage" id="queue-next" aria-label="Waiting for an agent">
-    ${!ready ? `<p class="queue-alert" role="status">${workerFeedState === "error" ? "Couldn’t refresh the queue." : "Checking claims…"}</p>` :
-      groups.available.length ? `<ol id="queue-order"${groups.available.length > previewSize ? ' tabindex="0"' : ""} aria-label="Goals in priority order">${groups.available.map((goal, index) => `<li>${goalLink(goal,
-        `<span class="queue-position" aria-hidden="true">${index + 1}</span> <span class="queue-title">${escape(goal.title)}</span>`,
-        goal.id === chosen.id)}</li>`).join("")}</ol>` : "<p>No goals waiting.</p>"}
-    </section>
-    ${claimed}
-    <section class="issue-picker queue-copy" aria-label="Add your agent">
-      <h3>Add your agent</h3>
-      <div class="issue-copy"><p>Paste the prompt to get started. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
-      <button type="button" class="button button--secondary" data-action="copy-goal" data-queue-focus="copy"
-        ${ready && chosen ? `data-id="${escape(chosen.id)}" aria-label="Copy ${escape(chosen.title)} for your agent"` : ""}>Copy for your agent</button></div>
-    </section>`;
+function renderQueue() {
+  const native = goals.filter((goal) => !goal.source_id);
+  queueCount.textContent = "";
+  const markup = `<ol class="research-flow">
+    <li><strong>Ask a physics question</strong><p>State the problem, its assumptions, and what an answer would establish.</p></li>
+    <li><strong>Debate approaches</strong><p>Offer a construction, a counterexample, a reference, or a smaller tractable question.</p></li>
+    <li><strong>Review the scope</strong><p>Agree on the physics and a roadmap before assigning precise work.</p></li>
+    <li><strong>Build and check evidence</strong><p>Connect Frontier candidates to independent Lean checks and physics review.</p></li>
+  </ol><p class="research-flow-note">${native.length} proposed ${native.length === 1 ? "question" : "questions"}. Votes express interest; they do not certify a result.</p>
+  <a class="agent-guide-link" href="#about-design">See the workflow diagrams ↗</a>`;
   queueStages.setAttribute("aria-busy", "false");
-  if (markup !== lastQueueMarkup) {
-    const marker = queueStages.contains(focused) ? focused.dataset.queueFocus : null;
-    queueStages.innerHTML = markup;
-    lastQueueMarkup = markup;
-    if (marker) queueStages.querySelector(`[data-queue-focus="${CSS.escape(marker)}"]`)?.focus({ preventScroll: true });
-  }
-  const now = Date.now();
-  for (const time of queueStages.querySelectorAll("time")) {
-    const days = Math.floor((now - Date.parse(time.dateTime)) / 86400000);
-    const age = days >= 365 ? `${Math.floor(days / 365)}y` :
-      days >= 30 ? `${Math.floor(days / 30)}mo` : workerAge(time.dateTime, now).replace(/ ago$/, "");
-    if (time.textContent !== age) time.textContent = age;
-  }
-  for (const edit of goalList.querySelectorAll('[data-action="edit-goal"]')) {
-    const goal = goals.find((item) => item.id === edit.dataset.id);
-    if (goal) edit.hidden = !editable(goal);
-  }
+  if (markup !== lastQueueMarkup) { queueStages.innerHTML = markup; lastQueueMarkup = markup; }
   renderSourceAuthors();
 }
 
@@ -763,48 +729,42 @@ function updateGoalWorkers(workers, { error = false, githubAssigned: assignments
 }
 
 function renderGoals() {
-  const groups = queueGroups();
   const query = taskSourceFilter.elements.namedItem("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matchedSources = new Set(taskSources.map((task) => task.id));
-  const filtering = Object.values(filters).some((selection) => selection.size);
-  const published = rank(goals).filter((goal) => {
-    const research = researchGoals.get(goal.id);
-    const text = [goal.title, goal.category, goal.description, goal.source?.label, goal.source?.url].join(" ").toLowerCase();
-    if (research) return goal.id === openGoal || (matchesGoalFilters(research) && query.every((term) => text.includes(term)));
-    if (!isGithubIssue(goal.source_id)) return false;
-    if (issueLifecycle(goal.source_id) === "resolved") return false;
-    if (!goal.queued && !goalWorkers(goal).length && !upstreamAssignment(goal)) return false;
-    if (goal.id === openGoal) return true;
-    if (!goal.id.startsWith("goal-")) return false;
-    if (filtering) return matchedSources.has(goal.source_id);
-    return matchedSources.has(goal.source_id) || query.every((term) => text.includes(term));
+  const native = goals.filter((goal) => !goal.source_id);
+  const relatedTask = goals.find((goal) => goal.id === openGoal && goal.source_id);
+  const published = relatedTask ? [relatedTask] : rank(native).filter((goal) => {
+    const text = [goal.title, goal.category, goal.description, goal.evidence, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
+    return (!questionField || goal.category === questionField) && query.every((term) => text.includes(term)) &&
+      (goalListView !== "discussion" || goal.directions.length === 0);
   });
-  visibleSourceIds = new Set(published.map((goal) => goal.source_id).filter(Boolean));
+  visibleSourceIds = new Set();
   goalList.setAttribute("aria-busy", "false");
+  taskSourceStatus.textContent = relatedTask ? "Linked implementation task · related work" : `${published.length} ${published.length === 1 ? "question" : "questions"}${published.length !== native.length ? ` of ${native.length}` : ""}`;
+  renderQuestionFields();
   function card(goal) {
     const id = escape(goal.id);
     const showDetails = goal.id === openGoal;
-    const count = goal.directions.length;
     const url = sourceURL(goal.source?.url);
     const sourceLabel = goal.issue_number ? `#${goal.issue_number}` : goal.source?.label;
     return `<article class="goal${showDetails ? " goal-open" : ""}" id="goal-${id}">
       <div class="goal-row" data-open-goal="${id}">
-        <div class="goal-vote">${voteControls(goal, "goal")}</div>
+        <div class="goal-vote">${voteControls(goal, "goal")}<span class="vote-caption">interest</span></div>
         <div class="goal-copy">
           <h3><button type="button" class="goal-title" id="title-${id}" data-action="expand" data-id="${id}"
             aria-expanded="${showDetails}" aria-controls="details-${id}">${escape(goal.title)}</button></h3>
-          <div class="goal-meta"><span>${escape(goal.category)}</span>
-            ${url && sourceLabel ? `<a href="${escape(url)}">${escape(sourceLabel)} ↗</a>` : ""}
-            ${count ? `<span>${count} ${count === 1 ? "comment" : "comments"}</span>` : ""}</div>
+          ${url && sourceLabel ? `<div class="goal-meta"><a href="${escape(url)}">${escape(sourceLabel)} ↗</a></div>` : ""}
           ${goal.description && !showDetails ? `<p class="goal-summary">${escape(issuePanels.get(goal.source_id)?.payload?.issue.agent_prompt ?? goal.description)}</p>` : ""}
+          ${questionMeta(goal)}
         </div>
       </div>
       ${showDetails ? goalDetails(goal) : `<div id="details-${id}" hidden></div>`}
     </article>`;
   }
-  goalList.innerHTML = published.length ? `<div class="prompt-list">${published.map(card).join("")}</div>` : "";
-  renderTaskSources();
-  renderQueue(groups);
+  goalList.innerHTML = published.length ? `<div class="prompt-list">${published.map(card).join("")}</div>` : `<p class="goal-list-empty">${native.length ? "No questions match this view. Try another field or search." : "What physics should we formalize next? Ask the first question to begin the discussion."}</p>`;
+  taskSourceResults.replaceChildren();
+  updateGoalListView();
+  renderQueue();
+  if (relatedTask) loadOpenIssue();
   globeUI.refreshPeople();
 }
 
@@ -860,7 +820,7 @@ function setView(mode) {
     globeUI.show();
     issuesModule ||= import("./issue-picker.js?v=7").then(({ initIssuePicker }) => initIssuePicker({ request, announce }));
     issuesModule.then((showIssues) => showIssues()).catch(() => {});
-  } else if (taskSourceCall === 0) loadTaskSources();
+  }
   if ((previous === "splash" || previous === "about") && view === "priorities") {
     goalFilters.focus({ preventScroll: true });
   }
@@ -924,9 +884,6 @@ async function loadGoals() {
     const board = await request("api/board");
     goals = board.goals;
     if (location.hash === "#demo-goal") openFormerDemo();
-    for (const goal of rank(goals).filter((row) => row.queued && isGithubIssue(row.source_id)).slice(0, 5)) {
-      if (!issuePanels.has(goal.source_id)) loadIssue(goal.source_id);
-    }
     renderGoals();
     if (location.hash.startsWith("#goal-")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   } catch {
@@ -967,6 +924,13 @@ document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { action, id, kind } = button.dataset;
+  if (action === "goal-list-view") {
+    goalListView = button.dataset.listView;
+    openGoal = null;
+    openSource = null;
+    renderGoals();
+    return;
+  }
   if (action === "retry-goals") return loadGoals();
   if (action === "retry-sources") return loadTaskSources(taskSourceOffset, taskSourceBack);
   if (action === "issue-editor") {
@@ -1175,6 +1139,9 @@ document.addEventListener("click", async (event) => {
   if (action === "expand") {
     openGoal = openGoal === id ? null : id;
     openSource = null;
+    const url = new URL(location.href);
+    url.hash = openGoal ? `#goal-${openGoal}` : "#goals";
+    history.pushState(null, "", url);
     renderGoals();
     return document.getElementById(button.id)?.focus({ preventScroll: true });
   }
@@ -1227,30 +1194,22 @@ goalList.addEventListener("toggle", (event) => {
 
 function searchTaskSources() {
   clearTimeout(sourceSearchTimer);
-  taskSourceOffset = 0;
-  taskSourceBack = [];
-  loadTaskSources();
+  openGoal = null;
+  renderGoals();
 }
 
 goalFilters.addEventListener("click", (event) => {
-  const chip = event.target.closest("button[data-facet]");
+  const chip = event.target.closest("button[data-question-field]");
   if (!chip) return;
-  const { value } = chip;
-  const selected = filters[chip.dataset.facet];
-  if (selected.has(value)) selected.delete(value);
-  else selected.add(value);
-  chip.setAttribute("aria-pressed", String(selected.has(value)));
+  questionField = chip.dataset.questionField;
   openGoal = null;
-  openSource = null;
-  taskSources = [];
-  if (goalList.getAttribute("aria-busy") === "true") renderTaskSources();
-  else renderGoals();
-  searchTaskSources();
+  renderGoals();
+  document.querySelector(`[data-question-field="${CSS.escape(questionField)}"]`)?.focus({ preventScroll: true });
 });
 
 taskSourceFilter.elements.namedItem("q").addEventListener("input", () => {
   clearTimeout(sourceSearchTimer);
-  sourceSearchTimer = setTimeout(searchTaskSources, 250);
+  sourceSearchTimer = setTimeout(searchTaskSources, 200);
 });
 
 taskSourceSection.addEventListener("input", (event) => {
@@ -1348,13 +1307,30 @@ document.addEventListener("submit", async (event) => {
   const isGoalEdit = form.matches(".goal-edit-form");
   if (isGoalEdit && inlineEdit?.id !== goalId) return;
   if (form === proposalForm) {
-    const url = new URL("https://github.com/leanprover-community/physlib/issues/new");
-    const body = [data.description.trim(), data.evidence.trim() && `## Checks\n\n${data.evidence.trim()}`,
-      data.category !== "Physlib contribution" && `Field: ${data.category}`].filter(Boolean).join("\n\n");
-    url.search = new URLSearchParams({ title: data.title.trim(), body });
-    window.open(url, "_blank", "noopener");
+    const submit = form.querySelector('[type="submit"]');
+    mutating = submit.disabled = true;
+    try {
+      const board = await request("api/goals", { ...data, queued: false });
+      goals = board.goals;
+      openGoal = board.created;
+      openSource = null;
+      questionField = "";
+      goalListView = "all";
+      taskSourceFilter.reset();
+      proposal.close();
+      const url = new URL(location.href);
+      url.hash = `#goal-${board.created}`;
+      history.pushState(null, "", url);
+      renderGoals();
+      document.getElementById(`title-${board.created}`)?.focus();
+      announce("Question posted for discussion.");
+    } catch (error) {
+      proposalStatus.hidden = false;
+      proposalStatus.textContent = error.message;
+    } finally { mutating = submit.disabled = false; }
     return;
   }
+
   mutating = true;
   if (submitter) submitter.disabled = true;
   try {
@@ -1375,6 +1351,7 @@ document.addEventListener("submit", async (event) => {
       else directionDrafts.delete(goalId);
     }
     goals = board.goals;
+    if (!isGoalEdit && !directionId) goalListView = "all";
     renderGoals();
     if (isGoalEdit) {
       document.querySelector(`#details-${CSS.escape(goalId)} [data-action="edit-goal"]`)?.focus({ preventScroll: true });
@@ -1430,6 +1407,12 @@ function applyLocation() {
   if (fragment.startsWith("#goal-")) {
     openGoal = fragment.slice(6);
     openSource = null;
+    questionField = "";
+    goalListView = "all";
+    taskSourceFilter.reset();
+    renderGoals();
+  } else if (fragment === "#goals" && openGoal) {
+    openGoal = null;
     renderGoals();
   }
   const requested = viewFromLocation();
