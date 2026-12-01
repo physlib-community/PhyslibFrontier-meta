@@ -1,0 +1,25 @@
+
+
+[writer-task.clean-up]
+name = "Clean up"
+description = "Cleans up code within ./PhyslibFrontier based on the Physlib contribution Handbook, simplifying code, making it shorter, more concsice and more human-readable."
+permissions = ["./PhyslibFrontier/*.lean", "docs/references.bib"]
+prompt = ".Tasks/CleanUp/Prompt.md"
+
+[writer-task.bump]
+name = "Bump Physlib, Mathlib and Lean versions."
+description = "Bumps the code within ./PhyslibFrontier to run on more recent versions of Physlib, Mathlib and Lean; updating any formalizations that have been upstreamed." 
+permissions = ["lakefile.toml", "./PhyslibFrontier/*.lean"]
+prompt = ".Tasks/Bump/Prompt.md"
+
+[writer-task.goal]
+name = "Make progress towards completing one goal from PhyslibArena"
+description = "Takes a goal from the PhyslibArena and makes progress towards completing that goal. Progress might be adding new results, cleaning up existing results, or helping write evidence in a human-freindly way. This reacts to goals and specific directions put on the goals."
+permissions = ["./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/*.md", "./Goals/<specific-goal>/Evidence/Challange.lean", "./Goals/<specific-goal>/Evidence/Solution.lean", "./Goals/<specific-goal>/ScratchPad/*.md"]
+prompt = ".Tasks/Goal/Prompt.md"
+
+[writer-task.attribution]
+name = "To help ensure that work done is properly attributed."
+description = "Helps find places within the project where attribution to the existing literature is bad, and could be improved."
+permissions = ["./PhyslibFrontier/*.lean", "docs/references.bib"]
+prompt = ".Tasks/Attribution/Prompt.md"

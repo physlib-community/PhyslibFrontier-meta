@@ -1,0 +1,21 @@
+# Locked-down sandbox that builds and tests one untrusted changes, with no network or privileges.
+services:
+  sandbox:
+    build: .
+    image: physlib-ci:latest
+    runtime: runsc              # gVisor
+    user: "1000:1000"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 4
+    mem_limit: 8g
+    pids_limit: 512
+    volumes:
+      - ./checkout:/work
+    working_dir: /work
+    command: ["timeout", "60m", "lake", "build"]
