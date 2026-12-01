@@ -10,6 +10,10 @@ from uuid import uuid4
 from github_auth import LOGIN as GITHUB_LOGIN
 
 
+MAX_ROADMAP_CHARS = 1_000_000
+DIRECTION_KINDS = ('discussion', 'prompt', 'feasibility')
+
+
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
@@ -38,7 +42,8 @@ CREATE TABLE IF NOT EXISTS directions (
     author_login TEXT,
     created_at TEXT,
     edited_at TEXT,
-    question_revision INTEGER
+    question_revision INTEGER,
+    kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility'))
 );
 CREATE TABLE IF NOT EXISTS goal_revisions (
     goal_id TEXT NOT NULL REFERENCES goals(id),
@@ -201,6 +206,9 @@ class Board:
                     conn.execute(f'ALTER TABLE directions ADD COLUMN {column} TEXT')
             if 'question_revision' not in direction_columns:
                 conn.execute('ALTER TABLE directions ADD COLUMN question_revision INTEGER')
+            if 'kind' not in direction_columns:
+                conn.execute("ALTER TABLE directions ADD COLUMN kind TEXT NOT NULL DEFAULT 'discussion' "
+                             "CHECK (kind IN ('discussion', 'prompt', 'feasibility'))")
             revision_columns = {column['name'] for column in conn.execute('PRAGMA table_info(goal_revisions)')}
             if 'editor_login' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
@@ -252,6 +260,7 @@ class Board:
                     'created_at': row['created_at'],
                     'edited_at': row['edited_at'],
                     'question_revision': row['question_revision'],
+                    'kind': row['kind'],
                     'can_edit': can_edit,
                     'can_delete': can_edit,
                     **tallies.get(('direction', row['id']), no_votes),
@@ -455,7 +464,7 @@ class Board:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
         fields = goal_fields(title, category, description, evidence)
-        roadmap = checked_text(roadmap, 'Roadmap', 2500, optional=True)
+        roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS, optional=True)
         check_queued(queued)
         if queued:
             check_ready(fields[2], fields[3])
@@ -502,7 +511,7 @@ class Board:
         goal_id = checked_text(goal_id, 'Goal', 128)
         fields = goal_fields(title, category, description, evidence)
         if roadmap is not None:
-            roadmap = checked_text(roadmap, 'Roadmap', 2500, optional=True)
+            roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS, optional=True)
         check_revision(revision)
         if queued is not None:
             check_queued(queued)
@@ -559,8 +568,10 @@ class Board:
                 self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 
     def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
-                      question_revision: int | None = None) -> str:
+                      question_revision: int | None = None, kind: str = 'discussion') -> str:
         check_revision(question_revision)
+        if kind not in DIRECTION_KINDS:
+            raise ValueError('Choose discussion, prompt, or feasibility for the comment.')
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         text = checked_text(text, 'Comment', 1000)
@@ -573,9 +584,10 @@ class Board:
             ).fetchone():
                 raise ValueError('That question revision is unavailable.')
             conn.execute('''
-                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at, question_revision)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (direction_id, goal_id, text, voter, author_login, datetime.now(timezone.utc).isoformat(), question_revision))
+                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at, question_revision, kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (direction_id, goal_id, text, voter, author_login,
+                  datetime.now(timezone.utc).isoformat(), question_revision, kind))
         return direction_id
 
     def edit_direction(self, voter: str, direction_id: str, text: str) -> None:

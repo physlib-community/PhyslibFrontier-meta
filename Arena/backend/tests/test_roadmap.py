@@ -11,7 +11,7 @@ from threading import Thread
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from board import Board, SCHEMA
+from board import Board, MAX_ROADMAP_CHARS, SCHEMA
 from server import goal_brief, make_handler
 
 
@@ -23,6 +23,10 @@ class RoadmapTests(unittest.TestCase):
 
     def test_migration_keeps_unsaved_roadmaps_unknown(self):
         previous_schema = SCHEMA.replace("    roadmap TEXT NOT NULL DEFAULT '',\n", "")
+        previous_schema = previous_schema.replace(
+            ",\n    kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility'))",
+            "",
+        )
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.executescript(previous_schema)
             conn.execute("""
@@ -33,9 +37,12 @@ class RoadmapTests(unittest.TestCase):
                 INSERT INTO goal_revisions (goal_id, revision, title, category, description, evidence, queued)
                 VALUES ('legacy', ?, 'Ticket', 'Physics', ?, 'Check', 0)
             """, [(1, "First prompt"), (2, "Second prompt")])
+            conn.execute("INSERT INTO directions (id, goal_id, text) VALUES ('comment', 'legacy', 'Earlier comment')")
 
         board = Board(self.database)
-        self.assertEqual(board.get()["goals"][0]["roadmap"], "")
+        ticket, = board.get()["goals"]
+        self.assertEqual(ticket["roadmap"], "")
+        self.assertEqual(ticket["directions"][0]["kind"], "discussion")
         board.edit_goal("voter", "legacy", "Ticket", "Physics", "Second prompt", "Check",
                         revision=2, roadmap="Check the special case")
         reopened = Board(self.database)
@@ -45,10 +52,8 @@ class RoadmapTests(unittest.TestCase):
         self.assertIsNone(history[1]["saved_at"])
         self.assertNotIn("Draft roadmap", goal_brief(history[1]))
 
-    def test_requests_keep_roadmaps_in_history_and_agent_briefs(self):
-        board = Board(self.database)
-
-        class QuietHandler(make_handler(board, None)):
+    def request_client(self, board, *, public_origin=None, preview_writes=True):
+        class QuietHandler(make_handler(board, None, public_origin=public_origin, preview_writes=preview_writes)):
             def log_message(self, *args):
                 pass
 
@@ -62,13 +67,16 @@ class RoadmapTests(unittest.TestCase):
         self.addCleanup(connection.close)
         cookie = ""
 
-        def request(path, payload=None):
+        def request(path, payload=None, *, ensure_ascii=True):
             nonlocal cookie
             headers = {"Cookie": cookie} if cookie else {}
+            if public_origin:
+                headers["Origin"] = public_origin
             if payload is None:
                 connection.request("GET", path, headers=headers)
             else:
-                connection.request("POST", path, json.dumps(payload), {**headers, "Content-Type": "application/json"})
+                encoded = json.dumps(payload, ensure_ascii=ensure_ascii).encode("utf-8")
+                connection.request("POST", path, encoded, {**headers, "Content-Type": "application/json"})
             response = connection.getresponse()
             set_cookie = response.getheader("Set-Cookie")
             if set_cookie:
@@ -76,6 +84,10 @@ class RoadmapTests(unittest.TestCase):
             body = response.read().decode()
             return response.status, json.loads(body) if response.headers.get_content_type() == "application/json" else body
 
+        return request
+
+    def test_requests_keep_roadmaps_in_history_and_agent_briefs(self):
+        request = self.request_client(Board(self.database))
         fields = {"title": "Ticket", "category": "Physics", "description": "Prompt", "evidence": "Check"}
         status, created = request("/api/goals", {**fields, "roadmap": "  First step\nSecond step  "})
         self.assertEqual(status, 200, created)
@@ -108,16 +120,71 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual([row["roadmap"] for row in response["revisions"]], ["", *([saved["roadmap"]] * 3)])
         self.assertNotIn("Draft roadmap", response["revisions"][0]["brief"])
 
-        long_text = "🌌" * 2500
-        status, response = request("/api/goals", {**fields, "description": long_text, "evidence": long_text,
-                                                  "roadmap": long_text})
-        self.assertEqual(status, 200, response)
-        self.assertEqual(response["goals"][-1]["roadmap"], long_text)
-
-    def test_roadmap_length_is_independent_of_other_ticket_fields(self):
+    def test_long_roadmaps_round_trip_over_utf8_and_escaped_json(self):
         board = Board(self.database)
-        long_text = "λ" * 2500
-        goal_id = board.propose("voter", "Ticket", "Physics", long_text, long_text, roadmap=long_text)
-        self.assertEqual(board.revisions(goal_id)[0]["roadmap"], long_text)
-        with self.assertRaisesRegex(ValueError, "Roadmap must be 2500 characters or fewer"):
-            board.edit_goal("voter", goal_id, "Ticket", "Physics", long_text, long_text, roadmap=long_text + "λ")
+        request = self.request_client(board)
+        sections = [
+            f"## Task {index:04}: spectra of a discretized field operator\n"
+            f"Prerequisites: tasks {index - 2:04} and {index - 1:04}.\n"
+            "Formalize the convergence estimate ∥ψₙ − ψ∥ ≤ ε in the finite-volume limit.\n"
+            "Evidence: the Lean statement and a check on a nonzero eigenmode. Vérifier le cas limite."
+            for index in range(3, 2800)
+        ]
+        roadmap = "\n\n".join(sections)
+        self.assertGreater(len(roadmap), 600_000)
+        fields = {"title": "Roadmap de théorie quantique", "category": "Physique", "description": "Étudier ψ",
+                  "evidence": "Poster la vérification"}
+        status, created = request("/api/goals", {**fields, "roadmap": roadmap}, ensure_ascii=False)
+        self.assertEqual(status, 200, created.get("error"))
+        goal_id = created["created"]
+        boundary = "🌌" * MAX_ROADMAP_CHARS
+        long_text = "🌌" * 2500
+        edit = {**fields, "id": goal_id, "revision": 1, "description": long_text, "evidence": long_text}
+        status, response = request("/api/goals/edit", {**edit, "roadmap": boundary})
+        self.assertEqual(status, 200, response.get("error"))
+        self.assertEqual(response["goals"][0]["roadmap"], boundary)
+        self.assertEqual([revision["roadmap"] for revision in board.revisions(goal_id)], [boundary, roadmap])
+        status, response = request("/api/goals/edit", {**edit, "revision": 2, "roadmap": boundary + "λ"})
+        self.assertEqual(status, 400)
+        self.assertEqual(response["error"], f"Roadmap must be {MAX_ROADMAP_CHARS} characters or fewer.")
+
+    def test_typed_comments_keep_their_kind_when_edited(self):
+        request = self.request_client(Board(self.database))
+        fields = {"title": "Ticket", "category": "Physics", "description": "Prompt", "evidence": "Check"}
+        status, created = request("/api/goals", fields)
+        self.assertEqual(status, 200, created)
+        goal_id = created["created"]
+        for kind in ("discussion", "prompt", "feasibility"):
+            payload = {"goal_id": goal_id, "text": "Vérifier ∀ ε > 0", "question_revision": 1}
+            if kind != "discussion":
+                payload["kind"] = kind
+            status, response = request("/api/directions", payload, ensure_ascii=False)
+            self.assertEqual(status, 200, response)
+            direction = response["goals"][0]["directions"][-1]
+            self.assertEqual((direction["kind"], direction["question_revision"]), (kind, 1))
+        status, response = request("/api/directions/edit", {"id": direction["id"], "text": "Révision de la portée",
+                                                           "kind": "prompt"}, ensure_ascii=False)
+        self.assertEqual(status, 200, response)
+        edited = response["goals"][0]["directions"][-1]
+        self.assertEqual((edited["kind"], edited["text"]), ("feasibility", "Révision de la portée"))
+        status, response = request("/api/directions", {"goal_id": goal_id, "text": "Comment", "kind": "unsupported"})
+        self.assertEqual(status, 400, response)
+        status, response = request("/api/directions", {"goal_id": goal_id, "text": "Comment", "padding": "x" * 16_384})
+        self.assertEqual((status, response["error"]), (400, "Invalid request size."))
+
+    def test_public_read_only_mode_keeps_roadmap_and_comment_write_gates(self):
+        board = Board(self.database)
+        goal_id = board.propose("owner", "Ticket", "Physics", "Prompt", "Check", roadmap="Saved roadmap")
+        request = self.request_client(board, public_origin="https://arena.example.invalid", preview_writes=False)
+        for path, payload in (
+            ("/api/goals", {"roadmap": "Unsubmitted roadmap"}),
+            ("/api/goals/edit", {"id": goal_id, "roadmap": "Modified roadmap"}),
+            ("/api/directions", {"goal_id": goal_id, "kind": "feasibility", "text": "Unsubmitted comment"}),
+        ):
+            with self.subTest(path=path):
+                status, response = request(path, payload)
+                self.assertEqual((status, response["error"]), (403, "This Arena is read-only."))
+        status, response = request("/api/board")
+        self.assertEqual(status, 200, response)
+        saved, = response["goals"]
+        self.assertEqual((saved["roadmap"], saved["directions"]), ("Saved roadmap", []))

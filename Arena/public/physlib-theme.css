@@ -24,6 +24,12 @@
   --brand-blue-on-dark: color-mix(in srgb, var(--brand-blue) 35%, var(--brand-blue-tint));
 }
 
+/* Arena action fills, derived from the official Physlib palette. */
+:root {
+  --blue-dark: color-mix(in srgb, var(--brand-blue) 80%, black);
+  --blue-light: var(--brand-blue-tint);
+}
+
 /* Sharp geometry (4px base radius) */
 :root {
   --radius: 0.25rem;
@@ -138,6 +144,10 @@ time { font-variant-numeric: tabular-nums; }
 .button:hover { background: var(--surface-secondary); }
 .button.primary { border-color: transparent; background: var(--github-button-bg); color: var(--github-button-fg); }
 .button.primary:hover { background: color-mix(in srgb, var(--github-button-bg) 88%, var(--github-button-fg)); }
+.button.button--blue-dark { background: var(--blue-dark); color: white; border-color: var(--brand-blue); }
+.button.button--blue-dark:hover { background: color-mix(in srgb, var(--blue-dark) 90%, black); }
+.button.button--blue-light { background: var(--blue-light); color: var(--blue-dark); border-color: var(--blue-light); }
+.button.button--blue-light:hover { background: color-mix(in srgb, var(--blue-light) 90%, var(--brand-blue)); }
 /* Physlib's secondary ButtonLink colors, as used on Get Involved. */
 .button.button--secondary { border-color: transparent; background: var(--control-default); color: var(--accent); }
 .button.button--secondary:hover { background: color-mix(in oklab, var(--control-default) 96%, var(--control-default-foreground)); }
@@ -165,16 +175,49 @@ time { font-variant-numeric: tabular-nums; }
 .site-arrow[data-reverse] svg { transform: scaleX(-1); }
 
 /* Physics & Prompts filter group selector, using the Arena theme. */
-.site-filter-tabs { display: flex; align-items: center; gap: 1rem; }
+.site-filter-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
 .site-filter-tabs .filter-group-radio { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .site-filter-tabs label { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); font-size: .75rem; line-height: 1.4; white-space: nowrap; cursor: pointer; }
 .site-filter-tabs label:hover, .site-filter-tabs input:checked + label { color: var(--accent); }
 .site-filter-tabs input:checked + label { text-shadow: 0 0 .6px currentColor; }
 .site-filter-tabs input:focus-visible + label { text-decoration: underline; text-underline-offset: 3px; }
 
+.article-sort { position: relative; color: var(--muted); font-size: .75rem; }
+.article-sort > summary { cursor: pointer; list-style: none; white-space: nowrap; }
+.article-sort > summary::-webkit-details-marker { display: none; }
+.article-sort > summary::after { content: " ▾"; }
+.article-sort-menu {
+  position: absolute;
+  z-index: 5;
+  inset: 100% 0 auto auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 130px;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.article-sort-menu button {
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  line-height: 1.4;
+  text-align: start;
+  white-space: nowrap;
+}
+.article-sort-menu button:hover { background: var(--surface-secondary); color: var(--accent); }
+.article-sort-menu button[aria-current="true"] { color: var(--accent); text-shadow: 0 0 .6px currentColor; }
+.article-sort-menu button:focus-visible { outline-offset: -2px; }
+
 .site-filter-bar { display: grid; gap: 6px; }
 .site-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.site-filter-bar .filter-chip {
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
   padding: 5px 8px;
   border: 1px solid var(--filter-border);
@@ -185,8 +228,8 @@ time { font-variant-numeric: tabular-nums; }
   text-transform: lowercase;
   white-space: nowrap;
 }
-.site-filter-bar .filter-chip:hover { background: var(--filter-hover); }
-.site-filter-bar .filter-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+button.filter-chip:hover { background: var(--filter-hover); }
+button.filter-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
 
   .site-tag {
     display: inline-flex;

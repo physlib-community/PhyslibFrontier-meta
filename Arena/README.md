@@ -29,8 +29,8 @@ Add Arena views inside the existing header and footer in [`public/index.html`](p
 | Use | Reuse |
 | --- | --- |
 | Editorial pages | `page-editorial-layout`, `page-frame-editorial`, and `page-title-editorial` from About. [Physlib Project Priorities](https://physlib.io/sponsor) |
-| Navigation and actions | `site-nav-type` for navigation text, `button` for controls, and `button--secondary` for entry, proposal, and copy actions. [Physlib Get Involved](https://physlib.io/get-involved) |
-| Filter groups | `site-filter-bar`, wrapping `site-filter-row` groups, and `filter-chip` buttons with `aria-pressed`. [Physics & Prompts Newsfeed](https://physicsandprompts.com/news/) · [Why We Do Physics](https://whywedophysics.com/) |
+| Navigation and actions | `site-nav-type` for navigation text, `button` for controls, and `button--blue-dark` for sign-in and entry, and `button--secondary` for proposal and copy actions. [Physlib Get Involved](https://physlib.io/get-involved) |
+| Filter groups | `site-filter-bar`, `site-filter-tabs` to select one `site-filter-row` group, and `filter-chip` buttons with `aria-pressed`. [Physics & Prompts Newsfeed](https://physicsandprompts.com/news/) · [Why We Do Physics](https://whywedophysics.com/) |
 | Pagination | `site-arrow` with the shared `site-chevron-right` SVG symbol. Use `data-reverse` for the left direction and an accessible label on the button. [PaperView Feed](https://paperview.org/feed/) |
 
 Before editing a shared control, compare the reference site’s rendered CSS and source. Verify new views in both themes, at phone and desktop widths, and with keyboard navigation.

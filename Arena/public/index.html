@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=95">
+  <link rel="stylesheet" href="styles.css?v=96">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=88"></script>
+  <script type="module" src="app.js?v=89"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -23,7 +23,7 @@
         <a class="site-nav-type" href="./#about" data-arena-view="about">About</a>
       </nav>
       <div class="arena-header-auth">
-        <button type="button" class="button button--secondary site-nav-type" id="github-access" data-action="access">Sign in</button>
+        <button type="button" class="button button--blue-dark site-nav-type" id="github-access" data-action="access">Sign in</button>
         <span class="arena-account" id="arena-account" hidden><span id="account-login"></span><button type="button" class="text-button" data-action="github-logout">Sign out</button></span>
       </div>
       <button class="arena-theme" type="button" data-arena-theme aria-label="Switch to dark mode">
@@ -42,7 +42,7 @@
     <div class="arena-splash-hero">
       <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
       <p>Building physics at scale through open agentic collaboration.</p>
-      <a class="button button--secondary site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
+      <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
     </div>
   </main>
 
@@ -116,49 +116,64 @@
           <button type="button" class="filter-chip" data-facet="goal_types" value="important-results" aria-pressed="false">important results</button>
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-fields-label" id="question-fields">
-          <button type="button" class="filter-chip" data-facet="subjects" value="astrophysics" aria-pressed="false">Astrophysics</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="condensed-matter" aria-pressed="false">Condensed matter</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="relativity" aria-pressed="false">Relativity and quantum cosmology</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="phenomenology" aria-pressed="false">High-energy phenomenology</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="high-energy-theory" aria-pressed="false">High-energy theory</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="quantum-physics" aria-pressed="false">Quantum physics</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="lattice-theory" aria-pressed="false">High-energy lattice theory</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="mathematical-physics" aria-pressed="false">Mathematical physics</button>
-          <button type="button" class="filter-chip" data-facet="subjects" value="nuclear-theory" aria-pressed="false">Nuclear theory</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="astro-ph" data-legacy="astrophysics" title="Astrophysics" aria-pressed="false">astro-ph</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="cond-mat" data-legacy="condensed-matter" title="Condensed matter" aria-pressed="false">cond-mat</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="gr-qc" data-legacy="relativity" title="Relativity and quantum cosmology" aria-pressed="false">gr-qc</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="hep-ph" data-legacy="phenomenology" title="High-energy phenomenology" aria-pressed="false">hep-ph</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="hep-th" data-legacy="high-energy-theory" title="High-energy theory" aria-pressed="false">hep-th</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="quant-ph" data-legacy="quantum-physics" title="Quantum physics" aria-pressed="false">quant-ph</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="hep-lat" data-legacy="lattice-theory" title="High-energy lattice theory" aria-pressed="false">hep-lat</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="math-ph" data-legacy="mathematical-physics" title="Mathematical physics" aria-pressed="false">math-ph</button>
+          <button type="button" class="filter-chip" data-facet="subjects" value="nucl-th" data-legacy="nuclear-theory" title="Nuclear theory" aria-pressed="false">nucl-th</button>
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-folders-label" id="folder-filters">
-          <button type="button" class="filter-chip" data-facet="folders" value="ClassicalFieldTheory" aria-label="classical field theory" title="classical field theory" aria-pressed="false">classical fields</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="ClassicalMechanics" aria-label="classical mechanics" title="classical mechanics" aria-pressed="false">classical mech.</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="CondensedMatter" aria-label="condensed matter" title="condensed matter" aria-pressed="false">cond. matter</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="ClassicalFieldTheory" aria-label="classical field theory" title="classical field theory" aria-pressed="false">classical-ft</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="ClassicalMechanics" aria-label="classical mechanics" title="classical mechanics" aria-pressed="false">classical-mech</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="CondensedMatter" aria-label="condensed matter" title="condensed matter" aria-pressed="false">cond-mat</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Cosmology" title="cosmology" aria-pressed="false">cosmology</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="Electromagnetism" aria-label="electromagnetism" title="electromagnetism" aria-pressed="false">EM</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="Electromagnetism" aria-label="electromagnetism" title="electromagnetism" aria-pressed="false">em</button>
           <button type="button" class="filter-chip" data-facet="folders" value="FluidDynamics" aria-label="fluid dynamics" title="fluid dynamics" aria-pressed="false">fluids</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="LatticeQFT" aria-label="lattice quantum field theory" title="lattice quantum field theory" aria-pressed="false">lattice QFT</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="Mathematics" title="mathematics" aria-pressed="false">mathematics</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="LatticeQFT" aria-label="lattice quantum field theory" title="lattice quantum field theory" aria-pressed="false">lattice-qft</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="Mathematics" aria-label="mathematics" title="mathematics" aria-pressed="false">math</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Meta" title="meta" aria-pressed="false">meta</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Optics" title="optics" aria-pressed="false">optics</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Particles" title="particles" aria-pressed="false">particles</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="ProbabilisticTheory" aria-label="probabilistic theory" title="probabilistic theory" aria-pressed="false">prob. theory</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="QFT" aria-label="quantum field theory" title="quantum field theory" aria-pressed="false">QFT</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="QuantumInfo" aria-label="quantum information" title="quantum information" aria-pressed="false">quantum info</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="QuantumMechanics" aria-label="quantum mechanics" title="quantum mechanics" aria-pressed="false">QM</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="ProbabilisticTheory" aria-label="probabilistic theory" title="probabilistic theory" aria-pressed="false">prob-th</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="QFT" aria-label="quantum field theory" title="quantum field theory" aria-pressed="false">qft</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="QuantumInfo" aria-label="quantum information" title="quantum information" aria-pressed="false">q-info</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="QuantumMechanics" aria-label="quantum mechanics" title="quantum mechanics" aria-pressed="false">qm</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Relativity" title="relativity" aria-pressed="false">relativity</button>
           <button type="button" class="filter-chip" data-facet="folders" value="SpaceAndTime" aria-label="space and time" title="space and time" aria-pressed="false">space &amp; time</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="StatisticalMechanics" aria-label="statistical mechanics" title="statistical mechanics" aria-pressed="false">stat. mech.</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="StringTheory" aria-label="string theory" title="string theory" aria-pressed="false">string th.</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="Thermodynamics" aria-label="thermodynamics" title="thermodynamics" aria-pressed="false">thermo.</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="StatisticalMechanics" aria-label="statistical mechanics" title="statistical mechanics" aria-pressed="false">stat-mech</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="StringTheory" aria-label="string theory" title="string theory" aria-pressed="false">strings</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="Thermodynamics" aria-label="thermodynamics" title="thermodynamics" aria-pressed="false">thermo</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Units" title="units" aria-pressed="false">units</button>
+        </div>
+        <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-status-label" id="status-filters">
+          <button type="button" class="filter-chip" data-facet="statuses" value="drafting" aria-pressed="false">drafting</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="queued" aria-pressed="false">queued</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="in-progress" aria-pressed="false">in progress</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="blocked" aria-pressed="false">blocked</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="ready-for-review" aria-pressed="false">ready for review</button>
         </div>
         <div class="goal-filter-controls">
           <div class="site-filter-tabs" role="radiogroup" aria-label="Filter by">
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-types" aria-controls="type-filters" checked>
-            <label id="goal-filter-types-label" for="filter-by-types">Goal type</label>
+            <label id="goal-filter-types-label" for="filter-by-types">goal type</label>
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-fields" aria-controls="question-fields">
-            <label id="goal-filter-fields-label" for="filter-by-fields">Physics fields</label>
+            <label id="goal-filter-fields-label" for="filter-by-fields">subfield</label>
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-folders" aria-controls="folder-filters">
-            <label id="goal-filter-folders-label" for="filter-by-folders">Physlib folders</label>
+            <label id="goal-filter-folders-label" for="filter-by-folders">physlib folders</label>
+            <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-status" aria-controls="status-filters">
+            <label id="goal-filter-status-label" for="filter-by-status">status</label>
           </div>
-          <select id="ticket-sort" aria-label="Sort tickets by comment count"><option value="most">Most comments</option><option value="fewest">Fewest comments</option></select>
+          <details class="article-sort" id="ticket-sort">
+            <summary aria-label="Sort tickets by comment count, most comments">most comments</summary>
+            <div class="article-sort-menu">
+              <button type="button" data-sort="most" aria-current="true">most comments</button>
+              <button type="button" data-sort="fewest">fewest comments</button>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -428,7 +443,7 @@
         <legend>Context and evidence</legend>
         <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
         <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
-        <label>Draft roadmap <textarea name="roadmap" maxlength="2500" rows="3" placeholder="List proposed tasks and any dependencies."></textarea></label>
+        <label>Draft roadmap <textarea name="roadmap" maxlength="1000000" rows="4" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###."></textarea></label>
       </fieldset>
       <div class="proposal-actions">
         <button class="button primary" type="submit">Post task</button>

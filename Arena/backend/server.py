@@ -16,7 +16,7 @@ import uuid
 
 from activity import ActivityFeed
 from arena_issues import ISSUE_PATH, IssuesFeed
-from board import Board, GoalConflict, SourceVoteMoved
+from board import Board, GoalConflict, MAX_ROADMAP_CHARS, SourceVoteMoved
 from github_auth import AuthError, GithubAuth, ProviderError
 from github_issue_detail import GithubIssueDetail
 from github_issue_sources import GithubIssueSources, most_recent_assignment
@@ -59,6 +59,9 @@ PR_ADDITION_REQUESTS = 3
 PR_ADDITION_WINDOW = 600
 PR_ADDITION_RETRY = 120
 PR_ADDITION_CACHE_LIMIT = 128
+# JSON can encode one non-BMP character as two six-byte escapes. The previous
+# ticket limit covers the prompt, acceptance criteria and other fields.
+MAX_TICKET_JSON_BYTES = 12 * MAX_ROADMAP_CHARS + 96 * 1024
 
 
 class TaskCatalogUnavailable(ValueError):
@@ -588,9 +591,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             created = None
             try:
-                # A ticket can include three Unicode text fields of up to 2500 characters each.
                 ticket_change = path in {"/api/goals", "/api/goals/edit"}
-                payload = self.read_json(limit=96 * 1024) if ticket_change else self.read_json()
+                payload = self.read_json(limit=MAX_TICKET_JSON_BYTES) if ticket_change else self.read_json()
                 if ticket_change and "roadmap" in payload and not isinstance(payload["roadmap"], str):
                     raise ValueError("Roadmap must be text.")
                 editor_login = user.login if user else None
@@ -659,7 +661,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 else:
                     created = board.add_direction(voter, payload.get("goal_id"), payload.get("text"),
                                                   author_login=user.login if user else None,
-                                                  question_revision=payload.get("question_revision"))
+                                                  question_revision=payload.get("question_revision"),
+                                                  kind=payload.get("kind", "discussion"))
             except PermissionError as error:
                 return self.json(HTTPStatus.FORBIDDEN, {"error": str(error)})
             except TaskCatalogUnavailable as error:
