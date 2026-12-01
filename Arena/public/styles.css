@@ -1,4 +1,4 @@
-@import url("physlib-theme.css?v=6");
+@import url("physlib-theme.css?v=7");
 
 :root {
   --library-core: var(--accent);
@@ -126,6 +126,7 @@ html { scroll-padding-top: 66px; }
   .goal-filter-controls .site-filter-tabs { column-gap: .75rem; }
   #ticket-sort { margin-inline-start: auto; }
 }
+[data-view="work"] #arena-description { display: none; }
 .arena-intro p { color: var(--muted); margin-top: 7px; }
 .workspace, #activity { padding-top: 20px; }
 .goal-brief-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }

@@ -10,7 +10,7 @@
 | [`public/styles.css`](public/styles.css) | Imports the shared theme. Owns the Arena header, footer, workspace, and feature layout. Scope layout adjustments to the view that needs them. |
 | [`public/physlib-navbar.js`](public/physlib-navbar.js) | Applies the selected theme to the document. Use the existing switch in the shared header. |
 
-Use `site-nav-type` for navigation text and `button` for actions. Use `button--blue-dark` for Sign in and Enter the Arena. The darker fill mixes the official Physlib blue with 20% black and carries white text. Use `button--blue-light` for a pale blue action. Both variants live in the shared theme. Use `button--secondary` for proposal and copy actions. It uses Physlib’s Get Involved treatment with accent text on a neutral surface. `primary` is the high-emphasis confirmation style. Use `site-tag` for status labels and `filter-chip` for selectable filters. [Physlib Get Involved](https://physlib.io/get-involved)
+Use `site-nav-type` for navigation text and `button` for actions. Use `button--blue-dark` for Sign in and Enter the Arena. The darker fill uses PaperView’s primary accent `#0056b3` with white text and its hover color `#004494`. Use `button--blue-light` for a pale blue action. Both variants live in the shared theme. Use `button--secondary` for proposal and copy actions. It uses Physlib’s Get Involved treatment with accent text on a neutral surface. `primary` is the high-emphasis confirmation style. Use `site-tag` for status labels and `filter-chip` for selectable filters. [Physlib Get Involved](https://physlib.io/get-involved)
 
 ## Start a page
 

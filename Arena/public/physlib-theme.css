@@ -24,9 +24,10 @@
   --brand-blue-on-dark: color-mix(in srgb, var(--brand-blue) 35%, var(--brand-blue-tint));
 }
 
-/* Arena action fills, derived from the official Physlib palette. */
+/* PaperView primary action colors and the Physlib light tint. */
 :root {
-  --blue-dark: color-mix(in srgb, var(--brand-blue) 80%, black);
+  --blue-dark: #0056b3;
+  --blue-dark-hover: #004494;
   --blue-light: var(--brand-blue-tint);
 }
 
@@ -144,8 +145,8 @@ time { font-variant-numeric: tabular-nums; }
 .button:hover { background: var(--surface-secondary); }
 .button.primary { border-color: transparent; background: var(--github-button-bg); color: var(--github-button-fg); }
 .button.primary:hover { background: color-mix(in srgb, var(--github-button-bg) 88%, var(--github-button-fg)); }
-.button.button--blue-dark { background: var(--blue-dark); color: white; border-color: var(--brand-blue); }
-.button.button--blue-dark:hover { background: color-mix(in srgb, var(--blue-dark) 90%, black); }
+.button.button--blue-dark { background: var(--blue-dark); color: white; border-color: var(--blue-dark); }
+.button.button--blue-dark:hover { background: var(--blue-dark-hover); }
 .button.button--blue-light { background: var(--blue-light); color: var(--blue-dark); border-color: var(--blue-light); }
 .button.button--blue-light:hover { background: color-mix(in srgb, var(--blue-light) 90%, var(--brand-blue)); }
 /* Physlib's secondary ButtonLink colors, as used on Get Involved. */
