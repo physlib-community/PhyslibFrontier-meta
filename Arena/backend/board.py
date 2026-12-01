@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS goals (
     category TEXT NOT NULL,
     description TEXT NOT NULL,
     evidence TEXT NOT NULL,
+    roadmap TEXT NOT NULL DEFAULT '',
     source_label TEXT,
     source_url TEXT,
     source_id TEXT,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS goal_revisions (
     category TEXT NOT NULL,
     description TEXT NOT NULL,
     evidence TEXT NOT NULL,
+    roadmap TEXT NOT NULL DEFAULT '',
     source_label TEXT,
     source_url TEXT,
     source_id TEXT,
@@ -75,9 +77,9 @@ CREATE TABLE IF NOT EXISTS verified_voter_logins (
 '''
 
 SNAPSHOT_GOAL_REVISION = '''
-    INSERT INTO goal_revisions (goal_id, revision, title, category, description, evidence,
+    INSERT INTO goal_revisions (goal_id, revision, title, category, description, evidence, roadmap,
                                 source_label, source_url, source_id, issue_number, queued, saved_at, editor_login)
-    SELECT id, revision, title, category, description, evidence, source_label, source_url,
+    SELECT id, revision, title, category, description, evidence, roadmap, source_label, source_url,
            source_id, issue_number, queued, ?, ?
     FROM goals
 '''
@@ -145,6 +147,7 @@ def dispatch_fields(row: sqlite3.Row) -> dict:
         'category': row['category'],
         'description': row['description'],
         'evidence': row['evidence'],
+        'roadmap': row['roadmap'],
         'source': {'label': row['source_label'], 'url': row['source_url']} if row['source_url'] else None,
         'source_id': row['source_id'],
         'issue_number': row['issue_number'],
@@ -190,6 +193,8 @@ class Board:
                 conn.execute('ALTER TABLE goals ADD COLUMN queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1))')
             if 'revision' not in goal_columns:
                 conn.execute('ALTER TABLE goals ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1)')
+            if 'roadmap' not in goal_columns:
+                conn.execute("ALTER TABLE goals ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
             direction_columns = {column['name'] for column in conn.execute('PRAGMA table_info(directions)')}
             for column in ('author_voter', 'author_login', 'created_at', 'edited_at'):
                 if column not in direction_columns:
@@ -199,6 +204,8 @@ class Board:
             revision_columns = {column['name'] for column in conn.execute('PRAGMA table_info(goal_revisions)')}
             if 'editor_login' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
+            if 'roadmap' not in revision_columns:
+                conn.execute("ALTER TABLE goal_revisions ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
             # The current text is all that older boards can recover. Its original save time is unknown.
             conn.execute(SNAPSHOT_GOAL_REVISION + '''
                 WHERE NOT EXISTS (
@@ -295,7 +302,7 @@ class Board:
         return {"records": [dict(row) for row in rows[:20]], "has_more": len(rows) > 20}
 
     def revisions(self, goal_id: str) -> list[dict]:
-        """Return the saved prompt and queue state at each known revision, newest first."""
+        """Return the saved prompt, roadmap, and queue state at each known revision, newest first."""
         goal_id = checked_text(goal_id, 'Goal', 128)
         with closing(self.connect()) as conn:
             rows = conn.execute('''
@@ -443,10 +450,12 @@ class Board:
 
     def propose(self, voter: str, title: str, category: str, description: str, evidence: str,
                 *, issue: tuple[int, str, str] | None = None, source: tuple[str, str, str] | None = None,
-                queued: bool = False, author_login: str | None = None, source_workspace: bool = False) -> str:
+                queued: bool = False, author_login: str | None = None, source_workspace: bool = False,
+                roadmap: str = '') -> str:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
         fields = goal_fields(title, category, description, evidence)
+        roadmap = checked_text(roadmap, 'Roadmap', 2500, optional=True)
         check_queued(queued)
         if queued:
             check_ready(fields[2], fields[3])
@@ -467,10 +476,10 @@ class Board:
                 if existing is not None:
                     return existing['id']
             conn.execute('''
-                INSERT INTO goals (id, title, category, description, evidence, author_voter,
+                INSERT INTO goals (id, title, category, description, evidence, roadmap, author_voter,
                                    issue_number, source_id, source_label, source_url, queued, author_login, source_workspace)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (goal_id, *fields, voter, issue_number, source_id, source_label,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (goal_id, *fields, roadmap, voter, issue_number, source_id, source_label,
                   source_url, queued, author_login, source_workspace))
             if source_id is not None and existing is None:
                 conn.execute('''
@@ -488,10 +497,12 @@ class Board:
 
     def edit_goal(self, voter: str, goal_id: str, title: str, category: str, description: str, evidence: str,
                   *, queued: bool | None = None, revision: int | None = None, goal_locked=None,
-                  editor_login: str | None = None) -> None:
+                  editor_login: str | None = None, roadmap: str | None = None) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         fields = goal_fields(title, category, description, evidence)
+        if roadmap is not None:
+            roadmap = checked_text(roadmap, 'Roadmap', 2500, optional=True)
         check_revision(revision)
         if queued is not None:
             check_queued(queued)
@@ -517,12 +528,13 @@ class Board:
             if next_queued:
                 check_ready(fields[2], fields[3])
             previous_fields = (current['title'], current['category'], current['description'], current['evidence'])
-            if fields != previous_fields or next_queued != current['queued']:
+            next_roadmap = current['roadmap'] if roadmap is None else roadmap
+            if fields != previous_fields or next_roadmap != current['roadmap'] or next_queued != current['queued']:
                 conn.execute('''
-                    UPDATE goals SET title = ?, category = ?, description = ?, evidence = ?,
+                    UPDATE goals SET title = ?, category = ?, description = ?, evidence = ?, roadmap = ?,
                         queued = ?, revision = revision + 1
                     WHERE id = ?
-                ''', (*fields, next_queued, goal_id))
+                ''', (*fields, next_roadmap, next_queued, goal_id))
                 promoter = voter if next_queued and not is_queued else None
                 self._save_revision(conn, goal_id, editor_login, promoted_by=promoter)
 

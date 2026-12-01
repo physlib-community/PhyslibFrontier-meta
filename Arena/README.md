@@ -1,6 +1,6 @@
 ## The front end code for the Arena.
 
-Imported with its existing API in `backend/`. Goals now centers on native physics questions, interest votes, and approach discussion. See [workflow design](WORKFLOW_DESIGN.md) for the diagram-driven direction and remaining review/execution work. See [source revisions and local setup](SOURCE_REVISIONS.md).
+Imported with its existing API in `backend/`. Goals lists Arena tickets. Contributors can propose a task, discuss its prompt and roadmap, and vote. See [workflow design](WORKFLOW_DESIGN.md) for the diagram-driven direction and remaining review/execution work. See [source revisions and local setup](SOURCE_REVISIONS.md).
 
 # PhyslibArena
 
@@ -56,5 +56,5 @@ root with Node and Python 3.11:
 
 ```sh
 node --input-type=module -e "import {previewRoadmaps} from './Arena/public/preview-roadmaps.js'; console.log(JSON.stringify(previewRoadmaps))" | python3.11 Arena/preview/seed.py Arena/backend/.local/roadmap-preview
-python3.11 Arena/backend/server.py --frontend-dir Arena/public --port 8878 --database Arena/backend/.local/roadmap-preview/board.sqlite3 --public-read-only --public-origin http://127.0.0.1:8878
+python3.11 Arena/backend/server.py --frontend-dir Arena/public --port 8878 --database Arena/backend/.local/roadmap-preview/board.sqlite3 --public-read-only --public-origin https://arena.example.invalid
 ```

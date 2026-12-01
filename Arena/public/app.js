@@ -52,7 +52,10 @@ const filterGroups = Array.from(goalFilters.querySelectorAll(".goal-filter-group
   return {
     name: buttons[0].dataset.facet,
     label: group.querySelector(".goal-filter-label").textContent,
-    labels: new Map(buttons.map((button) => [button.value, button.getAttribute("aria-label") ?? button.textContent])),
+    labels: new Map(buttons.map((button) => {
+      const short = button.textContent.trim();
+      return [button.value, { short, full: button.getAttribute("aria-label") ?? short }];
+    })),
   };
 });
 const filters = Object.fromEntries(filterGroups.map(({ name }) => [name, new Set()]));
@@ -145,7 +148,8 @@ function questionMeta(item, source = false) {
     const row = [...new Set(facets[name])].map((value) => labels.get(value)).filter(Boolean);
     return row.length ? `<div class="question-tag-row" role="group" aria-label="${escape(groupLabel)}">
       <span class="question-tag-label" aria-hidden="true">${escape(groupLabel)}</span>
-      ${row.map((tag) => `<span class="question-tag">${escape(tag)}</span>`).join("")}
+      ${row.map(({ short, full }) => short === full ? `<span class="question-tag">${escape(short)}</span>` :
+        `<span class="question-tag" title="${escape(full)}"><span aria-hidden="true">${escape(short)}</span><span class="question-tag-full">${escape(full)}</span></span>`).join("")}
     </div>` : "";
   }).join("");
   const updated = metadata?.updated_at ?? item.created_at;
@@ -238,6 +242,9 @@ function openDraft(sourceId, comment) {
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
   proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "Propose a task";
+  const roadmap = proposalForm.elements.roadmap;
+  roadmap.disabled = Boolean(followUp);
+  roadmap.closest("label").hidden = Boolean(followUp);
   const original = proposalContext.querySelector("a");
   proposalContext.hidden = !followUp;
   proposalStatus.hidden = true;
@@ -679,30 +686,65 @@ function voteControls(item, kind) {
   </div>`;
 }
 
-function goalPreviewRoadmap(goalId) {
-  if (!isPreviewGoal(goalId)) return "";
-  const { approach, alternative, tasks, review, source } = previewRoadmaps[goalId];
+function goalPreviewRoadmap(goal) {
+  if (!isPreviewGoal(goal.id)) return "";
+  const { approach, alternative, tasks, review, source } = previewRoadmaps[goal.id];
+  const draft = tasks.map(({ title, depends, output }, index) =>
+    `${index + 1}. ${title}\n${output}${depends.length ? `\nDepends on ${depends.join(", ")}` : ""}`
+  ).join("\n\n");
+  if (goal.roadmap !== draft) return "";
   const url = sourceURL(source.url);
-  const heading = `roadmap-${escape(goalId)}`;
-  return `<section class="goal-preview-roadmap" aria-labelledby="${heading}">
-    <h4 id="${heading}">Draft roadmap example</h4>
-    <dl>
-      <dt>Approach mapped below</dt>
-      <dd>${escape(approach)}</dd>
-      <dt>Alternative approach</dt>
-      <dd>${escape(alternative)}</dd>
-    </dl>
-    <h5>Tasks and dependencies</h5>
+  return `<div class="goal-preview-roadmap">
     <ol>
       ${tasks.map(({ title, depends, output }) => `<li>
         <strong>${escape(title)}</strong>
-        <p class="roadmap-dependencies">${depends.length ? `Depends on ${depends.length === 1 ? "task" : "tasks"} ${escape(depends.join(", "))}` : "No prerequisites"}</p>
-        <p><strong>Output or check</strong> ${escape(output)}</p>
+        <p>${escape(output)}</p>
+        ${depends.length ? `<p class="roadmap-dependencies">Depends on ${depends.length === 1 ? "task" : "tasks"} ${escape(depends.join(", "))}</p>` : ""}
       </li>`).join("")}
     </ol>
-    <p><strong>Review criteria</strong> ${escape(review)}</p>
-    ${url ? `<p><strong>Source</strong> <a href="${escape(url)}">${escape(source.title)}</a></p>` : ""}
-  </section>`;
+    <details class="roadmap-notes">
+      <summary>Approaches and review criteria</summary>
+      <dl>
+        <dt>Approach</dt>
+        <dd>${escape(approach)}</dd>
+        <dt>Alternative approach</dt>
+        <dd>${escape(alternative)}</dd>
+        <dt>Review criteria</dt>
+        <dd>${escape(review)}</dd>
+      </dl>
+      ${url ? `<p><a href="${escape(url)}">${escape(source.title)} ↗</a></p>` : ""}
+    </details>
+  </div>`;
+}
+
+function ticketDraftMarkup(goal, edit, id) {
+  const source = sourceURL(goal.source?.url);
+  const prompt = edit ? `
+    <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
+    <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
+    <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>` : `
+    ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
+    ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
+    ${source ? `<p><a href="${escape(source)}">${escape(goal.source.label || "Source")} ↗</a></p>` : ""}`;
+  const roadmap = edit ? `
+    <textarea name="roadmap" maxlength="2500" rows="3" aria-labelledby="roadmap-${id}" placeholder="List proposed tasks and any dependencies.">${escape(edit.roadmap)}</textarea>` :
+    goalPreviewRoadmap(goal) || (goal.roadmap?.trim() ? `<p class="roadmap-text">${escape(goal.roadmap)}</p>` : '<p class="draft-empty">No roadmap yet.</p>');
+  const sections = `
+    <section class="prompt-body" aria-labelledby="prompt-${id}">
+      <div class="draft-heading"><h4 id="prompt-${id}">Draft prompt</h4>
+        ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
+      </div>
+      ${prompt}
+    </section>
+    <section class="goal-roadmap" aria-labelledby="roadmap-${id}">
+      <h4 id="roadmap-${id}">Draft roadmap</h4>
+      ${roadmap}
+    </section>`;
+  return edit ? `<form class="goal-edit-form" data-goal="${id}">${sections}
+    <p class="form-note" role="status">${escape(edit.error)}</p>
+    <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
+      <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
+  </form>` : sections;
 }
 
 function goalDetails(goal) {
@@ -712,7 +754,6 @@ function goalDetails(goal) {
     ${issueBody(goal.source_id, goal.description)}
     ${goal.queued ? `<div class="goal-brief-action"><button class="button button--secondary" type="button" data-action="copy-goal" data-id="${id}">Copy for your agent</button><a href="#workers">View claims and progress</a></div>` : ""}
     ${issuePanel(goal.source_id)}
-    ${goalPreviewRoadmap(goal.id)}
   </div>`;
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
   const record = activityTarget();
@@ -720,33 +761,9 @@ function goalDetails(goal) {
   const draft = directionDrafts.get(goal.id);
   const commentRevision = draft?.revision ?? goal.revision;
   return `<div class="goal-details" id="details-${id}">
-    <div class="prompt-body">
-      <h4>Scope and assumptions</h4>
-      ${!isPreviewGoal(goal.id) && sourceURL(goal.source?.url) ? `<p><a href="${escape(sourceURL(goal.source.url))}">Source: ${escape(goal.source.label || "Reference")} ↗</a></p>` : ""}
-      <p>${escape(goal.description || "Add the task scope.")}</p>
-      ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
-    </div>
-    ${goal.revision > 1 || linkedRevision ? `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) || linkedRevision ? "open" : ""}>
-      <summary>Ticket history · revision ${escape(goal.revision)}</summary>
-      <div data-revision-list></div>
-    </details>` : ""}
-    ${taskByline(goal)}
-    <section class="directions" aria-label="Discussion">
-      <div class="discussion-heading">
-        ${edit ? `<button type="button" class="workspace-mode" data-action="cancel-goal-edit" data-id="${id}">Discussion</button>
-          <h4 class="workspace-mode current-mode">Edit ticket</h4>` :
-          `<h4 class="workspace-mode current-mode">Discussion</h4>
-          <button type="button" class="workspace-mode" data-action="edit-goal" data-id="${id}" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
-        ${isGithubIssue(goal.source_id) && (goal.can_manage_queue ?? goal.can_edit) ? `<button type="button" class="text-button discussion-queue-action" id="queue-${id}" data-action="toggle-goal-queue" data-id="${id}">${goal.queued ? "Pause queue" : "Queue for agents"}</button>` : ""}
-      </div>
-      ${edit ? `<form class="goal-edit-form" data-goal="${id}">
-      <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
-      <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
-      <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
-      <p class="form-note" role="status">${escape(edit.error)}</p>
-      <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
-        <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
-    </form>` : `
+    ${ticketDraftMarkup(goal, edit, id)}
+    <section class="directions" aria-labelledby="discussion-${id}">
+      <h4 id="discussion-${id}">Discussion</h4>
       <ul class="direction-list">
         ${rank(goal.directions).map((direction) => `<li class="direction-row">
           ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
@@ -769,9 +786,13 @@ function goalDetails(goal) {
         <textarea name="text" rows="1" maxlength="1000" required aria-label="Comment or suggest an approach for ${escape(goal.title)}"
           placeholder="Suggest a prompt edit or a change to the roadmap…">${escape(draft?.text)}</textarea>
         <button class="button" type="submit">Comment on revision ${commentRevision}</button>
-      </form>`}
+      </form>
     </section>
-    ${goalPreviewRoadmap(goal.id)}
+    ${goal.revision > 1 || linkedRevision ? `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) || linkedRevision ? "open" : ""}>
+      <summary>Ticket history · revision ${escape(goal.revision)}</summary>
+      <div data-revision-list></div>
+    </details>` : ""}
+    ${taskByline(goal)}
   </div>`;
 }
 
@@ -787,7 +808,9 @@ async function loadRevisionHistory(details) {
     const preview = list.querySelector(".revision-preview");
     const showRevision = () => {
       const revision = revisions[Number(select.value)];
-      preview.textContent = [revision.title, revision.description, revision.evidence].filter(Boolean).join("\n\n");
+      preview.textContent = [revision.title, `Draft prompt\n${revision.description || "No prompt yet."}`,
+        revision.evidence && `What would count as an answer?\n${revision.evidence}`,
+        `Draft roadmap\n${revision.roadmap || "No roadmap yet."}`].filter(Boolean).join("\n\n");
     };
     select.addEventListener("change", showRevision);
     const record = activityTarget();
@@ -827,8 +850,7 @@ function queueGroups() {
     const issueStatus = issueLifecycle(goal.source_id);
     if (issueStatus === "resolved") continue;
     const workers = goalWorkers(goal);
-    if (workers.length || issueStatus === "review" || issueStatus === "draft" ||
-        (goal.queued && (upstreamAssignment(goal) || issueStatus === "claimed"))) groups.claimed.push(goal);
+    if (workers.length || (goal.queued && (upstreamAssignment(goal) || ["review", "draft", "claimed"].includes(issueStatus)))) groups.claimed.push(goal);
     else if (goal.queued) groups.waiting.push(goal);
   }
   return groups;
@@ -837,16 +859,11 @@ function queueGroups() {
 function renderQueue(groups = queueGroups()) {
   const ready = goalFeedState === "ready" && workerFeedState === "ready";
   const loading = goalFeedState === "loading" || workerFeedState === "loading";
-  const upstreamReady = githubAssignmentState === "ready";
+  const upstreamReady = githubAssignmentState === "ready" || !goals.some((goal) => goal.queued && isGithubIssue(goal.source_id));
   const claimable = ready ? groups.waiting.filter(available) : [];
   const chosen = claimable.find((goal) => goal.id === openGoal) ?? claimable[0];
   const focused = document.activeElement;
   const queueScroll = queueStages.querySelector("#queue-order")?.scrollTop ?? 0;
-  const linkedClaims = new Set(groups.claimed.map((goal) => goal.source_id));
-  const prsOutsideQueue = Object.keys(githubSources).filter((id) =>
-    !linkedClaims.has(id) && ["draft", "review"].includes(issueLifecycle(id)));
-  const otherClaims = githubAssigned.filter((issue) =>
-    !linkedClaims.has(issue.source_id) && !prsOutsideQueue.includes(issue.source_id) && issueLifecycle(issue.source_id) !== "resolved");
   const previewSize = 4;
   const goalLink = (goal, body, current = false) => `<a class="queue-card-link" href="#goal-${escape(goal.id)}"
     data-queue-focus="${escape(goal.id)}"${current ? ' aria-current="true"' : ""}>${body}</a>`;
@@ -880,17 +897,7 @@ function renderQueue(groups = queueGroups()) {
       evidenceLabel: "View work",
     };
   };
-  const claims = [...groups.claimed.map(claimFromGoal), ...otherClaims.map((issue) => ({
-    people: issue.assignees.map((login) => githubProfile(login)).join(""),
-    link: `<a class="queue-card-link" href="${escape(sourceURL(issue.url))}">${escape(issue.title)}</a>`,
-    time: issue.claimed_at,
-    timeLabel: "Assigned on GitHub",
-  }))];
-  for (const id of prsOutsideQueue) {
-    const pr = activeIssuePR(id);
-    const link = `<a class="queue-card-link" href="${escape(githubIssueURL(id))}">${escape(pr.title)}</a>`;
-    claims.push(prClaim(pr, link));
-  }
+  const claims = groups.claimed.map(claimFromGoal);
   claims.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
   const queueMessage = goalFeedState === "error" ? "Couldn’t load queued tickets." :
     workerFeedState === "error" ? "Couldn’t refresh agent claims." : "Checking the queue…";

@@ -84,6 +84,8 @@ def goal_brief(goal, issue=None):
         "What to check",
         goal["evidence"] or "Checks still to be drafted.",
     ]
+    if goal.get("roadmap"):
+        lines.extend(["", "Draft roadmap", goal["roadmap"]])
     if goal["source"]:
         lines.extend(["", f"{goal['source']['label']}: {goal['source']['url']}"])
     if issue:
@@ -586,7 +588,11 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             created = None
             try:
-                payload = self.read_json()
+                # A ticket can include three Unicode text fields of up to 2500 characters each.
+                ticket_change = path in {"/api/goals", "/api/goals/edit"}
+                payload = self.read_json(limit=96 * 1024) if ticket_change else self.read_json()
+                if ticket_change and "roadmap" in payload and not isinstance(payload["roadmap"], str):
+                    raise ValueError("Roadmap must be text.")
                 editor_login = user.login if user else None
                 if path == "/api/source-vote":
                     task = self.official_task(payload.get("id"))
@@ -630,7 +636,7 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     created = board.propose(voter, payload.get("title"), payload.get("category"),
                                             payload.get("description"), payload.get("evidence"), issue=issue,
                                             source=source, queued=payload.get("queued", False),
-                                            author_login=editor_login)
+                                            author_login=editor_login, roadmap=payload.get("roadmap", ""))
                 elif path in {"/api/goals/edit", "/api/goals/queue"}:
                     with assignment_lock:
                         if path == "/api/goals/queue":
@@ -640,7 +646,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                             board.edit_goal(voter, payload.get("id"), payload.get("title"), payload.get("category"),
                                             payload.get("description"), payload.get("evidence"),
                                             queued=payload.get("queued"), revision=payload.get("revision"),
-                                            goal_locked=goal_locks(), editor_login=editor_login)
+                                            goal_locked=goal_locks(), editor_login=editor_login,
+                                            roadmap=payload.get("roadmap"))
                 elif path == "/api/directions/delete":
                     if cookie is not None:
                         raise PermissionError("Use the browser that posted this comment to delete it.")

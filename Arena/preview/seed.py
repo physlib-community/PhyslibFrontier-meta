@@ -24,8 +24,13 @@ def seed(directory, roadmaps):
                   ticket["source"]["title"], ticket["source"]["url"]))
             board._save_revision(conn, key, None)
         board.add_direction(owner, key, ticket["comment"], question_revision=1)
+        roadmap = "\n\n".join(
+            f"{number}. {task['title']}\n{task['output']}"
+            + ("\nDepends on " + ", ".join(map(str, task["depends"])) if task["depends"] else "")
+            for number, task in enumerate(ticket["tasks"], 1)
+        )
         board.edit_goal(owner, key, ticket["title"], ticket["category"], ticket["question"], ticket["evidence"],
-                        queued=key in ("preview-amps", "preview-compactification"), revision=1)
+                        queued=key in ("preview-amps", "preview-compactification"), revision=1, roadmap=roadmap)
         if key != "preview-null-cone":
             board.add_direction(owner, key, ticket["alternative"], question_revision=2)
         if key == "preview-compactification":
