@@ -435,16 +435,16 @@ function siteChevron(direction = "right") {
   return `<svg class="site-chevron" data-direction="${direction}" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>`;
 }
 
-function githubProfile(login, { avatarOnly = false } = {}) {
+function githubProfile(login, { avatarOnly = false, chip = false } = {}) {
   const key = encodeURIComponent(login);
-  const avatarLabel = avatarOnly ? ` class="arena-avatar" aria-label="${escape(login)}" title="${escape(login)}"` : ' class="arena-profile contributor-name"';
+  const avatarLabel = avatarOnly ? ` class="arena-avatar" aria-label="${escape(login)}" title="${escape(login)}"` : ` class="arena-profile contributor-name${chip ? " site-tag" : ""}"`;
   return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : "@" + escape(login)}</a>`;
 }
 
 function commentAuthor(direction) {
-  if (direction.author_login) return githubProfile(direction.author_login);
+  if (direction.author_login) return githubProfile(direction.author_login, { chip: true });
   if (direction.arena_authored) {
-    return '<span class="arena-profile"><span class="arena-author-mark" aria-hidden="true">A</span>Arena</span>';
+    return '<span class="arena-profile site-tag"><span class="arena-author-mark" aria-hidden="true">A</span>Arena sample</span>';
   }
   return "Guest";
 }
@@ -677,7 +677,7 @@ function paintIssue(id) {
   }
   const comments = (payload?.comments ?? []).filter((comment) => !showPromptDiscussion || comment.prompt_text != null);
   const commentText = comments.map((comment) => `<li>
-    <div class="comment-byline">${comment.author_login ? githubProfile(comment.author_login) : "GitHub contributor"}
+    <div class="comment-byline">${comment.author_login ? githubProfile(comment.author_login, { chip: true }) : "GitHub contributor"}
       ${!showPromptDiscussion && comment.prompt_text != null ? '<span>On prompt</span>' : ""}
       ${comment.created_at ? `<a class="comment-date" href="${escape(sourceURL(comment.url))}" title="Comment on GitHub"><time datetime="${escape(comment.created_at)}">${escape(formatDate(comment.created_at))}</time></a>` : ""}
       ${access.issue_write_session && comment.author_login?.toLowerCase() === access.user?.login?.toLowerCase() ?
@@ -925,14 +925,6 @@ function ticketHistory(goal, id) {
   </details>`;
 }
 
-function commentDate(direction, goalId) {
-  if (!direction.created_at) return "";
-  const time = `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>`;
-  return direction.question_revision
-    ? `<a href="#question/${encodeURIComponent(goalId)}/revision/${direction.question_revision}" title="View ticket revision ${direction.question_revision}">${time}</a>`
-    : time;
-}
-
 function goalDetails(goal, { inline = false } = {}) {
   const id = escape(goal.id);
   if (isGithubIssue(goal.source_id)) return `<div class="goal-details" id="details-${id}">
@@ -954,7 +946,7 @@ function goalDetails(goal, { inline = false } = {}) {
         ${rank(goal.directions).map((direction) => `<li class="direction-row">
           ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
           <div class="comment-byline">${commentAuthor(direction)}
-            ${commentDate(direction, goal.id)}
+            ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
             ${direction.edited_at ? '<span>Edited</span>' : ""}</div>
           ${editingDirection?.id === direction.id ? `<form class="direction-form" data-goal="${id}" data-direction="${escape(direction.id)}">
             <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>

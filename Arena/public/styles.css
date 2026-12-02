@@ -240,7 +240,7 @@ html { scroll-padding-top: 66px; }
 .direction-list > .direction-row + .direction-row { border-top: 1px solid var(--border); }
 .direction-row .vote-controls { flex: 0 0 auto; }
 .direction-comment { display: grid; flex: 1; min-width: 0; gap: 2px; }
-.comment-byline { display: flex; flex-wrap: wrap; gap: 3px 7px; color: var(--muted); font-size: 12px; }
+.comment-byline { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; color: var(--muted); font-size: 12px; }
 .arena-profile, .arena-profile a, .goal-details .arena-profile { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--muted); font-size: 13px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 .arena-author-mark { display: inline-grid; width: 20px; height: 20px; place-items: center; border-radius: 50%; background: var(--surface-secondary); color: var(--muted); font: 600 12px/1 var(--mono); }
