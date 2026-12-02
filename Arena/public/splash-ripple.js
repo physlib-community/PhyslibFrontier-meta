@@ -3,7 +3,7 @@ function smoothstep(start, end, value) {
   return t * t * (3 - 2 * t);
 }
 
-function drawGrid(ctx, width, height, accent, muted, dark) {
+function drawGrid(ctx, width, height, accent, dark) {
   const left = Math.min(17, width * .1);
   const right = width - left;
   const top = Math.min(12, height * .08);
@@ -15,8 +15,8 @@ function drawGrid(ctx, width, height, accent, muted, dark) {
   const columns = Math.max(1, Math.round((right - left) / 27));
   const rows = Math.max(1, Math.round(gridHeight / 27));
   const gradient = ctx.createLinearGradient(0, 0, width, 0);
-  gradient.addColorStop(0, `color-mix(in srgb, ${muted} 10%, transparent)`);
-  gradient.addColorStop(.33, `color-mix(in srgb, ${muted} 16%, transparent)`);
+  gradient.addColorStop(0, `color-mix(in srgb, ${accent} 5%, transparent)`);
+  gradient.addColorStop(.33, `color-mix(in srgb, ${accent} 11%, transparent)`);
   gradient.addColorStop(.58, `color-mix(in srgb, ${accent} ${dark ? 38 : 23}%, transparent)`);
   gradient.addColorStop(1, `color-mix(in srgb, ${accent} ${dark ? 54 : 39}%, transparent)`);
   ctx.strokeStyle = gradient;
@@ -52,12 +52,33 @@ function drawGrid(ctx, width, height, accent, muted, dark) {
   }
 }
 
+function drawDigits(ctx, width, height, point, accent, mono) {
+  const radius = Math.min(170, width * .22);
+  ctx.save();
+  ctx.font = `12px ${mono}`;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = accent;
+  for (let y = 11; y < height; y += 20) {
+    for (let x = 10; x < width; x += 18) {
+      const distance = Math.hypot(x - point.x, (y - point.y) * 1.12);
+      if (distance >= radius) continue;
+      const value = Math.imul(x + 97, 0x45d9f3b) ^ Math.imul(y + 41, 0x119de1f3);
+      ctx.globalAlpha = .49 * (1 - smoothstep(radius * .18, radius, distance)) *
+        (.37 + .63 * smoothstep(width * .23, width * .52, x));
+      ctx.fillText(String((value >>> 15) & 1), x, y);
+    }
+  }
+  ctx.restore();
+}
+
 export function initSplashRipple(canvas) {
   const splash = canvas?.closest("#arena-splash");
+  const hero = canvas?.closest(".arena-splash-hero");
   const ctx = splash && canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx || !hero) return;
 
   let frame = 0;
+  let pointer = null;
 
   function paint() {
     frame = 0;
@@ -66,7 +87,7 @@ export function initSplashRipple(canvas) {
 
     const styles = getComputedStyle(canvas);
     const accent = styles.getPropertyValue("--accent").trim() || "#0a72d6";
-    const muted = styles.getPropertyValue("--muted").trim() || "#758fab";
+    const mono = styles.getPropertyValue("--mono").trim() || "monospace";
     const dark = document.documentElement.dataset.theme === "dark";
     const scale = Math.min(2, window.devicePixelRatio || 1);
     const pixelWidth = Math.round(width * scale);
@@ -77,13 +98,29 @@ export function initSplashRipple(canvas) {
     }
     ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    drawGrid(ctx, width, height, accent, muted, dark);
+    if (pointer) drawDigits(ctx, width, height, pointer, accent, mono);
+    drawGrid(ctx, width, height, accent, dark);
   }
 
   function schedule() {
     if (!frame) frame = requestAnimationFrame(paint);
   }
 
+  function reveal(event) {
+    if (event.pointerType === "touch") return;
+    const bounds = canvas.getBoundingClientRect();
+    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    schedule();
+  }
+
+  function clear() {
+    pointer = null;
+    schedule();
+  }
+
+  hero.addEventListener("pointermove", reveal, { passive: true });
+  hero.addEventListener("pointerleave", clear);
+  hero.addEventListener("pointercancel", clear);
   const resize = new ResizeObserver(schedule);
   resize.observe(canvas);
   const changes = new MutationObserver(schedule);
@@ -94,6 +131,9 @@ export function initSplashRipple(canvas) {
   schedule();
 
   return () => {
+    hero.removeEventListener("pointermove", reveal);
+    hero.removeEventListener("pointerleave", clear);
+    hero.removeEventListener("pointercancel", clear);
     resize.disconnect();
     changes.disconnect();
     window.removeEventListener("resize", schedule);

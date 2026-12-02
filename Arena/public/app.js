@@ -20,7 +20,7 @@ if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
 } else if (homeVariant !== "corner") {
   const ripple = splash.querySelector("[data-splash-travelling-ripple]");
   if (ripple) {
-    import("./splash-ripple.js?v=5").then(({ initSplashRipple }) => {
+    import("./splash-ripple.js?v=6").then(({ initSplashRipple }) => {
       const globe = splash.querySelector(".arena-splash-globe");
       splash.dataset.home = "ripple";
       globe.hidden = true;
