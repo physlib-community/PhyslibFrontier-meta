@@ -1,0 +1,25 @@
+/* The alpha mask is an offline Fresnel calculation for two illuminated slits.
+   Color comes from the same theme token as the Arena links. */
+[data-home="waves"] .arena-splash-hero::before { content: none; }
+[data-home="waves"] .splash-waves {
+  align-self: stretch;
+  grid-area: 1 / 2;
+  min-width: 0;
+  background: var(--accent);
+  mask: url("waves.webp") 52% 50% / contain no-repeat;
+}
+@media (min-width: 681px) {
+  [data-home="waves"] .arena-splash-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.17fr);
+  }
+  [data-home="waves"] .splash-waves { margin: clamp(.5rem, 2vw, 2rem) clamp(1rem, 2.5vw, 2.5rem) clamp(.5rem, 2vw, 2rem) 0; }
+}
+@media (max-width: 680px) {
+  [data-home="waves"] .arena-splash-hero { grid-template-rows: auto auto; min-height: 0; }
+  [data-home="waves"] .splash-waves {
+    grid-area: 2 / 1;
+    margin: .5rem 1rem 1.5rem;
+    aspect-ratio: 1.32;
+    max-height: 48svh;
+  }
+}

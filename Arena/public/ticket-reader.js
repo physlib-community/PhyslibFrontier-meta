@@ -182,7 +182,7 @@ export function createTicketReader(root, {
 
   function editControls(edit, id, readOnly) {
     return `<p class="form-note" role="status">${escape(edit.error) || (readOnly ? "You can edit a draft here. Publishing is unavailable while this Arena is read-only." : "")}</p>
-      <div class="prompt-tools"><button class="button primary" type="submit"${readOnly ? " disabled" : ""}>Save changes</button>
+      <div class="prompt-tools"><button class="button button--blue-dark" type="submit"${readOnly ? " disabled" : ""}>Save changes</button>
       <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>`;
   }
 

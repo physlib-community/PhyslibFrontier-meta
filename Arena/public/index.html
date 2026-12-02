@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=135">
+  <link rel="stylesheet" href="styles.css?v=137">
+  <link rel="stylesheet" href="home-studies.css?v=1">
+  <link rel="stylesheet" href="splash-waves.css?v=1">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=128"></script>
+  <script type="module" src="app.js?v=130"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -53,6 +55,19 @@
           <span>Physlib</span><span>PhyslibAlpha</span><span>Unformalized</span>
         </span>
       </a>
+      <div class="splash-waves" hidden aria-hidden="true"></div>
+      <figure class="splash-library" hidden>
+        <img width="640" height="480" alt="A treemap of 21 Physlib roadmap folders. Rectangle area represents the number of entries. The largest folders are probabilistic theory, particles, and mathematics.">
+        <figcaption><span>Physlib</span><span>PhyslibAlpha</span><span>Unformalized</span></figcaption>
+      </figure>
+      <figure class="splash-proof" hidden>
+        <figcaption>Spin-½ rotation</figcaption>
+        <div class="splash-equation" role="math" aria-label="A rotation about z by two pi sends a spinor psi to minus psi."><i>R</i><sub>z</sub>(2π)<i>ψ</i> = −<i>ψ</i></div>
+        <pre><code><b>theorem</b> zRotation_two_pi_mulVec (ψ : Fin 2 → ℂ) :
+    zRotation (2 * Real.pi) *ᵥ ψ = -ψ := <b>by</b>
+  <b>rw</b> [zRotation_two_pi, Matrix.neg_mulVec, Matrix.one_mulVec]</code></pre>
+        <a href="#roadmap/preview-spinor-turn">Spinor roadmap <span aria-hidden="true">→</span></a>
+      </figure>
     </div>
   </main>
 
@@ -507,5 +522,6 @@
     <a class="button primary" id="github-sign-in" hidden>Continue to GitHub</a>
   </dialog>
   <div id="status" class="toast" role="status" aria-atomic="true"></div>
+  <div class="prototype-label">PROTOTYPE</div>
 </body>
 </html>

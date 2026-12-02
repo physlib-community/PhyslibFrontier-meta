@@ -1,15 +1,22 @@
 import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=1";
 import { createTicketPickers } from "./issue-picker.js?v=17";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=6";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=7";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=14";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=15";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
-if (homeVariant === "atlas" || homeVariant === "panorama") {
-  document.querySelector("#arena-splash").dataset.home = homeVariant;
+if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
+  const splash = document.querySelector("#arena-splash");
+  splash.dataset.home = homeVariant;
+  const study = splash.querySelector(`.splash-${homeVariant}`);
+  if (study) {
+    splash.querySelector(".arena-splash-globe").hidden = true;
+    study.hidden = false;
+    if (homeVariant === "library") study.querySelector("img").src = "home-library.svg?v=1";
+  }
 }
 const goalList = document.querySelector("#goal-list");
 const goalReading = document.querySelector("#goal-reading");

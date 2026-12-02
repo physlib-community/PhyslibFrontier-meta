@@ -35,3 +35,23 @@ The physicist reads the exact statement against the approved prompt, its hypothe
 - While working, send an empty heartbeat about every two minutes. An assignment without a report for five minutes expires. Request a fresh invitation after expiry, or reload the ticket after a revision conflict. A repeated terminal report with matching fields returns the frozen attempt and leaves its history untouched. Conflicting fields receive `409`.
 - Native queue approval, reports, decisions, and review history are implemented. The portable client, recoverable redemption, and offline review tooling are in the checkout. A writable hosted instance requires GitHub sign-in and configured maintainer account IDs for queue approval and review. The public PhysCode routes reported read-only access with no sign-in on December 1, 2026. Local role tests use simulated GitHub accounts. [Public access](https://physcode.org/arena/api/access) · [Reviewed access](https://physcode.org/arena/reviewed/api/access)
 - Separate roadmap-step leases, automated artifact intake, and upstream publication are proposed. Standalone GitHub issue reservations use `/api/issue-claims` and follow the upstream issue’s assignment and contribution rules. [Workflow design](WORKFLOW_DESIGN.md)
+
+## Run the workflow against a test repository
+
+Choose the repository and existing branch that will store ticket records. Choose a writer repository for proposed Lean changes. One private test repository can serve both roles. The operator uses a local GitHub CLI session with access to those destinations. The public Arena server does not receive that credential.
+
+1. Propose a sourced ticket with its prompt and roadmap. A maintainer approves the exact revision for the queue. A different contributor volunteers, claims the handoff with the [agent client](public/agent-guide.txt), and reports completed roadmap steps.
+2. Open a draft writer PR with the proposed Lean file. Use its commit-pinned GitHub file URL and SHA-256 in the client's submission. A separate reviewer checks those bytes against the declared toolchain and saves a [verification receipt](ops/REVIEW_EVIDENCE.md).
+3. From the Frontier-meta checkout, export the ticket, its selected discussion and the evidence to the ticket branch. Supply the actual IDs shown by Arena. Replace the repository arguments independently when moving the ticket store or library.
+
+```sh
+python3 Arena/ops/arena_repository.py \
+  --arena-url "$arena_url" --ticket "$ticket_id" --revision "$revision" \
+  --ticket-repo "$ticket_repo" --ticket-branch "$ticket_branch" \
+  --writer-repo "$writer_repo" --worker-id "$worker_id" --writer-pr "$pr_number" \
+  --include-comments --check-receipt "$receipt_file" --dry-run
+```
+
+Inspect the proposed record and repeat with `--apply` in place of `--dry-run`. The adapter writes a single versioned file and checks the writer PR head against the submitted commit. A repeat with identical content returns `unchanged`. After an authorized human records the physics verdict in Arena, rerun the export to include that decision.
+
+To try Recent Contributions with the private library's actual PRs, run `python3 Arena/ops/local_frontier_preview.py --repo "$writer_repo" --path "$lean_folder"`. An optional `--board` argument adds a snapshot of the local Arena tickets. The preview listens on loopback. The hosted PR feed takes a public repository and Lean directory through `--frontier-library`.

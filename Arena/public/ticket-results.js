@@ -4,6 +4,19 @@ const decisions = {
   reopen: "Result reopened",
 };
 
+const submissionStates = {
+  accept: ["Accepted", "success"],
+  "request-changes": ["Changes requested", "warning"],
+  reopen: ["Reopened", "warning"],
+};
+
+const evidenceIcons = {
+  file: '<path d="M4 1.5h5L12 4.5v10H4zM9 1.5v3h3M6 8h4m-4 3h4"/>',
+  pull: '<circle cx="4" cy="3" r="1.5"/><circle cx="4" cy="13" r="1.5"/><circle cx="12" cy="13" r="1.5"/><path d="M4 4.5v7m8 0V7a3 3 0 0 0-3-3H8m2-2L8 4l2 2"/>',
+  commit: '<circle cx="8" cy="8" r="3"/><path d="M1.5 8H5m6 0h3.5"/>',
+  url: '<path d="M8 3h5v5m0-5-6 6m4 0v4H3V5h4"/>',
+};
+
 export function latestDecision(worker) {
   return worker.reviews?.at(-1)?.decision;
 }
@@ -25,112 +38,158 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     </form>`;
   }
 
-  function artifactTitle(href) {
+  function evidenceLabel(href) {
     const url = new URL(href);
     const path = url.pathname.replace(/\/+$/, "");
     const last = path.split("/").at(-1);
     if (url.hostname === "github.com") {
-      const match = /^\/([^/]+)\/([^/]+)\/(commit|pull)\/([0-9a-f]+)\/?$/i.exec(url.pathname);
-      if (match?.[3] === "commit" && /^[0-9a-f]{40}$/i.test(match[4])) return `${match[1]}/${match[2]} · commit ${match[4].slice(0, 8)}`;
-      if (match?.[3] === "pull" && /^[1-9]\d*$/.test(match[4])) return `${match[1]}/${match[2]}#${match[4]}`;
+      const pr = /^\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(path);
+      if (pr) return [`${pr[1]}#${pr[2]}`, "pull"];
+      const commit = /^\/([^/]+\/[^/]+)\/commit\/([0-9a-f]{40})$/i.exec(path);
+      if (commit) return [`${commit[1]} · commit ${commit[2].slice(0, 8)}`, "commit"];
     }
     if (/\.[a-z0-9]{1,12}$/i.test(last)) {
-      try { return decodeURIComponent(last); } catch { return last; }
+      try { return [decodeURIComponent(last), "file"]; } catch { return [last, "file"]; }
     }
-    return url.hostname + path;
+    return [url.hostname + path, "url"];
   }
 
-  function submission(goal, worker, readOnly, earlier, events) {
+  function isSample(worker) {
+    return Boolean(worker.sample_owner || worker.sample_run_in_progress);
+  }
+
+  function agentName(worker, name = worker.name) {
+    if (isSample(worker) && name === "orbit-enumerator (example)") return "orbit-enumerator";
+    return escape(name || "");
+  }
+
+  function claimant(worker) {
+    return worker.owner_github ? githubProfile(worker.owner_github) : escape(worker.sample_owner || worker.owner || "");
+  }
+
+  function versionLink(goal, worker) {
+    return `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>`;
+  }
+
+  function submission(goal, worker, earlier, mixed) {
     const previous = worker.reviews?.at(-1);
     const evidence = sourceURL(worker.evidence_url);
-    const decisionsList = (worker.reviews || []).map(review => `<li>
-      <strong>${escape(decisions[review.decision])}</strong> · ${review.sample_reviewer ? `${escape(review.sample_reviewer)} (sample reviewer)` : githubProfile(review.reviewer_login, { chip: true })}
-      <time datetime="${escape(review.reviewed_at)}">${escape(formatDate(review.reviewed_at))}</time>
-      <p>${escape(review.reason)}</p></li>`).join("");
-    const canReview = !readOnly && !earlier && worker.can_review && goal.approval?.revision === worker.revision;
-    const byline = [
-      escape(worker.name),
-      worker.owner_github ? githubProfile(worker.owner_github, { chip: true }) : escape(worker.sample_owner || worker.owner || ""),
-      worker.updated_at ? `<time datetime="${escape(worker.updated_at)}">${escape(formatDate(worker.updated_at))}</time>` : "",
-      earlier ? `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>` : "",
-      !earlier && !previous ? "Awaiting review" : "",
-    ].filter(Boolean).join(" · ");
-    const heading = earlier ? "h4" : "h3";
-    return `<section class="result-submission">
-      ${evidence ? `<${heading}><a href="${escape(evidence)}" rel="noreferrer">${escape(artifactTitle(evidence))}</a></${heading}>` : ""}
-      ${worker.summary && !evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
-      <p class="result-byline">${byline}</p>
-      ${worker.summary && evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
-      ${stepCount(worker) ? `<p>${stepCount(worker)}</p>` : ""}
-      ${reportHistory(worker, events, true)}
-      ${decisionsList ? `<ol class="result-decisions">${decisionsList}</ol>` : ""}
-      ${canReview ? reviewForm(goal, worker, previous) : ""}
-    </section>`;
+    const [title, kind] = evidence ? evidenceLabel(evidence) : ["Agent submission", "file"];
+    const [state, tone] = submissionStates[previous?.decision] ?? (earlier ? ["Submitted", ""] : ["In review", "accent"]);
+    const owner = claimant(worker);
+    const name = agentName(worker);
+    const count = stepCount(worker);
+    return `<li class="contributor result-artifact">
+      <svg class="result-source-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${evidenceIcons[kind]}</svg>
+      ${evidence ? `<a class="contributor-task" href="${escape(evidence)}" rel="noreferrer">${escape(title)}</a>` : `<span class="contributor-task">${title}</span>`}
+      <span class="site-tag contributor-kind${tone ? ` site-tag-${tone}` : ""}">${state}</span>
+      ${owner ? `<span class="result-claimant">Claimed by ${owner}</span>` : ""}
+      ${timeLabel(worker.updated_at, "contributor-count")}
+      <div class="result-artifact-detail">
+        <div class="history-entry result-meta">${name ? `<span>Submitted by ${name}</span>` : ""}${earlier ? versionLink(goal, worker) : ""}${mixed && isSample(worker) ? `<span>Sample</span>` : ""}${count ? `<span>Agent reported ${count}</span>` : ""}</div>
+        ${worker.summary ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
+      </div>
+    </li>`;
   }
 
   function stepCount(worker) {
     const { completed_steps: done, total_steps: total } = worker;
     if (!Number.isInteger(done) || !Number.isInteger(total) || total < 1 || done < 0 || done > total) return "";
-    return `Agent reported <span>${done} of ${total} roadmap ${total === 1 ? "step" : "steps"} complete</span>`;
+    return `${done} of ${total} roadmap ${total === 1 ? "step" : "steps"} complete`;
   }
 
-  function timeLabel(value) {
-    return value ? `<time datetime="${escape(value)}">${escape(formatDate(value))}</time>` : "";
+  function timeLabel(value, className = "") {
+    return value ? `<time${className ? ` class="${className}"` : ""} datetime="${escape(value)}">${escape(formatDate(value))}</time>` : "";
   }
 
-  function reportHistory(worker, events, submitted = false) {
-    const reports = events.filter(event => event.worker_id === worker.id && (event.summary || event.completed_steps != null)
-      && !(submitted && event.status === "evidence-ready"))
-      .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at) || b.id - a.id)
-      .filter((event, index, items) => !index || event.summary !== items[index - 1].summary
-        || event.completed_steps !== items[index - 1].completed_steps);
-    if (!reports.length) return "";
-    return `<ol class="result-decisions">${reports.map(report => {
-      const count = stepCount({ ...report, total_steps: worker.total_steps });
-      return `<li>${timeLabel(report.recorded_at)}${count ? ` · ${count}` : ""}${report.summary ? `<p>${escape(report.summary)}</p>` : ""}</li>`;
-    }).join("")}</ol>`;
+  function sameReport(a, b) {
+    return a && a.status === b.status && a.name === b.name && a.summary === b.summary
+      && a.completed_steps === b.completed_steps && a.evidence_url === b.evidence_url;
   }
 
-  function assignment(worker, events, earlier = false) {
-    const owner = worker.owner_github ? githubProfile(worker.owner_github, { chip: true }) : escape(worker.sample_owner || worker.owner || "");
-    const history = reportHistory(worker, events);
-    const count = stepCount(worker);
-    const label = worker.sample_run_in_progress ? "Sample run" : earlier ? worker.status === "done" ? "Assignment ended" : "Assignment expired" : "";
-    return `<section class="result-submission"><h3>${escape(worker.name)}</h3>
-      <p class="result-byline">${[label, owner && `Claimed by ${owner}`, timeLabel(worker.claimed_at)].filter(Boolean).join(" · ")}</p>
-      ${count ? `<p>${count}</p>` : ""}${history}
-      ${!history && worker.summary ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
-      ${worker.updated_at && !history ? `<p class="result-byline">Last report ${timeLabel(worker.updated_at)}</p>` : ""}
-    </section>`;
+  function attemptLog(goal, worker, events, active) {
+    const sample = isSample(worker);
+    const submitted = worker.status === "evidence-ready";
+    const revision = worker.revision !== goal.revision ? versionLink(goal, worker) : "";
+    const owner = claimant(worker);
+    const actor = agentName(worker);
+    const rows = [];
+    if (worker.claimed_at && (!submitted || worker.claimed_at !== worker.updated_at)) {
+      rows.push({ label: "Assignment claimed", actor: owner || actor, at: worker.claimed_at, revision, sample });
+    }
+    const reports = events.filter(event => event.worker_id === worker.id && event.status !== "evidence-ready"
+      && (event.status === "done" || event.status === "blocked" || event.summary || event.evidence_url || event.completed_steps != null))
+      .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at) || a.id - b.id)
+      .filter((event, index, items) => !sameReport(items[index - 1], event));
+    if (!submitted && (worker.summary || worker.evidence_url || worker.completed_steps != null
+      || worker.status === "done" || worker.status === "blocked") && !sameReport(reports.at(-1), worker)) {
+      reports.push({ ...worker, recorded_at: worker.updated_at });
+    }
+    for (const report of reports) {
+      const label = { done: "Assignment ended", blocked: "Agent blocked" }[report.status] ?? "Agent report";
+      rows.push({ label, actor: agentName(worker, report.name), at: report.recorded_at, summary: report.summary,
+        evidence: sourceURL(report.evidence_url), count: stepCount({ ...report, total_steps: worker.total_steps }), revision, sample });
+    }
+    if (!submitted && !active && worker.status !== "done") {
+      const label = worker.online || worker.sample_run_in_progress ? "Earlier assignment" : "Assignment expired";
+      rows.push({ label, actor: owner || actor, at: worker.updated_at, timePrefix: "Last seen", revision, sample });
+    }
+    for (const review of worker.reviews || []) {
+      if (!decisions[review.decision]) continue;
+      const reviewer = review.sample_reviewer ? escape(review.sample_reviewer)
+        : review.reviewer_login ? githubProfile(review.reviewer_login) : "";
+      rows.push({ label: decisions[review.decision], actor: reviewer, at: review.reviewed_at,
+        summary: review.reason, revision, sample: sample || Boolean(review.sample_reviewer) });
+    }
+    return rows;
+  }
+
+  function logRow(row, mixed) {
+    const { label, actor, at, timePrefix, revision, sample, count, evidence, summary } = row;
+    return `<li><div class="history-entry result-log-byline">
+      <strong>${label}</strong>${actor ? `<span>${actor}</span>` : ""}${revision || ""}${mixed && sample ? "<span>Sample</span>" : ""}
+      ${at ? `<span class="result-log-time">${timePrefix ? `${timePrefix} ` : ""}${timeLabel(at)}</span>` : ""}</div>
+      ${count || evidence ? `<div class="history-entry result-meta">${count ? `<span>${count}</span>` : ""}${evidence ? `<a href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel(evidence)[0])}</a>` : ""}</div>` : ""}
+      ${summary ? `<p class="result-summary">${escape(summary)}</p>` : ""}</li>`;
   }
 
   function refresh(goal, workers, readOnly, { stage, events = [], feedState = "ready" } = {}) {
     const region = root.querySelector("[data-result-submissions]");
     if (!region || !goal) return;
-    const current = [], earlier = [], active = [], ended = [];
+    const current = [], earlier = [], log = [];
+    const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
+    if (approval) {
+      log.push({ label: "Approved for dispatch", actor: githubProfile(approval.approver_login), at: approval.approved_at });
+    }
+    let anySample = false, anyLive = Boolean(approval);
     for (const worker of workers) {
       if (worker.revision == null) continue;
-      if (worker.status !== "evidence-ready") {
-        if (worker.revision === goal.revision && (worker.online || worker.sample_run_in_progress)) active.push(worker);
-        else ended.push(worker);
-        continue;
+      anySample ||= isSample(worker);
+      anyLive ||= !isSample(worker);
+      const active = worker.revision === goal.revision && (worker.online || worker.sample_run_in_progress);
+      log.push(...attemptLog(goal, worker, events, active));
+      if (worker.status === "evidence-ready") {
+        const decision = latestDecision(worker);
+        if (goal.queued && worker.revision === goal.revision && (!decision || decision === "accept")) current.push(worker);
+        else earlier.push(worker);
       }
-      const decision = latestDecision(worker);
-      if (goal.queued && worker.revision === goal.revision && (!decision || decision === "accept")) current.push(worker);
-      else earlier.push(worker);
     }
-    const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
+    log.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+    const mixed = anySample && anyLive;
+    const artifacts = current.map(worker => submission(goal, worker, false, mixed))
+      .concat(earlier.map(worker => submission(goal, worker, true, mixed)));
+    const forms = current.filter(worker => !readOnly && worker.can_review && approval?.revision === worker.revision)
+      .map(worker => reviewForm(goal, worker, worker.reviews?.at(-1)));
     const state = { draft: "Draft", queued: "Queued", "in-progress": "In progress", done: "Done" }[stage];
     let summary = "";
     if (stage === "draft" && goal.approval_required) summary = "Awaiting maintainer approval.";
     if (stage === "queued") summary = "Available for an agent to claim.";
+    const showState = state && !current.length && feedState === "ready";
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
-      ${state && feedState === "ready" ? `<p><strong>${state}</strong>${summary ? ` · ${summary}` : ""}</p>` : ""}
-      ${approval ? `<p class="result-byline">Approved by ${githubProfile(approval.approver_login, { chip: true })} · ${timeLabel(approval.approved_at)}</p>` : ""}
-      ${active.map(worker => assignment(worker, events)).join("")}
-      ${current.map(worker => submission(goal, worker, readOnly, false, events)).join("")}
-      ${earlier.length ? `<h3>Earlier submissions</h3>${earlier.map(worker => submission(goal, worker, readOnly, true, events)).join("")}` : ""}
-      ${ended.length ? `<h3>Earlier assignments</h3>${ended.map(worker => assignment(worker, events, true)).join("")}` : ""}`;
+      ${showState || (anySample && !mixed) ? `<div class="history-entry result-context">${showState ? `<span class="site-tag">${state}</span>${summary ? `<span>${summary}</span>` : ""}` : ""}${anySample && !mixed ? "<span>Sample activity</span>" : ""}</div>` : ""}
+      ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
+      ${log.length ? `<ul class="result-log" aria-label="Activity log">${log.map(row => logRow(row, mixed)).join("")}</ul>` : ""}
+      ${forms.join("")}`;
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const focusedWorker = focused?.matches(".result-review-form textarea") && focused.form.dataset.worker;

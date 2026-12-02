@@ -6,11 +6,12 @@ import { createTicketResults } from "../public/ticket-results.js";
 const goal = { id: "ticket", revision: 3, approval: { revision: 3, approver_login: "editor", approved_at: "2026-12-01T10:00:00Z" }, queued: true };
 const submitted = {
   id: "attempt", revision: 3, status: "evidence-ready", name: "agent",
+  owner_github: "contributor",
   evidence_url: "https://physics.example/work/Wilson%20line.lean?raw=1",
   summary: "Four projected multiplicities.", updated_at: "2026-12-01T12:00:00Z",
   can_review: true, reviews: [],
 };
-function render(workers, { ticket = goal, stage = "in-progress", events = [] } = {}) {
+function render(workers, { ticket = goal, stage = "in-progress", events = [], readOnly = false } = {}) {
   const region = { querySelectorAll: () => [] };
   const root = {
     querySelector: selector => selector === "[data-result-submissions]" ? region : null,
@@ -21,7 +22,7 @@ function render(workers, { ticket = goal, stage = "in-progress", events = [] } =
     githubProfile: login => login, formatDate: String,
   });
   globalThis.document = { activeElement: null };
-  try { ui.refresh(ticket, workers, false, { stage, events }); }
+  try { ui.refresh(ticket, workers, readOnly, { stage, events }); }
   finally { delete globalThis.document; }
   return region.innerHTML;
 }
@@ -30,14 +31,17 @@ function review(decision) {
 }
 test("the current artifact leads its submission and retains independent review", () => {
   const html = render([submitted]);
-  assert.match(html, /<h3><a[^>]+>Wilson line\.lean<\/a><\/h3>/);
-  assert(html.indexOf("Wilson line.lean") < html.indexOf("agent"));
-  assert.match(html, /Awaiting review/);
+  assert.match(html, /<li class="contributor result-artifact">\s*<svg[^>]+>/);
+  assert.match(html, /<a class="contributor-task" href="https:\/\/physics\.example\/work\/Wilson%20line\.lean\?raw=1"[^>]+>Wilson line\.lean<\/a>/);
+  assert.match(html, /Claimed by contributor/);
+  assert.match(html, /Submitted by agent/);
+  assert.match(html, /In review/);
   assert.match(html, /value="accept"/);
-  assert.doesNotMatch(html, /Ticket version/);
+  assert.doesNotMatch(html, /Ticket version|<h[34][> ]|<ol[> ]/);
   const accepted = render([{ ...submitted, reviews: [review("accept")] }]);
-  assert.match(accepted, /Result accepted/);
+  assert.match(accepted, /<ul class="result-log"[^>]*>.*Result accepted.*physicist.*Recorded reason/s);
   assert.match(accepted, /value="reopen"/);
+  assert.doesNotMatch(render([{ ...submitted, reviews: [review("accept")] }], { readOnly: true }), /result-review-form/);
 });
 test("earlier submissions retain review feedback and link to their saved ticket", () => {
   for (const worker of [
@@ -46,11 +50,11 @@ test("earlier submissions retain review feedback and link to their saved ticket"
     { ...submitted, revision: 2 },
   ]) {
     const html = render([worker]);
-    assert.match(html, /Earlier submissions/);
+    assert.doesNotMatch(html, /Earlier submissions|<h[34][> ]|<ol[> ]/);
     assert.match(html, /Wilson line\.lean/);
     assert(html.includes("Ticket version " + worker.revision));
     if (worker.reviews.length) assert.match(html, /Recorded reason/);
-    assert.doesNotMatch(html, /result-review-form|Awaiting review/);
+    assert.doesNotMatch(html, /result-review-form|In review/);
   }
 });
 test("status exists for a draft or queue entry and old result URLs target its section", () => {
@@ -58,28 +62,56 @@ test("status exists for a draft or queue entry and old result URLs target its se
   assert.equal(ticketTarget("#roadmap/ticket/status").section, "status");
   assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null }, stage: "draft" }), /Awaiting maintainer approval/);
   assert.match(render([], { stage: "queued" }), /Available for an agent to claim/);
-  assert.match(render([submitted], { ticket: { ...goal, queued: false } }), /Earlier submissions/);
+  assert.match(render([submitted], { ticket: { ...goal, queued: false } }), /Ticket version 3/);
   assert.match(render([{ ...submitted, status: "working", online: false }]), /Assignment expired/);
 });
 
 test("records count-only reports, sample attribution and terminal progress on the reviewed attempt", () => {
   const run = { ...submitted, status: "working", sample_run_in_progress: true, sample_owner: "beam-notes",
-    completed_steps: 2, total_steps: 3, owner_github: null, online: false };
-  const events = [1, 2].map(n => ({ id: n, worker_id: run.id, status: "working", summary: "", completed_steps: n, recorded_at: submitted.updated_at }));
-  const active = render([run], { events });
-  assert.match(active, /Sample run/);
-  assert.match(active, /Claimed by beam-notes/);
+    summary: "", evidence_url: null, claimed_at: "2026-12-01T11:00:00Z", completed_steps: 2, total_steps: 3, owner_github: null, online: false };
+  const events = [2, 1].map(n => ({ id: n, worker_id: run.id, status: "working", name: run.name, summary: "",
+    evidence_url: null, completed_steps: n, recorded_at: `2026-12-01T1${n}:00:00Z` }));
+  const active = render([run], { ticket: { ...goal, approval: null }, events });
+  assert.equal(active.match(/Sample activity/g)?.length, 1);
+  assert.match(active, /Assignment claimed<\/strong><span>beam-notes/);
   assert.match(active, /1 of 3 roadmap steps complete/);
   assert.match(active, /2 of 3 roadmap steps complete/);
+  assert(active.indexOf("1 of 3 roadmap") < active.indexOf("2 of 3 roadmap"));
+  assert.equal(active.match(/2 of 3 roadmap/g)?.length, 1);
   assert.doesNotMatch(render([{ ...run, completed_steps: null }]), /roadmap steps complete/);
-  const done = render([{ ...submitted, completed_steps: 2, total_steps: 3,
-    reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }], { stage: "done", events });
-  assert.match(done, /review-notes \(sample reviewer\)/);
+  const done = render([{ ...submitted, name: "orbit-enumerator (example)", sample_owner: "beam-notes", owner_github: null,
+    completed_steps: 2, total_steps: 3, reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }],
+    { ticket: { ...goal, approval: null }, stage: "done", events });
+  assert.match(done, /Result accepted<\/strong><span>review-notes/);
+  assert.match(done, /Submitted by orbit-enumerator</);
+  assert.doesNotMatch(done, /\(example\)|class="site-tag">Done/);
   assert.match(done, /2 of 3 roadmap steps complete/);
 });
-test("a text-only submission leads with the report, and a repository uses its address", () => {
+
+test("expired assignments and their dated reports are flat chronological rows", () => {
+  const worker = { ...submitted, revision: 2, status: "working", name: "analysis-agent", online: false,
+    summary: "Second check", evidence_url: null, completed_steps: 1, total_steps: 3, claimed_at: "2026-12-01T08:00:00Z" };
+  const html = render([worker], { events: [{ ...worker, worker_id: worker.id, summary: "First check",
+    completed_steps: 0, recorded_at: "2026-12-01T09:00:00Z" }, { ...worker, worker_id: worker.id,
+    recorded_at: "2026-12-01T11:00:00Z" }] });
+  for (const [first, second] of [["Assignment claimed", "First check"], ["First check", "Second check"],
+    ["Second check", "Assignment expired"]]) assert(html.indexOf(first) < html.indexOf(second));
+  assert.match(html, /Agent report<\/strong><span>analysis-agent/);
+  assert.match(html, /Assignment expired<\/strong><span>contributor/);
+  assert.match(html, /Last seen <time datetime="2026-12-01T12:00:00Z"/);
+  assert.match(html, /Ticket version 2/);
+  assert.doesNotMatch(html, /Earlier assignments|<h[34][> ]|<ol[> ]/);
+});
+
+test("text, files, repositories, commits, and pull requests use their recorded evidence", () => {
   const text = render([{ ...submitted, evidence_url: "" }]);
-  assert(text.indexOf(submitted.summary) < text.lastIndexOf('class="result-byline"'));
+  assert.match(text, /Agent submission/);
+  assert.match(text, /Four projected multiplicities/);
   const repo = render([{ ...submitted, evidence_url: "https://github.com/group/project" }]);
-  assert.match(repo, />github\.com\/group\/project<\/a><\/h3>/);
+  assert.match(repo, />github\.com\/group\/project<\/a>/);
+  const pull = render([{ ...submitted, evidence_url: "https://github.com/group/project/pull/27" }]);
+  assert.match(pull, /href="https:\/\/github\.com\/group\/project\/pull\/27"[^>]*>group\/project#27<\/a>/);
+  const sha = "1234567890abcdef".repeat(2) + "12345678";
+  const commit = render([{ ...submitted, evidence_url: `https://github.com/group/project/commit/${sha}` }]);
+  assert.match(commit, /group\/project · commit 12345678/);
 });
