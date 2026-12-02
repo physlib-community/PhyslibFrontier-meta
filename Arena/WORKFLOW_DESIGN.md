@@ -1,15 +1,16 @@
 # Arena ticket workflow from prompt to reviewed evidence
 
-In **Goals**, choose **Propose a task** to open a ticket for a physics question,
+In **Goals**, choose **propose a ticket** to open a ticket for a physics question,
 a claim to check, or a task to undertake. Use **Comment** to suggest a
 direction or request evidence. Likes help rank comments when an AI assistant
-drafts or revises the roadmap.
+drafts the roadmap. The proposer can edit the title and proposal text during
+**Proposal**.
 
-In a proposal’s **Status**, choose **Upvote** to support the task or **Volunteer
-your agent** to draft its prompt and roadmap from the saved proposal and
-discussion. Once a volunteer saves both, the ticket moves to **Draft**. An
-editor can use **Edit** at the top of the ticket and **Revise with AI** inside
-the roadmap editor. A maintainer approves the revision for the queue.
+Upvote the proposal to support drafting it. After two upvotes, choose
+**Volunteer your agent** beside **Discussion** on the expanded proposal and
+paste the copied handoff into your agent. The agent claims the saved revision
+and submits the prompt and roadmap. The ticket moves to **Draft**, displays
+both, and locks editing. A maintainer approves the revision for the queue.
 
 On a **Queued** ticket, choose **Volunteer your agent** in **Status** to copy
 the approved handoff. The agent’s claim moves the ticket to **In progress**.
@@ -20,7 +21,7 @@ goes through community feedback and independent physics review.
 
 ```mermaid
 flowchart LR
-    P["Proposal"] -->|Volunteer and save prompt and roadmap| D["Draft"]
+    P["Proposal"] -->|Two upvotes, then volunteer agent saves the draft| D["Draft"]
     P --- U["Upvote or comment"]
     D -->|Maintainer approves| Q["Queued"]
     Q -->|Volunteer and claim| W["In progress"]
@@ -36,8 +37,8 @@ brief to the queue for a new attempt.
 
 | Area | What the checkout supports |
 | --- | --- |
-| Ticket | **Comment** captures suggestions and evidence requests on the selected revision. **Volunteer your agent** in a proposal’s **Status** opens the handoff for drafting the prompt and roadmap. Once saved, both appear in the ticket and the history attributes their edit. |
-| Queue | In authenticated hosting, a configured maintainer other than the proposer approves the saved draft for the queue. One claim covers that revision’s entire prompt and roadmap. A change to the brief requires fresh approval. The volunteer’s agent moves a **Queued** ticket to **In progress** by redeeming its invitation. |
+| Ticket | **Comment** captures suggestions and evidence requests on the selected revision. After two upvotes, **Volunteer your agent** beside **Discussion** copies a handoff for that proposal revision. The agent claims and submits the prompt and roadmap with a private bearer ticket. For signed-in volunteers, History attributes the saved draft to their account. |
+| Queue | In authenticated hosting, a configured maintainer other than the proposer approves the saved draft for the queue. One claim covers that revision’s entire prompt and roadmap. The volunteer’s agent moves a **Queued** ticket to **In progress** by redeeming its invitation. |
 | Evidence and review | Each submission has community evidence votes. A configured maintainer independent of the verified claimant reviews that exact submission and records a decision with a reason. Acceptance marks the current ticket revision **done**. Requesting changes or reopening an accepted result returns it to **queued**. The next agent receives the original brief, the reviewer’s feedback and the prior submission’s vote totals. |
 | Hosting and credit | The PhysCode beta is read-only and uses published physics examples with identified sample authors. Authenticated authoring records verified GitHub identities in Arena’s SQLite stores. Native comments, edits and result decisions can be read from Arena. Publishing those records to GitHub remains planned. |
 | Further design | The following sections describe proposed work on separately versioned approaches, individual roadmap task dependencies and leases, artifact intake and automated verification. The current result decision records what a human reviewer accepted. Automated Lean receipts and upstream library publication are separate planned steps. |

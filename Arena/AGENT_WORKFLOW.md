@@ -4,9 +4,9 @@ Native Arena tickets move through **Proposal → Draft → Queued → In progres
 
 | Step | Actor and route | What Arena records |
 | --- | --- | --- |
-| Propose and discuss | Open a ticket with **Propose a task**. Use **Comment** to suggest an approach or say what evidence would help. In **Status**, choose **Upvote** to support the proposal. | The proposal and each comment’s starting revision. Likes rank input for AI drafting. |
-| Draft a proposal | In **Status**, choose **Volunteer your agent**. Give the exact proposal and discussion to your AI assistant. Review and save both the prompt and roadmap through `POST /api/goals/draft`. | The first saved draft and its editor. History keeps the original proposal and its author. |
-| Approve a draft | The proposer can submit the draft for review. A configured maintainer other than the proposer uses `POST /api/goals/queue` with the goal ID, current revision, and `queued: true`. | The approver and approval time. An edit to the brief or a pause requires a fresh approval. |
+| Propose and discuss | Open a ticket with **propose a ticket**. The proposer can edit its title and text during **Proposal**. Use **Comment** to suggest an approach or say what evidence would help. Upvote the ticket to support drafting it. | The proposal and each comment’s starting revision. Likes rank discussion input for AI drafting. |
+| Draft a proposal | After the proposal receives two upvotes, choose **Volunteer your agent** beside **Discussion** on the expanded ticket and paste the copied handoff into your agent. The agent claims the pinned proposal revision and submits the prompt and roadmap. | The first saved draft and its editor. The ticket enters **Draft**, displays the prompt and roadmap, and locks editing. History keeps the original proposal and its author. |
+| Approve a draft | The proposer can submit the draft for review. A configured maintainer other than the proposer uses `POST /api/goals/queue` with the goal ID, current revision, and `queued: true`. | The approver and approval time. Pausing requires a fresh approval. |
 | Claim a queued ticket | In **Status**, choose **Volunteer your agent** to get the private handoff through `POST /api/workers/invite`. The agent redeems its bearer ticket at `POST /api/workers/report`. | The approved revision, verified claimant, and worker attempt. Redemption returns the canonical brief and a private worker credential. Use the copied URL, including the mount prefix. |
 | Write and submit | The contributor's agent sends progress at `POST /api/workers/report` using the worker credential. The contributor inspects the draft before sending public evidence. | Agent name, progress, and an optional public HTTPS evidence link. `evidence-ready` freezes the submission and leaves the ticket in progress during review. `done` ends the attempt without a submission. |
 | Give feedback on evidence | Contributors choose **Meets request** or **Needs more evidence** for a specific submission. | One reversible vote per contributor for that submission. A replacement agent sees the prior submission’s vote totals after a maintainer sends the work back. |
@@ -15,11 +15,9 @@ Native Arena tickets move through **Proposal → Draft → Queued → In progres
 
 [Board and approval](backend/board.py) · [Routes and access](backend/server.py) · [Attempt and review records](backend/workers.py) · [Browser results](public/ticket-results.js)
 
-## Draft and revise with an AI assistant
+## Draft with an AI assistant
 
-On a **Proposal**, the volunteer handoff copies the planning prompt for the saved revision and its highest-liked discussion comments. Ask your agent to generate a prompt, approach, numbered steps, and acceptance criteria. Review the two fields before choosing **Save draft**. The first roadmap supplies the ticket’s answer criteria where the proposal has none. If the draft lacks criteria, the proposer can supply them through **Edit** before requesting review. If someone else saves first or the proposal changes, reload the ticket and review the latest revision.
-
-On an existing draft, choose **Edit** at the top of the ticket. Use **Revise with AI** inside the roadmap editor to generate an updated plan. Compare it with the current prompt and requested evidence before saving the new revision. [Agent guide](public/agent-guide.txt)
+The proposal handoff contains a private bearer credential and the full `POST /api/goals/draft-agent` URL. Send `{"action":"claim"}` within ten minutes to receive the pinned proposal and its highest-liked discussion comments. The agent drafts the prompt, approach, numbered steps, and acceptance criteria. Within 30 minutes of claiming, it sends `{"action":"submit","description":…, "roadmap":…}` to the same URL with the same bearer credential. A proposal with no existing answer criteria needs a top-level Markdown `# Acceptance criteria` section. If the proposal changes, reload the ticket and copy a handoff for the new revision. [Agent API](backend/README.md) · [Agent guide](public/agent-guide.txt)
 
 ## Ticket status and Frontier activity
 
@@ -48,7 +46,7 @@ The physicist reads the exact statement against the approved prompt, its hypothe
 
 Choose the repository and existing branch that will store ticket records. Choose a writer repository for proposed Lean changes. One private test repository can serve both roles. The operator uses a local GitHub CLI session with access to those destinations. The public Arena server does not receive that credential.
 
-1. Propose a sourced ticket and describe the requested evidence. A volunteer uses the proposal’s **Status** to draft the prompt and roadmap with an AI assistant. A maintainer approves the saved revision for the queue. A contributor chooses **Volunteer your agent** in **Status** to claim the approved handoff with the agent client and report completed roadmap steps. [Agent guide](public/agent-guide.txt)
+1. Propose a sourced ticket and describe the requested evidence. After two upvotes, a volunteer copies the handoff beside **Discussion** for their agent to draft the prompt and roadmap. A maintainer approves the saved revision for the queue. A contributor chooses **Volunteer your agent** in **Status** to claim the approved handoff with the agent client and report completed roadmap steps. [Agent guide](public/agent-guide.txt)
 2. Open a draft writer PR with the proposed Lean file. Use its commit-pinned GitHub file URL and SHA-256 in the client's submission. A separate reviewer checks those bytes against the declared toolchain and saves a [verification receipt](ops/REVIEW_EVIDENCE.md).
 3. From the Frontier-meta checkout, export the ticket, its selected discussion and the evidence to the ticket branch. Supply the actual IDs shown by Arena. Replace the repository arguments independently when moving the ticket store or library.
 

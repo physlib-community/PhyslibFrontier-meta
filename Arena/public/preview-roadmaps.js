@@ -62,7 +62,7 @@ export const previewRoadmaps = {
     "category": "String compactification",
     "author": "character-loom",
     "queued": true,
-    "question": "For the Braun–He–Ovrut–Pantev compactification, compute the invariant multiplicity of each observable multiplet in the Spin(10) 10. Use the diagonal ℤ₃ × ℤ₃ action on H¹(X̃, ∧²Ṽ) ⊗ 10, taking Eqs. (27) and (28) as inputs.",
+    "question": "Which Spin(10) 10 multiplets survive the Wilson line? Use Eqs. (27)–(28) of The Exact MSSM Spectrum from String Theory (hep-th/0512177v3).",
     "evidence": "A reproducible Lean computation deriving multiplicities (1, 0, 1, 0) in the order of Eq. (28). The survivors are the Higgs doublet and its conjugate, (1, 2, 3, 0) and (1, 2̄, −3, 0), in the paper’s charge convention (3Y, 3(B−L)). Use Eq. (29) to compare with the computed output.",
     "broad": "Can we derive the exact MSSM spectrum from heterotic string compactification?",
     "approach": "Write χ₁ᵃχ₂ᵇ as (a, b) modulo 3. For each Wilson-line summand, count the cohomology characters whose componentwise sum with its character is zero. The SU(3) and SU(2) dimensions label the multiplet and do not multiply its copy count.",

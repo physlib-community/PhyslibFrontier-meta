@@ -35,6 +35,25 @@ function connectionBrief(goal, invite) {
   return lines.join("\n");
 }
 
+function draftHandoff(goal, invite) {
+  const endpoint = new URL("api/goals/draft-agent", location.href);
+  return [
+    `Draft the prompt and roadmap for ${JSON.stringify(goal.title)} (proposal revision ${goal.revision}).`,
+    "",
+    `Claim before ${invite.expires_at} by making a POST to ${endpoint}`,
+    `Authorization: Bearer ${invite.pairing_code}`,
+    "Content-Type: application/json",
+    '{"action":"claim"}',
+    "",
+    "Use the proposal and discussion in the returned brief. Draft the task prompt and roadmap. Leave the task itself for the queued agent.",
+    `Submit before the claim expires by making a POST to the same URL with the same headers.`,
+    '{"action":"submit","description":"the generated task prompt","roadmap":"the generated Markdown roadmap"}',
+    "",
+    "Include an Acceptance criteria section in the roadmap. A successful submission saves the draft on the ticket.",
+    "Keep the pairing code private. If the proposal changed or another agent claimed it, stop and tell me.",
+  ].join("\n");
+}
+
 export function workerAge(date, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - Date.parse(date)) / 1000));
   if (seconds < 5) return "Just now";
@@ -112,6 +131,19 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
     }
   }
 
+  async function connectDraft(goal) {
+    if (!goal || dialog.open || connecting) return;
+    connecting = true;
+    try {
+      const invite = await request("api/goals/draft-invite", { id: goal.id, revision: goal.revision });
+      showCopyDialog(draftHandoff(goal, invite), `Copy this handoff into your agent to claim the proposal and submit a draft. Claim by ${formatDate(invite.expires_at)}.`);
+    } catch (error) {
+      announce(error.message);
+    } finally {
+      connecting = false;
+    }
+  }
+
   dialog.addEventListener("click", async (event) => {
     const action = event.target.closest("button")?.dataset.workerAction;
     if (action === "close") dialog.close();
@@ -130,5 +162,5 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 8_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  return { connect, showCopyDialog };
+  return { connect, connectDraft, showCopyDialog };
 }

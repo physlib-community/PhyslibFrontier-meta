@@ -86,16 +86,33 @@ def exercise_writes(base):
     created = request(client, base, "/api/goals", payload={
         "title": TITLE,
         "category": "Smoke",
-        "description": PROMPT,
-        "evidence": "Read the question, discussion, and vote after recovery.",
-        "roadmap": "1. Restore the three databases and check the recovered records.",
-        "queued": True,
+        "description": "Check database recovery.",
     })
     goal_id = created["created"]
+    request(client, base, "/api/goals/edit-proposal", payload={
+        "id": goal_id, "revision": 1, "title": TITLE, "description": PROMPT,
+    })
     request(client, base, "/api/vote", payload={"kind": "goal", "id": goal_id, "value": 1})
-    request(client, base, "/api/directions", payload={"goal_id": goal_id, "text": COMMENT})
+    request(client, base, "/api/directions", payload={"goal_id": goal_id, "question_revision": 2, "text": COMMENT})
+    draft_scope = {"id": goal_id, "revision": 2}
+    request(client, base, "/api/goals/draft-invite", status=409, payload=draft_scope)
+    supporter = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+    request(supporter, base, "/api/vote", payload={"kind": "goal", "id": goal_id, "value": 1})
+    draft_ticket = request(client, base, "/api/goals/draft-invite", status=201, payload=draft_scope)
+    draft_auth = {"Authorization": "Bearer " + draft_ticket["pairing_code"]}
+    claimed = request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={"action": "claim"})
+    require(PROMPT in claimed["brief"] and COMMENT in claimed["brief"], "Draft claim has the wrong planning brief.")
+    request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={
+        "action": "submit", "description": PROMPT,
+        "roadmap": "# Steps\n1. Restore the three databases and check the recovered records.\n\n"
+                   "# Acceptance criteria\nRead the question, discussion, and vote after recovery.",
+    })
+    request(client, base, "/api/goals/edit-proposal", status=409, payload={
+        "id": goal_id, "revision": 3, "title": TITLE, "description": "Attempt a post-draft edit.",
+    })
+    request(client, base, "/api/goals/queue", payload={"id": goal_id, "revision": 3, "queued": True})
     pairing = request(client, base, "/api/workers/invite", status=201,
-                      payload={"goal_id": goal_id, "revision": 1, "owner": "Local smoke"})
+                      payload={"goal_id": goal_id, "revision": 4, "owner": "Local smoke"})
     request(client, base, "/api/workers/report", payload={"name": "Local smoke", "status": "blocked",
                                                           "summary": "Disposable worker update."},
             headers={"Authorization": "Bearer " + pairing["pairing_code"]})
@@ -118,7 +135,7 @@ def check_restore(base, frontend, goal_id):
     request(client, base, "/auth/github/start", status=404)
     goals = request(client, base, "/api/board")["goals"]
     goal = next((item for item in goals if item["id"] == goal_id), None)
-    require(goal and goal["title"] == TITLE and goal["description"] == PROMPT and goal["votes"] == 1,
+    require(goal and goal["title"] == TITLE and goal["description"] == PROMPT and goal["votes"] == 2,
             "Restored board is missing the saved goal or vote.")
     require(any(item["text"] == COMMENT for item in goal["directions"]), "Restored discussion is missing.")
     brief = request(client, base, f"/briefs/{goal_id}.txt", decode=False).decode("utf-8")

@@ -90,15 +90,26 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     </li>`;
   }
 
-  function discussion(goal, { inline = false, draft, reply, editingDirection, readOnly } = {}) {
+  function discussion(goal, { inline = false, draft, reply, editingDirection, readOnly, proposal = false } = {}) {
     const id = escape(goal.id);
     const commentRevision = draft?.revision ?? goal.revision;
     const heading = inline ? "h4" : "h2";
+    let ticketAction = "";
+    if (inline && !proposal) {
+      ticketAction = `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>`;
+    } else if (inline && !readOnly) {
+      if (goal.can_volunteer_draft) {
+        ticketAction = `<button class="text-button" type="button" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>`;
+      } else {
+        const message = goal.draft_assignment ? "A volunteer’s agent is drafting." : "Upvote to help move this proposal to Draft.";
+        ticketAction = `<span class="proposal-draft-note">${message}</span>`;
+      }
+    }
     return `<div class="goal-details" id="details-${id}">
       <section class="directions" aria-labelledby="discussion-${id}">
         <header class="discussion-heading">
           <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
-          ${inline ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>` : ""}
+          ${ticketAction}
         </header>
         <p class="discussion-notice" role="status" hidden></p>
         <ul class="direction-list">

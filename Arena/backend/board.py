@@ -4,7 +4,12 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
+import re
+import secrets
+import time
+from urllib.parse import unquote
 from uuid import uuid4
 
 from github_auth import LOGIN as GITHUB_LOGIN
@@ -12,11 +17,18 @@ from roadmap_progress import roadmap_acceptance_criteria
 
 
 ARENA_SEED_AUTHOR = "preview-author"
+ARENA_DEMO_PROPOSAL_AUTHOR = 'arena-preview:open-proposal'
 MAX_ROADMAP_CHARS = 1_000_000
 MAX_EVIDENCE_CHARS = 2500
+DRAFT_UPVOTES_REQUIRED = 2
+DRAFT_INVITE_SECONDS = 10 * 60
+DRAFT_CLAIM_SECONDS = 30 * 60
+DRAFT_PAIRING_CODE = re.compile(r'oracle_pair_[A-Za-z0-9_-]{32}')
+ARENA_CREDENTIAL = re.compile(r'oracle_(?:(?:pair|worker)_[A-Za-z0-9_-]{32}|retry_[A-Za-z0-9_-]{43})')
 DIRECTION_KINDS = ('discussion', 'prompt', 'feasibility')
 FEEDBACK_KINDS = ('roadmap', 'evidence')
 NATIVE_GOAL_TYPES = ('open-problems', 'established-results', 'library-merging')
+UNCHANGED = object()
 
 
 SCHEMA = '''
@@ -59,6 +71,7 @@ CREATE TABLE IF NOT EXISTS goal_revisions (
     revision INTEGER NOT NULL CHECK (revision >= 1),
     title TEXT NOT NULL,
     category TEXT NOT NULL,
+    goal_type TEXT,
     description TEXT NOT NULL,
     evidence TEXT NOT NULL,
     roadmap TEXT NOT NULL DEFAULT '',
@@ -82,6 +95,19 @@ CREATE TABLE IF NOT EXISTS goal_approvals (
     PRIMARY KEY (goal_id, revision),
     FOREIGN KEY (goal_id, revision) REFERENCES goal_revisions(goal_id, revision)
 );
+CREATE TABLE IF NOT EXISTS goal_draft_tickets (
+    code_hash TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    volunteer_login TEXT,
+    expires_at REAL NOT NULL,
+    brief TEXT,
+    submitted_revision INTEGER,
+    submission_hash TEXT,
+    FOREIGN KEY (goal_id, revision) REFERENCES goal_revisions(goal_id, revision)
+);
+CREATE INDEX IF NOT EXISTS goal_draft_tickets_by_proposal ON goal_draft_tickets (goal_id, revision);
+CREATE INDEX IF NOT EXISTS goal_draft_tickets_by_expiry ON goal_draft_tickets (expires_at);
 CREATE TABLE IF NOT EXISTS votes (
     kind TEXT NOT NULL CHECK (kind IN ('goal', 'direction')),
     target_id TEXT NOT NULL,
@@ -102,9 +128,9 @@ CREATE TABLE IF NOT EXISTS verified_voter_logins (
 '''
 
 SNAPSHOT_GOAL_REVISION = '''
-    INSERT INTO goal_revisions (goal_id, revision, title, category, description, evidence, roadmap,
+    INSERT INTO goal_revisions (goal_id, revision, title, category, goal_type, description, evidence, roadmap,
                                 source_label, source_url, source_id, issue_number, queued, saved_at, editor_login)
-    SELECT id, revision, title, category, description, evidence, roadmap, source_label, source_url,
+    SELECT id, revision, title, category, goal_type, description, evidence, roadmap, source_label, source_url,
            source_id, issue_number, queued, ?, ?
     FROM goals
 '''
@@ -131,6 +157,10 @@ def sample_author(voter: str | None, verified_login: str | None) -> str | None:
     if not separator:
         return 'arena-demo'
     return handle if GITHUB_LOGIN.fullmatch(handle) else None
+
+
+def draft_expiry(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
 def checked_text(value: str, name: str, limit: int, *, optional: bool = False) -> str:
@@ -176,10 +206,18 @@ def queued_for_dispatch(row: sqlite3.Row, needs_approval: bool) -> bool:
     return bool(row['queued'] and (not needs_approval or row['approved_at'] is not None))
 
 
+def native_goal(row: sqlite3.Row) -> bool:
+    return not row['source_id'] and row['issue_number'] is None and not row['source_workspace']
+
+
 def can_draft_proposal(row: sqlite3.Row) -> bool:
-    return (row['saved_revision'] is not None and row['status'] == 'proposed' and not row['queued']
-            and not row['source_id'] and row['issue_number'] is None and not row['source_workspace']
+    return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed' and not row['queued']
             and not row['roadmap'].strip() and row['review_submitted_at'] is None and row['approved_at'] is None)
+
+
+def can_edit_proposal(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> bool:
+    return voter is not None and (row['author_voter'] == voter
+                                  or (not hosted and row['author_voter'] == ARENA_DEMO_PROPOSAL_AUTHOR))
 
 
 def approval_details(row: sqlite3.Row) -> dict | None:
@@ -226,6 +264,12 @@ def dispatch_fields(row: sqlite3.Row) -> dict:
 
 class GoalConflict(ValueError):
     """A goal is unavailable for dispatch or has changed since it was read."""
+
+
+class DraftTicketError(ValueError):
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
 
 
 class SourceVoteMoved(GoalConflict):
@@ -301,6 +345,8 @@ class Board:
                 conn.execute("ALTER TABLE goal_revisions ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
             if 'review_submitted_at' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN review_submitted_at TEXT')
+            if 'goal_type' not in revision_columns:
+                conn.execute('ALTER TABLE goal_revisions ADD COLUMN goal_type TEXT')
             # The current text is all that older boards can recover. Its original save time is unknown.
             conn.execute(SNAPSHOT_GOAL_REVISION + '''
                 WHERE NOT EXISTS (
@@ -381,6 +427,15 @@ class Board:
                 elif (not login and sample and GITHUB_LOGIN.fullmatch(sample)
                       and sample_author(draft['author_voter'], draft['author_login'])):
                     draft_contributors[draft['id']] = [{'author_login': None, 'sample_author': sample}]
+            draft_assignments = {
+                row['goal_id']: {'author_login': row['volunteer_login'], 'expires_at': draft_expiry(row['expires_at'])}
+                for row in conn.execute('''
+                    SELECT draft.goal_id, draft.volunteer_login, draft.expires_at
+                    FROM goal_draft_tickets AS draft JOIN goals
+                        ON goals.id = draft.goal_id AND goals.revision = draft.revision
+                    WHERE draft.expires_at > ? AND draft.brief IS NOT NULL AND draft.submitted_revision IS NULL
+                ''', (time.time(),))
+            }
             goals = []
             for row in conn.execute('''
                 SELECT goals.*, initial.saved_at AS created_at, saved.revision AS saved_revision, saved.review_submitted_at,
@@ -391,6 +446,7 @@ class Board:
                     ON saved.goal_id = goals.id AND saved.revision = goals.revision
             ''' + CURRENT_APPROVAL_JOIN + ' ORDER BY goals.rowid'):
                 owns_goal = voter is not None and row['author_voter'] == voter
+                can_draft = can_draft_proposal(row)
                 needs_approval = approval_required(row, hosted)
                 queued = queued_for_dispatch(row, needs_approval)
                 locked = goal_locked is not None and goal_locked(row['id'], row['revision'])
@@ -411,9 +467,13 @@ class Board:
                     'author_login': row['author_login'],
                     'sample_author': None if row['source_id'] else sample_author(row['author_voter'], row['author_login']),
                     'draft_contributors': draft_contributors.get(row['id'], []),
+                    'draft_assignment': draft_assignments.get(row['id']) if can_draft else None,
                     'created_at': row['created_at'],
-                    'can_edit': (owns_goal or can_edit_community) and not (needs_approval and queued and locked),
-                    'can_draft': can_draft_proposal(row),
+                    'can_edit': (can_draft and can_edit_proposal(row, voter, hosted=hosted)
+                                 if native_goal(row) else owns_goal or can_edit_community),
+                    'can_draft': can_draft,
+                    'can_volunteer_draft': (can_draft and upvotes.get(row['id'], 0) >= DRAFT_UPVOTES_REQUIRED
+                                            and row['id'] not in draft_assignments),
                     'can_manage_queue': can_manage_queue,
                     'approval_required': needs_approval,
                     'can_approve': can_approve,
@@ -425,22 +485,26 @@ class Board:
                     **tallies.get(('goal', row['id']), no_votes),
                     'directions': directions.get(row['id'], []),
                 })
-        return {'goals': goals}
+        return {'goals': goals, 'draft_upvotes_required': DRAFT_UPVOTES_REQUIRED}
 
     def roadmap_feedback(self, goal_id: str, revision: int) -> list[dict]:
         """Return the strongest community suggestions on one saved ticket revision."""
         goal_id = checked_text(goal_id, 'Goal', 128)
         check_revision(revision)
         with closing(self.connect()) as conn:
-            rows = conn.execute('''
-                SELECT d.id, COALESCE(d.feedback_kind, d.kind) AS kind, d.text, (
-                    SELECT COUNT(*) FROM votes
-                    WHERE kind = 'direction' AND target_id = d.id AND value = 1
-                ) AS likes
-                FROM directions AS d
-                WHERE d.goal_id = ? AND d.question_revision = ? AND d.deleted = 0 AND d.reply_to IS NULL
-                ORDER BY likes DESC, d.rowid LIMIT 12
-            ''', (goal_id, revision)).fetchall()
+            return self._roadmap_feedback(conn, goal_id, revision)
+
+    @staticmethod
+    def _roadmap_feedback(conn, goal_id: str, revision: int) -> list[dict]:
+        rows = conn.execute('''
+            SELECT d.id, COALESCE(d.feedback_kind, d.kind) AS kind, d.text, (
+                SELECT COUNT(*) FROM votes
+                WHERE kind = 'direction' AND target_id = d.id AND value = 1
+            ) AS likes
+            FROM directions AS d
+            WHERE d.goal_id = ? AND d.question_revision = ? AND d.deleted = 0 AND d.reply_to IS NULL
+            ORDER BY likes DESC, d.rowid LIMIT 12
+        ''', (goal_id, revision)).fetchall()
         return [dict(row) for row in rows]
 
     def question_activity(self) -> dict:
@@ -475,7 +539,8 @@ class Board:
         if not rows:
             raise KeyError(goal_id)
         return [
-            {**dispatch_fields(row), 'queued': bool(row['queued'] or row['approved_at']), 'saved_at': row['saved_at'],
+            {**dispatch_fields(row), 'goal_type': row['goal_type'], 'queued': bool(row['queued'] or row['approved_at']),
+             'saved_at': row['saved_at'],
              'editor_login': row['editor_login'],
              'sample_editor': row['sample_editor'] if (
                  not row['source_id'] and sample_author(row['goal_author'], row['editor_login'])
@@ -703,6 +768,41 @@ class Board:
         if revision is not None and row['revision'] != revision:
             raise GoalConflict('This goal changed. Load the latest revision before saving.')
 
+    def edit_proposal(self, voter: str, goal_id: str, revision: int, title: str, description: str,
+                      *, editor_login: str | None = None, hosted: bool = False,
+                      category=UNCHANGED, goal_type=UNCHANGED) -> None:
+        voter = checked_text(voter, 'Voter', 128)
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        if revision is None:
+            raise ValueError('Choose the proposal revision to edit.')
+        title = checked_text(title, 'Goal title', 160)
+        description = checked_text(description, 'Proposal', 2500)
+        if category is not UNCHANGED:
+            category = checked_text(category, 'Category', 64)
+        if goal_type is not UNCHANGED and goal_type is not None and goal_type not in NATIVE_GOAL_TYPES:
+            raise ValueError('Choose a valid goal type.')
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+            if current is None:
+                raise KeyError(goal_id)
+            if not can_edit_proposal(current, voter, hosted=hosted):
+                raise PermissionError('Only the proposer can edit the proposal.')
+            self._check_current_revision(current, revision)
+            if not can_draft_proposal(current):
+                raise GoalConflict('This ticket can only be edited during Proposal.')
+            self._reviewed_goal(conn, current)
+            next_category = current['category'] if category is UNCHANGED else category
+            next_type = current['goal_type'] if goal_type is UNCHANGED else goal_type
+            fields = (title, description, next_category, next_type)
+            previous = (current['title'], current['description'], current['category'], current['goal_type'])
+            if fields != previous:
+                conn.execute('''
+                    UPDATE goals SET title = ?, description = ?, category = ?, goal_type = ?, revision = revision + 1 WHERE id = ?
+                ''', (*fields, goal_id))
+                self._save_revision(conn, goal_id, editor_login)
+
     def draft_proposal(self, voter: str, goal_id: str, revision: int, description: str, roadmap: str,
                        *, editor_login: str | None = None) -> None:
         checked_text(voter, 'Voter', 128)
@@ -714,26 +814,120 @@ class Board:
         roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS)
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
-            if current is None:
-                raise KeyError(goal_id)
-            self._check_current_revision(current, revision)
-            if not can_draft_proposal(current):
-                raise GoalConflict('This ticket is no longer open for its first draft.')
-            self._reviewed_goal(conn, current)
-            evidence = current['evidence']
-            if not evidence.strip():
-                generated = roadmap_acceptance_criteria(roadmap)
-                if len(generated) <= MAX_EVIDENCE_CHARS:
-                    evidence = generated
+            goal = self._draftable_proposal(conn, goal_id, revision)
+            self._require_unclaimed_draft(conn, goal_id, revision, time.time())
+            self._require_draft_support(conn, goal_id)
+            self._save_first_draft(conn, goal, description, roadmap, editor_login)
+
+    @classmethod
+    def _draftable_proposal(cls, conn, goal_id: str, revision: int) -> dict:
+        current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+        if current is None:
+            raise KeyError(goal_id)
+        cls._check_current_revision(current, revision)
+        if not can_draft_proposal(current):
+            raise GoalConflict('This ticket is no longer open for its first draft.')
+        return cls._reviewed_goal(conn, current)
+
+    @staticmethod
+    def _require_unclaimed_draft(conn, goal_id: str, revision: int, now: float) -> None:
+        if conn.execute('''
+            SELECT 1 FROM goal_draft_tickets
+            WHERE goal_id = ? AND revision = ? AND brief IS NOT NULL AND submitted_revision IS NULL AND expires_at > ?
+        ''', (goal_id, revision, now)).fetchone():
+            raise GoalConflict('An agent is already drafting this proposal revision.')
+
+    @staticmethod
+    def _require_draft_support(conn, goal_id: str) -> None:
+        upvotes, = conn.execute('''
+            SELECT COUNT(*) FROM votes WHERE kind = 'goal' AND target_id = ? AND value = 1
+        ''', (goal_id,)).fetchone()
+        if upvotes < DRAFT_UPVOTES_REQUIRED:
+            raise GoalConflict(f'A proposal needs at least {DRAFT_UPVOTES_REQUIRED} upvotes before an agent can draft it.')
+
+    @classmethod
+    def _save_first_draft(cls, conn, goal, description, roadmap, editor_login) -> None:
+        evidence = goal['evidence']
+        if not evidence.strip():
+            evidence = roadmap_acceptance_criteria(roadmap)
+            if not 0 < len(evidence) <= MAX_EVIDENCE_CHARS:
+                raise ValueError('Add one top-level # Acceptance criteria section with up to '
+                                 f'{MAX_EVIDENCE_CHARS:,} characters of criteria before saving the draft.')
+        conn.execute('''
+            UPDATE goals SET description = ?, roadmap = ?, evidence = ?, revision = revision + 1 WHERE id = ?
+        ''', (description, roadmap, evidence, goal['id']))
+        cls._save_revision(conn, goal['id'], editor_login)
+
+    def invite_draft(self, goal_id: str, revision: int, *, volunteer_login: str | None = None) -> dict:
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        if revision is None:
+            raise ValueError('Choose the proposal revision to draft.')
+        code = 'oracle_pair_' + secrets.token_urlsafe(24)
+        code_hash = sha256(code.encode('ascii')).hexdigest()
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            now = time.time()
+            expires = now + DRAFT_INVITE_SECONDS
+            self._draftable_proposal(conn, goal_id, revision)
+            self._require_unclaimed_draft(conn, goal_id, revision, now)
+            self._require_draft_support(conn, goal_id)
+            conn.execute('DELETE FROM goal_draft_tickets WHERE expires_at <= ?', (now,))
             conn.execute('''
-                UPDATE goals SET description = ?, roadmap = ?, evidence = ?, revision = revision + 1 WHERE id = ?
-            ''', (description, roadmap, evidence, goal_id))
-            self._save_revision(conn, goal_id, editor_login)
+                INSERT INTO goal_draft_tickets (code_hash, goal_id, revision, volunteer_login, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (code_hash, goal_id, revision, volunteer_login, expires))
+        return {'pairing_code': code, 'expires_at': draft_expiry(expires)}
+
+    def draft_agent(self, token: str, payload: dict, *, build_brief) -> dict:
+        if not isinstance(token, str) or not DRAFT_PAIRING_CODE.fullmatch(token):
+            raise DraftTicketError('A valid Arena draft ticket is required.', 401)
+        action = payload.get('action')
+        if action == 'claim' and payload.keys() == {'action'}:
+            submission_hash = None
+        elif action == 'submit' and payload.keys() == {'action', 'description', 'roadmap'}:
+            description = checked_text(payload['description'], 'Prompt', 2500)
+            roadmap = checked_text(payload['roadmap'], 'Roadmap', MAX_ROADMAP_CHARS)
+            if ARENA_CREDENTIAL.search(unquote(description)) or ARENA_CREDENTIAL.search(unquote(roadmap)):
+                raise ValueError('Remove Arena credentials before publishing the draft.')
+            submission_hash = sha256(json.dumps((description, roadmap)).encode('ascii')).hexdigest()
+        else:
+            raise ValueError('Send a claim, or submit the prompt and roadmap from a claimed draft ticket.')
+        code_hash = sha256(token.encode('ascii')).hexdigest()
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            now = time.time()
+            ticket = conn.execute('SELECT * FROM goal_draft_tickets WHERE code_hash = ?', (code_hash,)).fetchone()
+            if ticket is None:
+                raise DraftTicketError('This Arena draft ticket is invalid.', 401)
+            if ticket['expires_at'] <= now:
+                raise DraftTicketError('This Arena draft ticket has expired. Ask for a new handoff.', 410)
+            goal_id, revision = ticket['goal_id'], ticket['revision']
+            if ticket['submitted_revision'] is not None:
+                if submission_hash == ticket['submission_hash']:
+                    return {'goal_id': goal_id, 'revision': ticket['submitted_revision']}
+                raise GoalConflict('This Arena draft ticket has already been submitted.')
+            goal = self._draftable_proposal(conn, goal_id, revision)
+            brief, expires = ticket['brief'], ticket['expires_at']
+            if action == 'claim':
+                if brief is None:
+                    self._require_unclaimed_draft(conn, goal_id, revision, now)
+                    self._require_draft_support(conn, goal_id)
+                    brief = build_brief(goal, self._roadmap_feedback(conn, goal_id, revision))
+                    expires = now + DRAFT_CLAIM_SECONDS
+                    conn.execute('UPDATE goal_draft_tickets SET brief = ?, expires_at = ? WHERE code_hash = ?',
+                                 (brief, expires, code_hash))
+                return {'goal_id': goal_id, 'revision': revision, 'brief': brief, 'expires_at': draft_expiry(expires)}
+            if brief is None:
+                raise GoalConflict('Claim this proposal draft before submitting it.')
+            self._save_first_draft(conn, goal, description, roadmap, ticket['volunteer_login'])
+            conn.execute('UPDATE goal_draft_tickets SET submitted_revision = ?, submission_hash = ? WHERE code_hash = ?',
+                         (revision + 1, submission_hash, code_hash))
+            return {'goal_id': goal_id, 'revision': revision + 1}
 
     def edit_goal(self, voter: str, goal_id: str, title: str, category: str, description: str, evidence: str,
                   *, queued: bool | None = None, revision: int | None = None, goal_locked=None,
-                  editor_login: str | None = None, roadmap: str | None = None, hosted=False) -> None:
+                  editor_login: str | None = None, roadmap: str | None = None, hosted=False, source_backed_only=False) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         if roadmap is not None:
@@ -746,6 +940,10 @@ class Board:
             current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
             if current is None:
                 raise KeyError(goal_id)
+            if source_backed_only and native_goal(current):
+                if not can_draft_proposal(current):
+                    raise GoalConflict('This ticket can only be edited during Proposal.')
+                raise GoalConflict('Use the proposal editor to edit this ticket.')
             fields = goal_fields(title, category, description, evidence, source_backed=bool(current['source_id']))
             needs_approval = approval_required(current, hosted)
             is_queued = queued_for_dispatch(current, needs_approval)

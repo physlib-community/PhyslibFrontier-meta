@@ -155,8 +155,10 @@ def update(database, roadmaps, *, apply=False):
         if "deleted" not in columns:
             conn.execute("ALTER TABLE directions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))")
         ensure_direction_feedback(conn, columns)
-        if not any(row["name"] == "sample_editor" for row in conn.execute("PRAGMA table_info(goal_revisions)")):
-            conn.execute("ALTER TABLE goal_revisions ADD COLUMN sample_editor TEXT")
+        revision_columns = {row["name"] for row in conn.execute("PRAGMA table_info(goal_revisions)")}
+        for column in ("sample_editor", "goal_type"):
+            if column not in revision_columns:
+                conn.execute(f"ALTER TABLE goal_revisions ADD COLUMN {column} TEXT")
         summary = [update_ticket(conn, key, roadmaps[key]) for key in PUBLISHED]
         for key in ADDED_EXAMPLES:
             inserted = insert_queue_example(conn, key, roadmaps[key])

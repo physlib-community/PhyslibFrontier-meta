@@ -113,9 +113,11 @@ class RoadmapProgressTests(unittest.TestCase):
             original = self.report(request, first['token'], terminal)
             self.assert_progress(original['worker'], 2, 3)
 
-            self.call(request, '/api/goals/edit', {
-                **fields, 'id': goal, 'revision': 1, 'roadmap': '- [x] Recheck\n- [ ] Record',
-            }, cookie=self.author)
+            # Load a second revision through the internal fixture path.
+            fixture.Board(self.host.database).edit_goal(
+                f'github:{fixture.AUTHOR[0]}', goal, **{**fields, 'roadmap': '- [x] Recheck\n- [ ] Record'},
+                revision=1, hosted=True,
+            )
             self.approve(request, goal, 2)
             self.report(request, stale_pair, {'name': 'Stale worker'}, expected=409)
             second = self.report(request, self.invite(request, goal, 2), {'name': 'Second worker'})

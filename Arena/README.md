@@ -18,6 +18,12 @@ Open [http://127.0.0.1:8876/](http://127.0.0.1:8876/). Local writes use SQLite u
 
 Filter Goals by goal type or physics subject. Open a real task to read its prompt and discussion. Queued tasks provide a copyable brief and a link to claims and progress. About describes the proposed workflow, diagrams, and pilot estimates. [Joseph Tooby-Smith's process sketch](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644183807)
 
+## Todo
+
+- [ ] Explain the Arena workflow on About. Walk through a proposal, what an upvote does, how a volunteer starts the draft, how the prompt and roadmap are saved, how a Physlib folder is chosen, and what approval and completion mean.
+- [ ] Review the footer and handoff links so people can easily find the files referenced in generated prompts and queued task briefs.
+- [ ] Write short guidelines for a good goal. Include a well-scoped question or task, named and linked sources, enough context to interpret the request, and a result someone could check.
+
 ## Shared styles
 
 Add Arena views inside the existing header and footer in [`public/index.html`](public/index.html). Load [`styles.css`](public/styles.css), which imports [`physlib-theme.css`](public/physlib-theme.css). The theme is the common source for typography, color, buttons, filters, arrows, and page frames. See the [design guide](DESIGN.md) for markup examples and the review checklist.

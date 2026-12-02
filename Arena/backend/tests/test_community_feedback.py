@@ -34,6 +34,8 @@ class CommunityFeedbackTests(unittest.TestCase):
                          ('example-editor', sample, anonymous))
             conn.execute('UPDATE goals SET revision = 4 WHERE id = ?', (legacy,))
             conn.execute('UPDATE goal_revisions SET revision = 4 WHERE goal_id = ?', (legacy,))
+        for supporter in ('first-reader', 'second-reader'):
+            board.vote(supporter, 'goal', legacy, 1)
         board.draft_proposal('volunteer-account', legacy, 4, 'Refined proposal', 'Plan.', editor_login='volunteer')
 
         credits = {row['id']: row['draft_contributors'] for row in board.get()['goals']}

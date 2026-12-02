@@ -152,7 +152,7 @@ class FixtureUpdateTest(unittest.TestCase):
                 published[key] = (*[migration.fingerprint(migration.values(v, migration.REVISION_FIELDS)) for v in versions],
                                   migration.PUBLISHED[key][-1])
             conn.execute("DROP INDEX directions_by_parent")
-            conn.execute("DROP INDEX directions_feedback_by_revision")
+            conn.execute("DROP INDEX directions_discussion_by_revision")
             conn.execute("ALTER TABLE directions DROP COLUMN reply_to")
             conn.execute("ALTER TABLE directions DROP COLUMN deleted")
             conn.execute("ALTER TABLE directions DROP COLUMN feedback_kind")

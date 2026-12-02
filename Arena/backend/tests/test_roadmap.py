@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from board import Board, MAX_ROADMAP_CHARS, SCHEMA
+from board import ARENA_DEMO_PROPOSAL_AUTHOR, Board, MAX_ROADMAP_CHARS, SCHEMA
 from server import goal_brief, make_handler
 
 
@@ -24,6 +24,8 @@ class RoadmapTests(unittest.TestCase):
 
     def test_migration_keeps_unsaved_roadmaps_unknown(self):
         previous_schema = SCHEMA.replace("    roadmap TEXT NOT NULL DEFAULT '',\n", "")
+        prefix, revision_table, revisions_schema = previous_schema.partition("CREATE TABLE IF NOT EXISTS goal_revisions (")
+        previous_schema = prefix + revision_table + revisions_schema.replace("    goal_type TEXT,\n", "", 1)
         previous_schema = previous_schema.replace(
             ",\n    kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility'))",
             "",
@@ -31,8 +33,8 @@ class RoadmapTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.executescript(previous_schema)
             conn.execute("""
-                INSERT INTO goals (id, title, category, description, evidence, author_voter, revision)
-                VALUES ('legacy', 'Ticket', 'Physics', 'Second prompt', 'Check', 'voter', 2)
+                INSERT INTO goals (id, title, category, goal_type, description, evidence, author_voter, revision)
+                VALUES ('legacy', 'Ticket', 'Physics', 'established-results', 'Second prompt', 'Check', 'voter', 2)
             """)
             conn.executemany("""
                 INSERT INTO goal_revisions (goal_id, revision, title, category, description, evidence, queued)
@@ -51,6 +53,7 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual([(row["revision"], row["roadmap"]) for row in history],
                          [(3, "Check the special case"), (2, ""), (1, "")])
         self.assertIsNone(history[1]["saved_at"])
+        self.assertEqual([row["goal_type"] for row in history], ["established-results", None, None])
         self.assertNotIn("Draft roadmap", goal_brief(history[1]))
 
     def request_client(self, board, *, public_origin=None, preview_writes=True, issue_detail=None):
@@ -89,20 +92,25 @@ class RoadmapTests(unittest.TestCase):
         return request
 
     def test_requests_keep_roadmaps_in_history_and_agent_briefs(self):
-        request = self.request_client(Board(self.database))
+        board = Board(self.database)
+        request = self.request_client(board)
         fields = {"title": "Ticket", "category": "Physics", "description": "Prompt", "evidence": "Check"}
-        status, created = request("/api/goals", {**fields, "roadmap": "  First step\nSecond step  "})
+        status, created = request("/api/goals", fields)
         self.assertEqual(status, 200, created)
         goal_id = created["created"]
-        saved, = created["goals"]
+        for supporter in ("first-reader", "second-reader"):
+            board.vote(supporter, "goal", goal_id, 1)
+        draft = {"id": goal_id, "revision": 1, "description": "Edited prompt", "roadmap": "  First step\nSecond step  "}
+        status, response = request("/api/goals/draft", draft)
+        self.assertEqual(status, 200, response)
+        saved, = response["goals"]
         self.assertEqual(saved["roadmap"], "First step\nSecond step")
         self.assertIn("Draft roadmap\nFirst step\nSecond step", saved["brief"])
 
-        edit = {**fields, "id": goal_id, "revision": 1, "description": "Prompt edited by an older client"}
+        edit = {**fields, "id": goal_id, "revision": 2, "description": "Prompt edited by an older client"}
         status, response = request("/api/goals/edit", edit)
-        self.assertEqual(status, 200, response)
-        self.assertEqual(response["goals"][0]["roadmap"], saved["roadmap"])
-        status, response = request("/api/goals/edit", {**edit, "revision": 2, "roadmap": None})
+        self.assertEqual(status, 409, response)
+        status, response = request("/api/goals/edit", {**edit, "roadmap": None})
         self.assertEqual(status, 400, response)
 
         status, response = request("/api/goals/queue", {"id": goal_id, "queued": True, "revision": 2})
@@ -115,12 +123,11 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(brief, invitation["brief"])
 
         status, response = request("/api/goals/edit", {**edit, "revision": 3, "roadmap": ""})
-        self.assertEqual(status, 200, response)
-        self.assertEqual(response["goals"][0]["roadmap"], "")
+        self.assertEqual(status, 409, response)
         status, response = request(f"/api/goals/revisions?id={goal_id}")
         self.assertEqual(status, 200)
-        self.assertEqual([row["roadmap"] for row in response["revisions"]], ["", *([saved["roadmap"]] * 3)])
-        self.assertNotIn("Draft roadmap", response["revisions"][0]["brief"])
+        self.assertEqual([row["roadmap"] for row in response["revisions"]], [saved["roadmap"], saved["roadmap"], ""])
+        self.assertNotIn("Draft roadmap", response["revisions"][-1]["brief"])
 
     def test_planning_prompt_includes_ranked_feedback_for_the_pinned_revision(self):
         board = Board(self.database)
@@ -212,17 +219,19 @@ class RoadmapTests(unittest.TestCase):
                   "evidence": "Poster la vérification"}
         status, created = request("/api/goals", {**fields, "roadmap": roadmap}, ensure_ascii=False)
         self.assertEqual(status, 200, created.get("error"))
-        goal_id = created["created"]
+        self.assertEqual(board.revisions(created["created"])[0]["roadmap"], roadmap)
+        goal_id = request("/api/goals", fields)[1]["created"]
+        for supporter in ("first-reader", "second-reader"):
+            board.vote(supporter, "goal", goal_id, 1)
         boundary = "🌌" * MAX_ROADMAP_CHARS
         long_text = "🌌" * 2500
-        edit = {**fields, "id": goal_id, "revision": 1, "description": long_text, "evidence": long_text}
-        status, response = request("/api/goals/edit", {**edit, "roadmap": boundary})
-        self.assertEqual(status, 200, response.get("error"))
-        self.assertEqual(response["goals"][0]["roadmap"], boundary)
-        self.assertEqual([revision["roadmap"] for revision in board.revisions(goal_id)], [boundary, roadmap])
-        status, response = request("/api/goals/edit", {**edit, "revision": 2, "roadmap": boundary + "λ"})
+        draft = {"id": goal_id, "revision": 1, "description": long_text}
+        status, response = request("/api/goals/draft", {**draft, "roadmap": boundary + "λ"})
         self.assertEqual(status, 400)
         self.assertEqual(response["error"], f"Roadmap must be {MAX_ROADMAP_CHARS} characters or fewer.")
+        status, response = request("/api/goals/draft", {**draft, "roadmap": boundary})
+        self.assertEqual(status, 200, response.get("error"))
+        self.assertEqual([revision["roadmap"] for revision in board.revisions(goal_id)], [boundary, ""])
 
     def test_typed_comments_keep_their_kind_when_edited(self):
         request = self.request_client(Board(self.database))
@@ -280,13 +289,22 @@ class RoadmapTests(unittest.TestCase):
                   "roadmap": "Check the limiting case."}
         status, response = request("/api/goals", fields)
         self.assertEqual((status, response["error"]), (400, "Enter prompt."))
-        status, response = request("/api/goals", {**fields, "description": "Find the limit."})
+        status, response = request("/api/goals", {**fields, "description": "Find the limit.", "roadmap": ""})
         self.assertEqual(status, 200, response)
         goal_id = response["created"]
-        status, response = request("/api/goals/edit", {**fields, "id": goal_id, "revision": 1})
-        self.assertEqual((status, response["error"]), (400, "Enter prompt."))
-        revision, = board.revisions(goal_id)
-        self.assertEqual(revision["description"], "Find the limit.")
+        status, response = request("/api/goals/edit-proposal", {**fields, "id": goal_id, "revision": 1})
+        self.assertEqual((status, response["error"]), (400, "Enter proposal."))
+        title, description = "🌌" * 160, "🌌" * 2500
+        status, response = request("/api/goals/edit-proposal", {"id": goal_id, "revision": 1, "title": title,
+                                                          "description": description, "category": "Other",
+                                                          "goal_type": "open-problems", "evidence": "Injected"})
+        self.assertEqual(status, 200, response.get("error"))
+        self.assertEqual(response["goals"][0]["goal_types"], ["open-problems"])
+        saved, original = board.revisions(goal_id)
+        self.assertEqual((saved["title"], saved["description"], saved["category"], saved["goal_type"], saved["evidence"]),
+                         (title, description, "Other", "open-problems", ""))
+        self.assertEqual((original["category"], original["goal_type"]), ("Physics", None))
+        self.assertEqual(original["description"], "Find the limit.")
 
     def test_public_read_only_mode_keeps_roadmap_and_comment_write_gates(self):
         board = Board(self.database)
@@ -295,6 +313,7 @@ class RoadmapTests(unittest.TestCase):
         for path, payload in (
             ("/api/goals", {"roadmap": "Unsubmitted roadmap"}),
             ("/api/goals/edit", {"id": goal_id, "roadmap": "Modified roadmap"}),
+            ("/api/goals/edit-proposal", {"id": goal_id, "revision": 1, "title": "Modified title"}),
             ("/api/directions", {"goal_id": goal_id, "kind": "feasibility", "text": "Unsubmitted comment"}),
         ):
             with self.subTest(path=path):
@@ -304,3 +323,24 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(status, 200, response)
         saved, = response["goals"]
         self.assertEqual((saved["roadmap"], saved["directions"]), ("Saved roadmap", []))
+
+    def test_marked_demo_proposal_can_be_edited_only_in_a_writable_local_preview(self):
+        board = Board(self.database)
+        demo = board.propose(ARENA_DEMO_PROPOSAL_AUTHOR, "Demo", "Physics", "Proposal body", "Check")
+        ordinary = board.propose("another-owner", "Ordinary", "Physics", "Proposal body", "Check")
+        edit = {"id": demo, "revision": 1, "title": "Edited demo", "description": "Updated proposal"}
+        self.assertFalse(board.get()["goals"][0]["can_edit"])
+        self.assertFalse(board.get("github:123", hosted=True)["goals"][0]["can_edit"])
+        with self.assertRaises(PermissionError):
+            board.edit_proposal("github:123", demo, 1, edit["title"], edit["description"], hosted=True)
+
+        request = self.request_client(board)
+        status, response = request("/api/board")
+        self.assertEqual(status, 200)
+        self.assertEqual({row["id"]: row["can_edit"] for row in response["goals"]}, {demo: True, ordinary: False})
+        self.assertEqual(request("/api/goals/edit-proposal", {**edit, "id": ordinary})[0], 403)
+        self.assertEqual(request("/api/goals/edit-proposal", edit)[0], 200)
+        for supporter in ("first-reader", "second-reader"):
+            board.vote(supporter, "goal", demo, 1)
+        self.assertEqual(request("/api/goals/draft", {**edit, "revision": 2, "roadmap": "1. Check."})[0], 200)
+        self.assertEqual(request("/api/goals/edit-proposal", {**edit, "revision": 3})[0], 409)

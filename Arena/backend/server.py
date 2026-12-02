@@ -13,7 +13,7 @@ import uuid
 
 from arena_profile import contributor_profile
 from arena_issues import ISSUE_PATH, IssuesFeed
-from board import Board, GoalConflict, MAX_EVIDENCE_CHARS, MAX_ROADMAP_CHARS, SourceVoteMoved
+from board import Board, DraftTicketError, GoalConflict, MAX_EVIDENCE_CHARS, MAX_ROADMAP_CHARS, SourceVoteMoved
 from frontier_activity import FrontierLibrary, native_worker_feed, snapshot as frontier_activity
 from github_auth import AuthError, GithubAuth, ProviderError
 from github_issue_detail import GithubIssueDetail
@@ -51,6 +51,12 @@ STATIC = {
     "/goal-workflow.css": ("goal-workflow.css", "text/css"),
     "/examples/wilson-line.lean": ("examples/wilson-line.lean", "text/plain"),
     "/ticket-results.js": ("ticket-results.js", "text/javascript"),
+    "/ticket-math.js": ("ticket-math.js", "text/javascript"),
+    "/vendor/mathjax/tex-mml-svg-mathjax-tex.js": ("vendor/mathjax/tex-mml-svg-mathjax-tex.js", "text/javascript"),
+    "/vendor/mathjax/ui/safe.js": ("vendor/mathjax/ui/safe.js", "text/javascript"),
+    "/vendor/mathjax/a11y/assistive-mml.js": ("vendor/mathjax/a11y/assistive-mml.js", "text/javascript"),
+    "/vendor/mathjax/input/tex/extensions/boldsymbol.js": ("vendor/mathjax/input/tex/extensions/boldsymbol.js", "text/javascript"),
+    "/vendor/mathjax/input/tex/extensions/braket.js": ("vendor/mathjax/input/tex/extensions/braket.js", "text/javascript"),
     "/ticket-discussion.js": ("ticket-discussion.js", "text/javascript"),
     "/roadmap-editor.js": ("roadmap-editor.js", "text/javascript"),
     "/ticket-reader.js": ("ticket-reader.js", "text/javascript"),
@@ -462,7 +468,8 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
         def do_POST(self):
             path = urlsplit(self.path).path
             if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue",
-                            "/api/goals/submit-for-review", "/api/goals/draft", "/api/directions",
+                            "/api/goals/submit-for-review", "/api/goals/draft", "/api/goals/edit-proposal", "/api/directions",
+                            "/api/goals/draft-invite", "/api/goals/draft-agent",
                             "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/evidence-vote",
                             "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
                             "/api/issue-claims", "/api/issue-claims/release", "/api/issue-write"}:
@@ -473,6 +480,23 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                 if self.headers.get("Origin") != public_origin:
                     return self.json(HTTPStatus.FORBIDDEN, {"error": "Open the Arena to make changes."})
                 return self.json(HTTPStatus.FORBIDDEN, {"error": "This Arena is read-only."})
+            if path == "/api/goals/draft-agent":
+                try:
+                    scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+                    if scheme.lower() != "bearer" or not token:
+                        raise DraftTicketError("An Arena draft ticket is required.", HTTPStatus.UNAUTHORIZED)
+                    payload = self.read_json(limit=MAX_TICKET_JSON_BYTES)
+                    result = board.draft_agent(token, payload,
+                                               build_brief=lambda goal, feedback: roadmap_brief(goal, feedback, draft_prompt=True))
+                    return self.json(HTTPStatus.OK, result)
+                except DraftTicketError as error:
+                    return self.json(error.status, {"error": str(error)})
+                except KeyError:
+                    return self.json(HTTPStatus.NOT_FOUND, {"error": "This proposal is no longer available."})
+                except GoalConflict as error:
+                    return self.json(HTTPStatus.CONFLICT, {"error": str(error)})
+                except ValueError as error:
+                    return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             if path == "/api/workers/report":
                 try:
                     scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -594,7 +618,8 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
             created = None
             try:
                 ticket_change = path in {"/api/goals", "/api/goals/edit", "/api/goals/draft"}
-                payload = self.read_json(limit=MAX_TICKET_JSON_BYTES) if ticket_change else self.read_json()
+                request_limit = MAX_TICKET_JSON_BYTES if ticket_change else 32_768 if path == "/api/goals/edit-proposal" else 16_384
+                payload = self.read_json(limit=request_limit)
                 if ticket_change and "roadmap" in payload and not isinstance(payload["roadmap"], str):
                     raise ValueError("Roadmap must be text.")
                 editor_login = user.login if user else None
@@ -644,9 +669,17 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                                             goal_type=payload.get("goal_type"), hosted=hosted)
                 elif path == "/api/goals/submit-for-review":
                     board.submit_goal_for_review(voter, payload.get("id"), payload.get("revision"), hosted=hosted)
+                elif path == "/api/goals/draft-invite":
+                    invite = board.invite_draft(payload.get("id"), payload.get("revision"), volunteer_login=editor_login)
+                    return self.json(HTTPStatus.CREATED, invite, cookie)
                 elif path == "/api/goals/draft":
                     board.draft_proposal(voter, payload.get("id"), payload.get("revision"),
                                          payload.get("description"), payload.get("roadmap"), editor_login=editor_login)
+                elif path == "/api/goals/edit-proposal":
+                    classification = {key: payload[key] for key in ("category", "goal_type") if key in payload}
+                    board.edit_proposal(voter, payload.get("id"), payload.get("revision"),
+                                        payload.get("title"), payload.get("description"), editor_login=editor_login,
+                                        hosted=hosted, **classification)
                 elif path in {"/api/goals/edit", "/api/goals/queue"}:
                     with assignment_lock:
                         if path == "/api/goals/queue":
@@ -659,7 +692,7 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                                             payload.get("description"), payload.get("evidence"),
                                             queued=payload.get("queued"), revision=payload.get("revision"),
                                             goal_locked=goal_locks(), editor_login=editor_login,
-                                            roadmap=payload.get("roadmap"), hosted=hosted)
+                                            roadmap=payload.get("roadmap"), hosted=hosted, source_backed_only=True)
                 elif path == "/api/directions/delete":
                     if cookie is not None:
                         raise PermissionError("Use the browser that posted this comment to delete it.")

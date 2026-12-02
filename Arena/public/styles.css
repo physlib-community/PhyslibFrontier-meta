@@ -240,18 +240,19 @@ html::-webkit-scrollbar { display: none; }
 [data-view="priorities"] .arena-intro { display: grid; align-items: start; padding-bottom: 0; }
 @media (min-width: 48rem) {
   [data-view="priorities"] .arena-intro { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; }
-  [data-view="priorities"] .arena-intro > div:first-child { padding-bottom: 21px; }
+  [data-view="priorities"] .arena-intro > div:first-child { align-self: end; padding-bottom: 21px; }
 }
 @media (min-width: 64rem) {
   [data-view="priorities"] .arena-intro { grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); }
 }
 .arena-intro .page-title-editorial { margin-bottom: 0; }
 #goal-filters { min-width: 0; align-self: end; row-gap: .875rem; }
-#goal-filters .goal-filter-group { display: none; }
+#goal-filters .goal-filter-group { grid-area: 1 / 1; align-self: end; visibility: hidden; }
 #goal-filters:has(#filter-by-types:checked) #type-filters,
 #goal-filters:has(#filter-by-fields:checked) #question-fields,
 #goal-filters:has(#filter-by-folders:checked) #folder-filters,
-#goal-filters:has(#filter-by-status:checked) #status-filters { display: flex; }
+#goal-filters:has(#filter-by-status:checked) #status-filters { visibility: visible; }
+#goal-filters .goal-filter-controls { grid-area: 2 / 1; }
 .goal-filter-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .25rem 1rem; }
 .ticket-order { display: inline-flex; align-items: center; gap: 2px; }
 .ticket-order summary { min-height: 26px; }
@@ -294,13 +295,16 @@ html::-webkit-scrollbar { display: none; }
 #goal-workspace .goal-open .goal-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .75rem; }
 #goal-workspace .goal-open .goal-title-row h3 { flex: 1 1 12rem; min-width: 0; }
 #goal-workspace .goal-question-actions { margin-inline-start: auto; font-size: .8125rem; }
-#goal-workspace .goal-question-actions :is(.ticket-edit-link, .ticket-history-link) { color: var(--muted); text-decoration: none; white-space: nowrap; }
+#goal-workspace .goal-question-actions :is(.ticket-edit-link, .ticket-history-link) { color: var(--muted); font: inherit; text-decoration: none; white-space: nowrap; }
 #goal-workspace .goal-question-actions :is(.ticket-edit-link, .ticket-history-link):is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+#goal-workspace .goal-question-actions :is([data-action="edit-proposal"], [data-action="proposal-history"]) { color: var(--muted); }
 #goal-workspace .goal-title { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: start; }
 #goal-workspace .goal-title:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 #goal-workspace .goal-title:focus-visible, #agent-queue .queue-card-link:focus-visible { outline: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 #goal-workspace .goal-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: .5rem; color: var(--foreground); font-size: var(--goal-body-size); line-height: 1.65; overflow-wrap: anywhere; }
 #goal-workspace .goal-open .goal-summary { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-wrap; }
+:is(#goal-workspace, #goal-reading) mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: hidden; white-space: normal; }
+#goal-workspace .goal-reference { margin-top: .5rem; font-size: var(--goal-meta-size); overflow-wrap: anywhere; }
 #goal-workspace .goal-vote { display: grid; justify-items: center; gap: .1875rem; }
 #goal-workspace .goal-vote .vote-controls { display: flex; flex-direction: column; border: 0; background: transparent; }
 #goal-workspace .goal-vote .vote-button { width: 2.5rem; min-height: 2.5rem; border-radius: var(--radius); font-size: var(--goal-meta-size); }
@@ -318,7 +322,13 @@ html::-webkit-scrollbar { display: none; }
 #goal-workspace .goal-details a { font-size: inherit; }
 #goal-workspace .goal-details > .directions { margin: 0; padding: 0; border: 0; }
 .discussion-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.discussion-heading .proposal-draft-note { min-width: 0; max-width: 28rem; margin-inline-start: auto; color: var(--muted); font-size: var(--goal-meta-size); font-weight: 400; line-height: 1.45; text-align: end; }
 :is(#goal-workspace, #goal-reading) .discussion-heading a { font-size: .8125rem; text-align: end; }
+.proposal-edit-form { margin-top: .75rem; }
+.proposal-edit-form textarea { field-sizing: content; min-height: 5rem; }
+.proposal-edit-form > .proposal-facet { margin-top: .25rem; }
+.proposal-edit-form > .form-note:empty { display: none; }
+.proposal-edit-form > button[type="submit"] { justify-self: start; margin-top: .375rem; }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
 #goal-reading { width: 100%; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
@@ -445,12 +455,27 @@ html::-webkit-scrollbar { display: none; }
 .result-evidence-feedback .button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .revision-roadmap { margin-top: .5rem; }
 .revision-roadmap p { margin-top: .375rem; }
-.ticket-history { width: 100%; border-collapse: collapse; margin-block: .75rem 1rem; font-size: var(--goal-body-size); }
+.ticket-history { width: 100%; border-collapse: collapse; margin-block: .5rem .75rem; font-size: var(--goal-body-size); line-height: 1.35; }
 .ticket-history :is(th, td), .result-log > li { text-align: start; padding: .625rem .375rem; border-bottom: 1px solid var(--border); }
+.ticket-history :is(th, td) { padding-block: .25rem; }
 .ticket-history th { color: var(--muted); font-size: var(--goal-meta-size); font-weight: 500; }
+.ticket-history .history-radio { width: 1%; text-align: center; white-space: nowrap; }
+.history-radio input { margin: 0; accent-color: var(--accent); vertical-align: middle; }
+.history-radio input:not(:disabled) { cursor: pointer; }
+.goal-inline-history { width: 100%; min-width: 0; margin: 0; padding-top: .5rem; font-size: var(--goal-meta-size); line-height: 1.45; cursor: auto; }
+.goal-inline-history [data-inline-history-heading] { margin: 0 0 .25rem; font-size: var(--goal-body-size); font-weight: 600; line-height: inherit; }
+.goal-inline-history :is(.ticket-history, .history-caption) { font-size: inherit; }
+.goal-inline-history :is(.history-version-link, .history-current) { font-weight: 400; }
 .history-entry, .history-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
 .history-entry + .history-entry, .history-caption { margin-top: .375rem; font-size: var(--goal-body-size); }
-.history-entry small { color: var(--muted); }
+.history-entry time, .history-caption time { color: var(--muted); }
+.ticket-history .history-entry { align-items: center; gap: .125rem .5rem; }
+.history-author a { color: inherit; text-decoration: none; }
+.history-author a:is(:hover, :focus-visible) { text-decoration: underline; }
+.history-version-link { color: var(--foreground); font-family: var(--font-sans); text-decoration: none; text-underline-offset: 2px; }
+.history-version-link:is(:hover, :focus-visible) { text-decoration-line: underline; }
+.ticket-history .history-summary { margin-top: .125rem; color: var(--muted); font-size: var(--goal-meta-size); }
+.history-current { color: var(--foreground); font-weight: 550; }
 .revision-fields { margin: .75rem 0; }
 .revision-fields dt { margin-block-start: .75rem; font-size: var(--goal-meta-size); font-weight: 600; }
 .revision-fields dd { margin: .25rem 0 .625rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -715,7 +740,7 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 #proposal-form > :is(.proposal-actions, .proposal-facet, #proposal-description-label) { margin-top: .875rem; }
 .proposal-facet, .proposal-follow-up { min-width: 0; margin-inline: 0; padding: 0; border: 0; }
 .proposal-facet legend { padding: 0; margin-bottom: .375rem; font-size: .8125rem; }
-.proposal-facet .proposal-chip { position: relative; margin: 0; cursor: pointer; }
+.proposal-facet .proposal-chip { position: relative; display: block; margin: 0; cursor: pointer; }
 .proposal-chip input {
   position: absolute;
   width: 1px;

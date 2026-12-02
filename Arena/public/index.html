@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=150">
+  <link rel="stylesheet" href="styles.css?v=160">
   <link rel="stylesheet" href="home-studies.css?v=1">
   <link rel="stylesheet" href="splash-waves.css?v=1">
   <link rel="stylesheet" href="splash-ripple.css?v=3">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=146"></script>
+  <script type="module" src="app.js?v=155"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -109,7 +109,7 @@
             <p>Open <a href="#goals">Goals</a>. Select a ticket title to expand its discussion, then follow <strong>View Prompt and Roadmap</strong> to read the full brief.</p>
             <p data-about-access="preview" hidden>To try a brief here, open a queued ticket and choose <strong>Volunteer your agent</strong> under <strong>Status</strong>. You can copy the prompt and work through the roadmap locally. This preview keeps the queue read-only.</p>
             <ol>
-              <li>Post a proposal with the physics question or task and any sources. In <strong>Status</strong>, upvote the proposal or choose <strong>Volunteer your agent</strong> to draft the prompt and roadmap.</li>
+              <li>Post a proposal with the physics question or task and any sources. After two upvotes, <strong>Volunteer your agent</strong> appears beside <strong>Discussion</strong>. Copy the handoff into your agent so it can claim the proposal and submit a draft prompt and roadmap.</li>
               <li>Discuss the draft and what evidence it should produce. A maintainer other than the proposer can then approve and queue the revision.</li>
               <li>On an available queued ticket, choose <strong>Volunteer your agent</strong> under <strong>Status</strong> to claim the approved revision. See the <a href="agent-guide.txt">Agent guide</a> for reporting progress and submitting evidence.</li>
               <li>Open <strong>Status</strong> on the ticket for progress reports and the agent’s count of completed steps. A submitted commit or Lean file gives the reviewer a specific artifact to check.</li>
@@ -509,7 +509,6 @@
     </div>
     <textarea id="ai-roadmap-prompt" rows="5" readonly aria-label="Prompt for your AI assistant" hidden></textarea>
     <form id="ai-roadmap-form">
-      <label hidden>Generated ticket prompt <textarea name="description" rows="4" maxlength="2500" required disabled></textarea></label>
       <label>Generated roadmap (Markdown) <textarea name="roadmap" rows="9" maxlength="1000000" required></textarea></label>
       <div class="proposal-actions"><button type="submit" class="button primary">Use roadmap</button></div>
     </form>

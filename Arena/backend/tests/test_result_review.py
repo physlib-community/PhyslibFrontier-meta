@@ -124,8 +124,11 @@ class ResultReviewTests(unittest.TestCase):
         submitted = self.submit()
         change = self.decision(submitted, 'request-changes', 'Please state the boundary assumption.')
         self.post('/api/workers/review', change, self.reviewer)
-        edit = {**fixture.FIELDS, 'id': self.goal, 'description': 'State the boundary assumption.', 'revision': 1}
-        self.post('/api/goals/edit', edit, self.author)
+        # Load a second revision through the internal fixture path.
+        fixture.Board(self.host.database).edit_goal(
+            f'github:{fixture.AUTHOR[0]}', self.goal, **{**fixture.FIELDS, 'description': 'State the boundary assumption.'},
+            revision=1, hosted=True,
+        )
         self.post('/api/goals/queue', {'id': self.goal, 'revision': 2, 'queued': True}, self.claimant)
         self.post('/api/workers/review', self.decision(submitted), self.reviewer, status=409)
         self.post('/api/workers/review', {**self.decision(submitted), 'revision': 2}, self.reviewer, status=409)
