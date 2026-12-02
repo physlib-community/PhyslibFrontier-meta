@@ -1,8 +1,11 @@
 """Track progress reports from agents paired to Arena goals."""
 
+from base64 import urlsafe_b64encode
 from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import sha256
+import hmac
+import json
 from pathlib import Path
 import re
 import secrets
@@ -19,8 +22,10 @@ EVENT_LIMIT = 24
 STATUSES = ('online', 'working', 'evidence-ready', 'blocked', 'done')
 ACTIVE_STATUSES = ('online', 'working', 'blocked')
 REPORT_FIELDS = ('name', 'status', 'summary', 'evidence_url')
+UPDATE_FIELDS = (*REPORT_FIELDS, 'completed_steps')
 GOAL_ID = re.compile(r'[a-zA-Z0-9_-]{1,128}')
 TOKEN = re.compile(r'oracle_(pair|worker)_[A-Za-z0-9_-]{32}')
+RETRY_KEY = re.compile(r'oracle_retry_[A-Za-z0-9_-]{43}')
 PUBLIC_HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})')
 PRIVATE_SUFFIXES = ('.localhost', '.local', '.lan', '.internal', '.home', '.test', '.invalid', '.example', '.onion', '.arpa')
 
@@ -50,16 +55,28 @@ CREATE TABLE IF NOT EXISTS oracle_workers (
     owner TEXT,
     owner_github TEXT,
     claimant_id TEXT,
-    revision INTEGER
+    revision INTEGER,
+    completed_steps INTEGER,
+    total_steps INTEGER
 );
 CREATE INDEX IF NOT EXISTS oracle_workers_by_goal_updated ON oracle_workers(goal_id, updated_at);
+CREATE TABLE IF NOT EXISTS worker_claim_retries (
+    code_hash TEXT PRIMARY KEY,
+    expires_at REAL NOT NULL,
+    worker_id TEXT NOT NULL REFERENCES oracle_workers(id),
+    approved_at TEXT,
+    request_hash TEXT NOT NULL,
+    response TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS worker_claim_retries_by_expiry ON worker_claim_retries(expires_at);
 CREATE TABLE IF NOT EXISTS worker_updates (
     worker_id TEXT NOT NULL REFERENCES oracle_workers(id),
     name TEXT NOT NULL,
     status TEXT NOT NULL,
     summary TEXT NOT NULL,
     evidence_url TEXT,
-    recorded_at REAL NOT NULL
+    recorded_at REAL NOT NULL,
+    completed_steps INTEGER
 );
 CREATE INDEX IF NOT EXISTS worker_updates_by_worker ON worker_updates(worker_id);
 CREATE TABLE IF NOT EXISTS worker_reviews (
@@ -94,6 +111,12 @@ def _digest(secret: str) -> str:
     return sha256(secret.encode('ascii')).hexdigest()
 
 
+def _retry_credential(token: str, retry_key: str) -> str:
+    # Both secrets are needed to reproduce this token. Only digests are persisted.
+    proof = hmac.digest(retry_key.encode('ascii'), b'arena worker claim:' + token.encode('ascii'), 'sha256')
+    return 'oracle_worker_' + urlsafe_b64encode(proof[:24]).decode('ascii')
+
+
 def _text(value: object, label: str, limit: int, *, required: bool = False) -> str:
     if not isinstance(value, str):
         raise WorkerError(f'{label} must be text.')
@@ -104,7 +127,8 @@ def _text(value: object, label: str, limit: int, *, required: bool = False) -> s
         raise WorkerError(f'{label} must be {limit} characters or fewer.')
     if any(ord(char) < 32 or ord(char) == 127 or 0xd800 <= ord(char) <= 0xdfff for char in value):
         raise WorkerError(f'{label} contains unsupported characters.')
-    if TOKEN.search(unquote(value)):
+    decoded = unquote(value)
+    if TOKEN.search(decoded) or RETRY_KEY.search(decoded):
         raise WorkerError(f'{label} must not contain a worker credential.')
     return value
 
@@ -137,9 +161,9 @@ def _owner(value: object) -> str | None:
 
 
 def _check_fields(payload: dict, *, pairing: bool) -> dict:
-    fields = (*REPORT_FIELDS, 'owner') if pairing else REPORT_FIELDS
+    fields = (*REPORT_FIELDS, 'owner') if pairing else UPDATE_FIELDS
     if not isinstance(payload, dict) or any(field not in fields for field in payload):
-        raise WorkerError('Send a name, status, summary or evidence URL. A human name can only be supplied when pairing.')
+        raise WorkerError('Send valid report fields. Supply a human name only when pairing and completed steps only after claiming.')
     changes = {}
     if 'name' in payload:
         changes['name'] = _text(payload['name'], 'Worker name', 80, required=True)
@@ -153,12 +177,18 @@ def _check_fields(payload: dict, *, pairing: bool) -> dict:
         changes['evidence_url'] = _evidence_url(payload['evidence_url'])
     if 'owner' in payload:
         changes['owner'] = _owner(payload['owner'])
+    if 'completed_steps' in payload:
+        count = payload['completed_steps']
+        if type(count) is not int or count < 0:
+            raise WorkerError('Completed steps must be a nonnegative integer.')
+        changes['completed_steps'] = count
     return changes
 
 
 def _public(worker: sqlite3.Row, now: float) -> dict:
     status = worker['status']
     active = status != 'done' if worker['revision'] is None else status in ACTIVE_STATUSES
+    archived = worker['token_hash'] == f"arena-example:archived:{worker['goal_id']}:{worker['revision']}"
     claimed_at = worker['claimed_at']
     return {
         'id': worker['id'],
@@ -167,11 +197,13 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
         'owner_github': worker['owner_github'],
         # Only the preview seeder can write this marker. Real worker token digests are hexadecimal.
         'sample_owner': worker['owner'] if worker['token_hash'].startswith('arena-example:') else None,
+        'sample_run_in_progress': archived,
         'revision': worker['revision'],
-        **{field: worker[field] for field in REPORT_FIELDS},
+        **{field: worker[field] for field in UPDATE_FIELDS},
+        'total_steps': worker['total_steps'],
         'claimed_at': _timestamp(claimed_at) if claimed_at is not None else None,
         'updated_at': _timestamp(worker['updated_at']),
-        'online': active and worker['updated_at'] > now - ONLINE_SECONDS,
+        'online': active and not archived and worker['updated_at'] > now - ONLINE_SECONDS,
     }
 
 
@@ -185,7 +217,9 @@ class Workers:
             for table, columns in (
                 ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER',
                                      'brief': 'TEXT', 'approved_at': 'TEXT', 'claimant_id': 'TEXT'}),
-                ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL', 'claimant_id': 'TEXT'}),
+                ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL',
+                                    'claimant_id': 'TEXT', 'completed_steps': 'INTEGER', 'total_steps': 'INTEGER'}),
+                ('worker_updates', {'completed_steps': 'INTEGER'}),
             ):
                 existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
                 for name, datatype in columns.items():
@@ -221,6 +255,7 @@ class Workers:
         expires_at = now + PAIRING_SECONDS
         with closing(self._connect()) as conn, conn:
             conn.execute('DELETE FROM worker_pairings WHERE expires_at <= ?', (now,))
+            conn.execute('DELETE FROM worker_claim_retries WHERE expires_at <= ?', (now,))
             self._check_active_assignment(conn, goal_id, revision, now)
             conn.execute('''
                 INSERT INTO worker_pairings
@@ -252,41 +287,69 @@ class Workers:
                 raise WorkerError('A draft for this task revision is already awaiting review.', 409)
             raise WorkerError('An agent is already working on this task.', 409)
 
+    def _recover_claim(self, conn, code_hash, credential, request_hash, now, validate_task) -> dict:
+        receipt = conn.execute('''
+            SELECT r.request_hash, r.response, r.approved_at,
+                   w.token_hash, w.goal_id, w.revision, w.status, w.updated_at
+            FROM worker_claim_retries AS r JOIN oracle_workers AS w ON w.id = r.worker_id
+            WHERE r.code_hash = ? AND r.expires_at > ?
+        ''', (code_hash, now)).fetchone()
+        if receipt is None or not hmac.compare_digest(receipt['token_hash'], _digest(credential)):
+            raise WorkerError('Pairing code is invalid, expired or already used.', 401)
+        if not hmac.compare_digest(receipt['request_hash'], request_hash):
+            raise WorkerError('Retry the original claim with the same worker details.', 409)
+        if validate_task is not None:
+            validate_task(receipt['goal_id'], receipt['revision'], receipt['approved_at'])
+        if receipt['status'] in ACTIVE_STATUSES and receipt['updated_at'] <= now - ONLINE_SECONDS:
+            raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
+        return {**json.loads(receipt['response']), 'token': credential}
+
     def report(self, token: str, payload: dict, *, validate_task=None) -> dict:
         match = TOKEN.fullmatch(token) if isinstance(token, str) and len(token) < 60 else None
         if not match:
             raise WorkerError('Invalid worker credential or pairing code.', 401)
-        changes = _check_fields(payload, pairing=match[1] == 'pair')
+        pairing_report = match[1] == 'pair'
+        retry_key = None
+        if pairing_report and isinstance(payload, dict) and 'retry_key' in payload:
+            payload = payload.copy()
+            retry_key = payload.pop('retry_key')
+            if not isinstance(retry_key, str) or not RETRY_KEY.fullmatch(retry_key):
+                raise WorkerError('Invalid claim retry key.')
+        changes = _check_fields(payload, pairing=pairing_report)
+        request_hash = _digest(json.dumps(changes, sort_keys=True)) if retry_key else None
         token_hash = _digest(token)
         result = {}
         with closing(self._connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
             now = time.time()
-            if match[1] == 'pair':
+            if pairing_report:
                 pairing = conn.execute('SELECT * FROM worker_pairings WHERE code_hash = ? AND expires_at > ?',
                                        (token_hash, now)).fetchone()
                 if pairing is None:
+                    if retry_key:
+                        return self._recover_claim(conn, token_hash, _retry_credential(token, retry_key),
+                                                   request_hash, now, validate_task)
                     raise WorkerError('Pairing code is invalid, expired or already used.', 401)
                 if 'name' not in changes:
                     raise WorkerError('Enter a worker name to pair.')
                 goal_id, revision = pairing['goal_id'], pairing['revision']
-                if validate_task is not None:
-                    validate_task(goal_id, revision, pairing['approved_at'])
+                if retry_key and revision is None:
+                    raise WorkerError('Claim recovery requires an invitation for a saved task revision.')
+                total_steps = validate_task(goal_id, revision, pairing['approved_at']) if validate_task is not None else None
                 self._check_active_assignment(conn, goal_id, revision, now)
-                credential = _secret('worker')
+                credential = _retry_credential(token, retry_key) if retry_key else _secret('worker')
                 worker_id = secrets.token_hex(12)
                 owner = pairing['owner'] or changes.get('owner')
                 conn.execute('''
                     INSERT INTO oracle_workers (id, token_hash, goal_id, name, status, summary, evidence_url,
-                                                claimed_at, updated_at, owner, owner_github, revision, claimant_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                claimed_at, updated_at, owner, owner_github, revision, claimant_id, total_steps)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     worker_id, _digest(credential), goal_id, changes['name'], changes.get('status', 'online'),
                     changes.get('summary', ''), changes.get('evidence_url'), now, now,
-                    owner, pairing['owner_github'], revision, pairing['claimant_id'],
+                    owner, pairing['owner_github'], revision, pairing['claimant_id'], total_steps,
                 ))
                 conn.execute('DELETE FROM worker_pairings WHERE code_hash = ?', (token_hash,))
-                result['token'] = credential
                 if revision is not None:
                     result.update(brief=pairing['brief'], revision=revision)
                     previous_submission = conn.execute('''
@@ -308,18 +371,37 @@ class Workers:
                     if previous['status'] not in ACTIVE_STATUSES:
                         if changed:
                             raise WorkerError('This assignment has ended. Ask your human for a new task prompt.', 409)
+                        # A terminal replay acknowledges the saved result without updating its history.
                         return {'worker': _public(previous, now)}
                     if previous['updated_at'] <= now - ONLINE_SECONDS:
                         raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
-                values = [changes.get(field, previous[field]) for field in REPORT_FIELDS]
+                if 'completed_steps' in changes:
+                    total_steps = previous['total_steps']
+                    if total_steps is None:
+                        raise WorkerError('This assignment has no known roadmap step total.')
+                    if changes['completed_steps'] > total_steps:
+                        raise WorkerError(f'Completed steps must be at most {total_steps} for this assignment.')
+                values = [changes.get(field, previous[field]) for field in UPDATE_FIELDS]
                 conn.execute('UPDATE oracle_workers SET name = ?, status = ?, summary = ?, evidence_url = ?, '
-                             'updated_at = ? WHERE id = ?', (*values, now, worker_id))
+                             'completed_steps = ?, updated_at = ? WHERE id = ?', (*values, now, worker_id))
 
             worker = conn.execute('SELECT * FROM oracle_workers WHERE id = ?', (worker_id,)).fetchone()
             if changed:
-                conn.execute('INSERT INTO worker_updates VALUES (?, ?, ?, ?, ?, ?)',
-                             (worker_id, *(worker[field] for field in REPORT_FIELDS), now))
+                conn.execute('''
+                    INSERT INTO worker_updates (worker_id, name, status, summary, evidence_url, completed_steps, recorded_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ''', (worker_id, *(worker[field] for field in UPDATE_FIELDS), now))
             result['worker'] = _public(worker, now)
+            if pairing_report:
+                if retry_key:
+                    # Store the original response and the worker in the same transaction.
+                    conn.execute('''
+                        INSERT INTO worker_claim_retries
+                            (code_hash, expires_at, worker_id, approved_at, request_hash, response)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    ''', (token_hash, pairing['expires_at'], worker_id, pairing['approved_at'],
+                          request_hash, json.dumps(result)))
+                result['token'] = credential
         return result
 
     def review(self, payload: dict, *, reviewer_id: str, reviewer_login: str) -> None:
@@ -364,10 +446,14 @@ class Workers:
         with closing(self._connect()) as conn, conn:
             conn.execute('BEGIN')
             reviews = {}
-            for row in conn.execute('SELECT id, worker_id, decision, reason, reviewer_login, reviewed_at FROM worker_reviews ORDER BY id'):
+            for row in conn.execute("""
+                SELECT r.*, w.token_hash FROM worker_reviews r JOIN oracle_workers w ON w.id = r.worker_id ORDER BY r.id
+            """):
+                sample = row['token_hash'].startswith('arena-example:') and row['reviewer_id'] == 'arena-example:reviewer'
                 reviews.setdefault(row['worker_id'], []).append({
                     'id': row['id'], 'decision': row['decision'], 'reason': row['reason'],
-                    'reviewer_login': row['reviewer_login'], 'reviewed_at': _timestamp(row['reviewed_at']),
+                    'reviewer_login': None if sample else row['reviewer_login'], 'reviewed_at': _timestamp(row['reviewed_at']),
+                    **({'sample_reviewer': row['reviewer_login']} if sample else {}),
                 })
             workers = []
             for row in conn.execute('SELECT * FROM oracle_workers ORDER BY updated_at DESC, id'):
@@ -381,8 +467,8 @@ class Workers:
             events = []
             for row in conn.execute('''
                 SELECT updates.rowid AS id, updates.worker_id, workers.goal_id, workers.owner, workers.owner_github,
-                       workers.revision, updates.name,
-                       updates.status, updates.summary, updates.evidence_url, updates.recorded_at
+                       workers.revision, updates.name, updates.status, updates.summary, updates.evidence_url,
+                       updates.completed_steps, workers.total_steps, updates.recorded_at
                 FROM worker_updates AS updates JOIN oracle_workers AS workers ON workers.id = updates.worker_id
                 ORDER BY updates.rowid DESC LIMIT ?
             ''', (EVENT_LIMIT,)):

@@ -138,9 +138,9 @@ export function enhanceAgentChoice(select) {
   doc.addEventListener("pointerdown", event => {
     if (!list.hidden && !picker.contains(event.target)) close();
   });
-  picker.addEventListener("focusout", () => queueMicrotask(() => {
-    if (!list.hidden && !picker.contains(doc.activeElement)) close();
-  }));
+  picker.addEventListener("focusout", event => {
+    if (!list.hidden && !picker.contains(event.relatedTarget)) close();
+  });
   select.addEventListener("change", refresh);
   select.form?.addEventListener("reset", () => queueMicrotask(refresh));
 

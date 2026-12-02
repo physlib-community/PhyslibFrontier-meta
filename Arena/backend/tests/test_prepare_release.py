@@ -22,6 +22,7 @@ class MetaReleaseTests(unittest.TestCase):
             git("init", "-q", "-b", "review")
             files = {
                 "Arena/backend/server.py": "# published backend\n",
+                "Arena/backend/frontier_activity.py": "# current activity feed\n",
                 "Arena/backend/pr-additions.json": "{}",
                 "Arena/backend/contributor-additions.json": "{}",
                 "Arena/backend/LICENSE": "backend",
@@ -57,6 +58,9 @@ class MetaReleaseTests(unittest.TestCase):
             self.assertEqual((release / "public/index.html").read_text(), "published frontend")
             self.assertFalse((release / "public/local.txt").exists())
             self.assertFalse((release / "tests").exists())
+            self.assertTrue((release / "frontier_activity.py").is_file())
+            self.assertFalse((release / "pr-additions.json").exists())
+            self.assertFalse((release / "contributor-additions.json").exists())
             self.assertEqual((release / "licenses/vendor-globe/LICENSE.fixture").read_text(), "attribution")
             self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
             self.assertEqual((release / ".frontier-revision").read_text().strip(), sha)

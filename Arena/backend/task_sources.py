@@ -11,9 +11,35 @@ from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from github_support import load_snapshot, save_snapshot
-from timeline import SUBJECTS as PHYSLIB_TOPIC_LABELS
 
 
+PHYSLIB_TOPIC_LABELS = {
+    "t-classical-field-theory": "ClassicalFieldTheory",
+    "t-classical-mechanics": "ClassicalMechanics",
+    "t-condensed-matter": "CondensedMatter",
+    "t-cosmology": "Cosmology",
+    "t-electromagnetism": "Electromagnetism",
+    "t-fluid-dynamics": "FluidDynamics",
+    "t-mathematics": "Mathematics",
+    "t-meta": "Meta",
+    "t-optics": "Optics",
+    "t-particles": "Particles",
+    "t-qft": "QFT",
+    "t-quantum-field-theory": "QFT",
+    "t-classical-info-qi": "QuantumInfo",
+    "t-for-mathlib-qi": "QuantumInfo",
+    "t-measurements-qi": "QuantumInfo",
+    "t-quantum-info": "QuantumInfo",
+    "t-states-qi": "QuantumInfo",
+    "t-quantum-mechanics": "QuantumMechanics",
+    "t-relativity": "Relativity",
+    "t-space-and-time": "SpaceAndTime",
+    "t-space-time": "SpaceAndTime",
+    "t-statistical-mechanics": "StatisticalMechanics",
+    "t-string-theory": "StringTheory",
+    "t-thermodynamics": "Thermodynamics",
+    "t-units": "Units",
+}
 TASK_KINDS = ("issue", "todo", "documentation", "api-map")
 TASK_FOLDERS = frozenset({
     "ClassicalFieldTheory", "ClassicalMechanics", "CondensedMatter", "Cosmology", "Electromagnetism",

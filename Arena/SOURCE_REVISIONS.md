@@ -17,6 +17,18 @@ original licenses and vendor attribution. Credentials, production databases and
 caches live outside the repository. See `WORKFLOW_DESIGN.md` for the current
 ticket, discussion, roadmap and agent workflow.
 
+## Activity code preserved for physlib.io
+
+The last Arena revision with the Physlib and PhyslibAlpha contribution timeline,
+interactive Globe, and GitHub issue picker together was
+[`082f021`](https://github.com/physlib-community/PhyslibFrontier-meta/tree/082f021fa32f61b6137c4d423b2b61cfa8cb1d0a/Arena).
+That version lets a visitor choose an unassigned Physlib issue beneath the
+Globe. ProjectTheoria keeps a runnable copy in
+`Research/PhyslibWebsiteActivityArchive` for a future physlib.io integration.
+Its README identifies a local mouse and keyboard selection fix. The later
+[`9b15f07` checkpoint](https://github.com/physlib-community/PhyslibFrontier-meta/tree/9b15f070495a02b7c1725821e911ea8ed014ffbb/Arena)
+has the same library activity feed and the numbered Arena task picker.
+
 ## Run the combined app
 
 From this repository root, with Python 3.10 or later:
@@ -27,7 +39,7 @@ python3 Arena/backend/server.py --frontend-dir Arena/public
 
 Open http://127.0.0.1:8876/. SQLite state is created locally under
 `Arena/backend/.local/`. Local edits and votes use that local database.
-Public Physlib/GitHub feeds still require internet access. GitHub issue writes
+The Globe reference map and configured public GitHub reads require internet access. GitHub issue writes
 remain opt-in as described in `backend/README.md`.
 
 ## Package the current PhysCode beta

@@ -1,7 +1,5 @@
 """Serve Physlib Arena's data API and an optional local frontend checkout."""
 import argparse
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -10,21 +8,20 @@ import json
 from pathlib import Path
 import re
 from threading import Lock, Thread
-from time import monotonic
 from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
-from activity import ActivityFeed
+from arena_profile import contributor_profile
 from arena_issues import ISSUE_PATH, IssuesFeed
 from board import Board, GoalConflict, MAX_ROADMAP_CHARS, SourceVoteMoved
+from frontier_activity import FrontierLibrary, native_worker_feed, snapshot as frontier_activity
 from github_auth import AuthError, GithubAuth, ProviderError
 from github_issue_detail import GithubIssueDetail
 from github_issue_sources import GithubIssueSources, most_recent_assignment
 from github_issue_writes import IssueWriteError, issue_description, write_issue
-from github_support import load_snapshot, read_github_json, timestamp
 from issue_claims import IssueClaimError, IssueClaims
+from roadmap_progress import roadmap_step_total
 from task_sources import TASK_FOLDERS, TASK_GOAL_TYPES, TASK_KINDS, TASK_SUBJECTS, TaskSources
-from timeline import TimelineFeed
 from workers import WorkerError, Workers
 
 ROOT = Path(__file__).resolve().parent
@@ -35,9 +32,11 @@ STATIC = {
     "/roadmap-light.webp": ("roadmap-light.webp", "image/webp"),
     "/roadmap-dark.webp": ("roadmap-dark.webp", "image/webp"),
     "/preview-roadmaps.js": ("preview-roadmaps.js", "text/javascript"),
+    "/arena-profile.js": ("arena-profile.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/agent-choice.js": ("agent-choice.js", "text/javascript"),
     "/agent-guide.txt": ("agent-guide.txt", "text/plain"),
+    "/arena-agent.py": ("arena-agent.py", "text/plain"),
     "/globe.js": ("globe.js", "text/javascript"),
     "/goal-demo.js": ("goal-demo.js", "text/javascript"),
     "/goal-demo-actions.js": ("goal-demo-actions.js", "text/javascript"),
@@ -59,12 +58,6 @@ STATIC = {
     "/fonts/OFL.txt": ("fonts/OFL.txt", "text/plain"),
     "/styles.css": ("styles.css", "text/css"),
 }
-PHYS_LIB = "https://github.com/leanprover-community/physlib"
-PHYS_LIB_REPOSITORY = PHYS_LIB.removeprefix("https://github.com/")
-PR_ADDITION_REQUESTS = 3
-PR_ADDITION_WINDOW = 600
-PR_ADDITION_RETRY = 120
-PR_ADDITION_CACHE_LIMIT = 128
 # JSON can encode one non-BMP character as two six-byte escapes. The previous
 # ticket limit covers the prompt, acceptance criteria and other fields.
 MAX_TICKET_JSON_BYTES = 12 * MAX_ROADMAP_CHARS + 96 * 1024
@@ -115,129 +108,9 @@ def board_payload(board, voter, created=None, *, goal_locked=None, hosted=False,
     return payload
 
 
-def load_pr_additions(path):
-    snapshot = load_snapshot(path)
-    if not isinstance(snapshot, dict) or snapshot.get("repository") != PHYS_LIB_REPOSITORY:
-        return {}
-    rows = snapshot.get("pull_requests")
-    if not isinstance(rows, list):
-        return {}
-    counts = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        number, additions = row.get("number"), row.get("additions")
-        updated_at = timestamp(row.get("updatedAt"))
-        if type(number) is int and number > 0 and type(additions) is int and additions >= 0 and updated_at is not None:
-            counts[number] = additions, updated_at
-    return counts
-
-
-def load_contributor_totals(path):
-    snapshot = load_snapshot(path)
-    if not isinstance(snapshot, dict) or snapshot.get("repository") != PHYS_LIB_REPOSITORY:
-        return {"contributor_totals": {}, "contributor_totals_through": None}
-    through = snapshot.get("through")
-    contributors = snapshot.get("contributors")
-    if timestamp(through) is None or not isinstance(contributors, dict):
-        return {"contributor_totals": {}, "contributor_totals_through": None}
-    return {"contributor_totals": contributors, "contributor_totals_through": through}
-
-
-def tracked_pr_number(row):
-    number = row.get("number")
-    return number if type(number) is int and number > 0 and row.get("url") == f"{PHYS_LIB}/pull/{number}" else None
-
-
-def with_pr_additions(feed, fields, counts):
-    if not counts:
-        return feed
-
-    def decorate(row):
-        measurement = counts.get(tracked_pr_number(row))
-        if measurement is None:
-            return row
-        additions, measured_at = measurement
-        observed_at = timestamp(row.get("date"))
-        if ((observed_at is None and row.get("state") in ("open", "draft")) or
-            (observed_at is not None and observed_at > measured_at)):
-            return dict(row, additions=additions, additions_estimated=True)
-        return dict(row, additions=additions)
-
-    return {**feed, **{field: [decorate(row) for row in feed[field]] for field in fields}}
-
-
-def fetch_pr_additions(number):
-    try:
-        row, _ = read_github_json(f"https://api.github.com/repos/{PHYS_LIB_REPOSITORY}/pulls/{number}", "PhyslibArena-LOC")
-    except (OSError, ValueError):
-        return None
-    if not isinstance(row, dict) or row.get("number") != number or row.get("html_url") != f"{PHYS_LIB}/pull/{number}":
-        return None
-    additions, updated_at = row.get("additions"), timestamp(row.get("updated_at"))
-    return (additions, updated_at) if type(additions) is int and additions >= 0 and updated_at is not None else None
-
-
-class LivePRAdditions:
-    def __init__(self, seed, fetch=fetch_pr_additions, clock=monotonic):
-        self._seed = seed
-        self._fetch = fetch
-        self._clock = clock
-        self._live = {}
-        self._attempts = deque()
-        self._lock = Lock()
-        self._busy = False
-
-    def _refresh(self, numbers):
-        try:
-            with ThreadPoolExecutor(max_workers=PR_ADDITION_REQUESTS) as pool:
-                for number, measurement in zip(numbers, pool.map(self._fetch, numbers)):
-                    if measurement is None:
-                        continue
-                    with self._lock:
-                        previous = self._live.get(number, self._seed.get(number))
-                        if previous is None or measurement[1] >= previous[1]:
-                            self._live.pop(number, None)
-                            self._live[number] = measurement
-                            if len(self._live) > PR_ADDITION_CACHE_LIMIT:
-                                self._live.pop(next(iter(self._live)))
-        finally:
-            with self._lock:
-                self._busy = False
-
-    def activity(self, feed):
-        with self._lock:
-            counts = {**self._seed, **self._live}
-            now = self._clock()
-            while self._attempts and now - self._attempts[0][0] >= PR_ADDITION_WINDOW:
-                self._attempts.popleft()
-            available = PR_ADDITION_REQUESTS - len(self._attempts)
-            if available and not self._busy:
-                attempted = {number for when, number in self._attempts if now - when < PR_ADDITION_RETRY}
-                candidates = {}
-                for row in feed["items"]:
-                    number, observed = tracked_pr_number(row), timestamp(row.get("date"))
-                    if number is None or number in attempted or observed is None or row.get("state") not in ("open", "draft", "merged"):
-                        continue
-                    if number not in counts or observed > counts[number][1]:
-                        candidates[number] = observed
-                numbers = sorted(candidates, key=candidates.get, reverse=True)[:available]
-                if numbers:
-                    self._attempts.extend((now, number) for number in numbers)
-                    self._busy = True
-                    Thread(target=self._refresh, args=(numbers,), daemon=True).start()
-            refreshing = self._busy
-        return dict(with_pr_additions(feed, ("items", "linked"), counts), additions_refreshing=refreshing)
-
-    def timeline(self, feed):
-        with self._lock:
-            counts = {**self._seed, **self._live}
-        return with_pr_additions(feed, ("events",), counts)
-
-
-def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=None, cookie_path="/", cookie_name="oracle_voter",
+def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=None, cookie_path="/", cookie_name="oracle_voter",
                  auth=None, public_origin=None, issues=None, task_sources=None, github_sources=None,
-                 issue_detail=None, preview_writes=True, maintainer_ids=()):
+                 issue_detail=None, preview_writes=True, maintainer_ids=(), frontier_library=None):
     public_read_only = bool(public_origin and auth is None and not preview_writes)
     hosted = auth is not None
     maintainer_ids = frozenset(maintainer_ids)
@@ -252,15 +125,12 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
         if origin.scheme != "https" or not origin.hostname or public_origin != f"https://{origin.netloc}" or origin.username is not None:
             raise ValueError("A public read-only Arena requires an HTTPS public origin.")
     sign_in_required = auth is not None or not preview_writes
-    timeline = timeline or TimelineFeed(cache_path=board.database.with_name("timeline-cache.json"))
     workers = workers or Workers(board.database.with_name(board.database.stem + "-workers.sqlite3"))
     issues = issues or IssuesFeed(cache_path=board.database.with_name("issues-cache.json"))
     task_sources = task_sources or TaskSources(board.database.with_name("task-sources-cache.json"))
     issue_detail = issue_detail or GithubIssueDetail()
     github_sources = github_sources or GithubIssueSources(board.database.with_name("issue-sources-cache.json"))
     issue_claims = IssueClaims(board.database.with_name(board.database.stem + "-issue-claims.sqlite3"))
-    pr_additions = LivePRAdditions(load_pr_additions(ROOT / "pr-additions.json"))
-    contributor_totals = load_contributor_totals(ROOT / "contributor-additions.json")
     assignment_lock = Lock()
 
     def goal_locks():
@@ -287,13 +157,14 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 raise GoalConflict("This issue is already assigned, in review, or closed on GitHub.")
         return goal, issue
 
-    def validate_pairing(goal_id, revision, approved_at):
+    def validate_pairing(goal_id, revision, approved_at) -> int | None:
         if revision is None and not hosted:
-            return
+            return None
         goal, _ = dispatchable_goal(goal_id, revision, require_revision=True)
         approval = goal["approval"]
         if approval and approved_at != approval["approved_at"]:
             raise GoalConflict("This invitation predates maintainer approval. Copy a new brief before claiming.")
+        return roadmap_step_total(goal["roadmap"]) if approval else None
 
     class Handler(BaseHTTPRequestHandler):
         def respond(self, status, mime_type, body, cookie=None, session_cookie=None, *, asset_tag=None):
@@ -390,16 +261,20 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     return self.respond(HTTPStatus.OK, mime_type, body, asset_tag=tag)
             if path == "/api/question-activity":
                 return self.json(HTTPStatus.OK, board.question_activity())
-            if path == "/api/activity":
-                refresh = parse_qs(url.query).get("refresh") == ["1"]
-                feed = pr_additions.activity(activity.get(refresh=refresh))
-                return self.json(HTTPStatus.OK, {**feed, **contributor_totals})
+            if path in ("/api/activity", "/api/timeline"):
+                return self.json(HTTPStatus.OK, frontier_activity(board, workers, frontier_library))
             if path == "/api/board":
                 user = auth.user(self.headers.get("Cookie")) if auth else None
                 voter, cookie = self.voter(user)
                 payload = board_payload(board, voter, goal_locked=goal_locks() if voter else None,
                                         hosted=hosted, is_maintainer=bool(user and user.id in maintainer_ids))
                 return self.json(HTTPStatus.OK, payload, cookie)
+            if path == "/api/profile":
+                user = auth.user(self.headers.get("Cookie")) if auth else None
+                if not user:
+                    return self.json(HTTPStatus.UNAUTHORIZED, {"error": "Sign in to see your profile."})
+                profile = contributor_profile(board, workers, user, maintainer=user.id in maintainer_ids)
+                return self.json(HTTPStatus.OK, profile)
             if path == "/api/access":
                 user = auth.user(self.headers.get("Cookie")) if auth else None
                 return self.json(HTTPStatus.OK, {
@@ -437,17 +312,17 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row)) for row in rows]})
             if path == "/healthz":
                 return self.json(HTTPStatus.OK, {"ok": True})
-            if path == "/api/timeline":
-                feed = pr_additions.timeline(timeline.get())
-                return self.json(HTTPStatus.OK, feed)
             if path == "/api/workers":
+                user = auth.user(self.headers.get("Cookie")) if auth else None
+                reviewer_id = user.id if user and user.id in maintainer_ids else None
+                local_feed = workers.get(reviewer_id=reviewer_id)
+                if parse_qs(url.query).get("scope") != ["legacy"]:
+                    return self.json(HTTPStatus.OK, native_worker_feed(board, local_feed))
                 feed = task_sources.assigned_issues()
                 sources = github_sources.get()
                 assigned = [dict(row, claimed_at=most_recent_assignment(sources.get(row["source_id"], {}), row["assignees"]))
                             for row in feed["github_assigned"]]
-                user = auth.user(self.headers.get("Cookie")) if auth else None
-                reviewer_id = user.id if user and user.id in maintainer_ids else None
-                return self.json(HTTPStatus.OK, {**workers.get(reviewer_id=reviewer_id), **feed,
+                return self.json(HTTPStatus.OK, {**local_feed, **feed,
                                                  "github_assigned": assigned, "github_sources": sources})
             if path == "/api/task-sources":
                 try:
@@ -761,6 +636,8 @@ def main():
         help="Serve the PhyslibArena public/ directory. Defaults to the frontend bundled with a prepared release.",
     )
     parser.add_argument("--public-origin")
+    parser.add_argument("--frontier-library", metavar="OWNER/REPOSITORY:LEAN/PATH",
+                        help="Show commits at this path in a public Frontier library.")
     parser.add_argument("--public-read-only", action="store_true", help="Serve public Arena views without GitHub sign-in or writes.")
     parser.add_argument("--cookie-path", default="/")
     parser.add_argument("--github-client-id-file", type=Path)
@@ -796,9 +673,10 @@ def main():
             parser.error(str(error))
     try:
         handler = make_handler(
-            Board(args.database), ActivityFeed(cache_path=args.database.with_name("activity-cache.json")),
+            Board(args.database),
             frontend_dir=args.frontend_dir, auth=auth, public_origin=args.public_origin, cookie_path=args.cookie_path,
             preview_writes=not args.public_read_only, maintainer_ids=args.maintainer_github_id,
+            frontier_library=FrontierLibrary(args.frontier_library) if args.frontier_library else None,
         )
     except ValueError as error:
         parser.error(str(error))

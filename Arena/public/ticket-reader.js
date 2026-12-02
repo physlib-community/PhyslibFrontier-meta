@@ -1,14 +1,14 @@
 import { createTicketDiscussion } from "./ticket-discussion.js?v=3";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);
-  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|discussion|results|status|[1-9]\d*))?$/.exec(hash);
+  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|discussion|status|results|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
     if (diff) return { kind: "history", goal: decodeURIComponent(diff[1]), from: Number(diff[2]), to: Number(diff[3]) };
     if (match[3] && match[1] !== "roadmap") return null;
-    return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] === "status" ? "results" : match[3] };
+    return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] === "results" ? "status" : match[3] };
   } catch {
     return null;
   }
@@ -27,9 +27,9 @@ export function createTicketReader(root, {
 
   function scrollToRoadmap({ goal, section }) {
     const heading = root.querySelector("h1");
-    const sectionId = ["prompt", "steps", "results", "discussion"].includes(section) ? `${section}-${goal}` : `roadmap-${goal}-part-${section}`;
+    const sectionId = ["prompt", "steps", "status", "discussion"].includes(section) ? `${section}-${goal}` : `roadmap-${goal}-part-${section}`;
     const target = section && document.getElementById(sectionId);
-    const current = section === "results" && !target ? "prompt" : sectionLink(section);
+    const current = sectionLink(section);
     for (const link of root.querySelectorAll("[data-roadmap-section]")) {
       if (link.dataset.roadmapSection === current) link.setAttribute("aria-current", "location");
       else link.removeAttribute("aria-current");
@@ -162,8 +162,8 @@ export function createTicketReader(root, {
   function ticketNavigation(goal, view, page) {
     const key = encodeURIComponent(goal.id);
     const section = view === "ticket" ? "discussion" : sectionLink(page?.section);
-    const link = (label, part) => `<li${part === "results" ? " hidden" : ""}><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view !== "history" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
-    return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Status", "results")}${link("Discussion", "discussion")}</ul></nav>`;
+    const link = (label, part) => `<li><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view !== "history" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
+    return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Status", "status")}${link("Discussion", "discussion")}</ul></nav>`;
   }
 
   function ticketActions(goal, view, issue, page, record, { readOnly, signInToEdit, edit }) {
@@ -174,9 +174,8 @@ export function createTicketReader(root, {
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
     let editAction = "";
-    if (goal && !issue && !edit && view !== "history") {
-      const reason = readOnly ? "Editing is unavailable in this read-only Arena." :
-        !signInToEdit && !editable(goal) ? "You do not have permission to edit this ticket." : "";
+    if (goal && !issue && view !== "history" && !edit) {
+      const reason = !readOnly && !signInToEdit && !editable(goal) ? "You do not have permission to edit this ticket." : "";
       const label = reason || (signInToEdit ? "Sign in to edit the current ticket" : "Edit the current ticket");
       editAction = `<button type="button" class="ticket-edit-link" data-action="edit-ticket" data-edit-field="ticket" data-id="${escape(goal.id)}" title="${label}"${reason ? " disabled" : ""}>Edit</button>`;
     }
@@ -190,19 +189,15 @@ export function createTicketReader(root, {
     const sections = parts.filter((part) => part.title);
     const hasLeadHeading = sections[0]?.level === 1 && sections.length > 1 &&
       sections.slice(1).every((section) => section.level > 1);
-    const contentsLevel = sections.reduce((level, section) => hasLeadHeading && section.level === 1
+    const minimumLevel = sections.reduce((level, section) => hasLeadHeading && section.level === 1
       ? level : Math.min(level, section.level), Infinity);
     let number = 0;
     const rendered = parts.map(({ title, level, step, body: text }) => {
       if (!title) return text;
-      const heading = step ? "h4" : `h${3 + Math.max(0, level - contentsLevel)}`;
+      const heading = step ? "h4" : `h${3 + Math.max(0, level - minimumLevel)}`;
       const group = step && !number ? "<h3>Steps</h3>" : "";
       return `${group}<section><${heading} id="roadmap-${id}-part-${++number}" tabindex="-1">${escape(title)}</${heading}>${text}</section>`;
     });
-    let leadEnd = parts.length && !parts[0].title ? 1 : 0;
-    if (hasLeadHeading) leadEnd += 1;
-    const lead = rendered.slice(0, leadEnd).join("");
-    const body = rendered.slice(leadEnd).join("");
     return `<article class="goal-roadmap ticket-page" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
       ${actions}
       <header class="draft-heading ticket-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1>${ticketOpener(goal)}</header>
@@ -211,7 +206,7 @@ export function createTicketReader(root, {
       </section>
       <section class="reader-roadmap" aria-labelledby="steps-${id}">
         <header class="draft-heading"><h2 id="steps-${id}" tabindex="-1">Roadmap</h2>
-          ${edit || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap">Edit roadmap</button>`}
+          ${edit || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap">${goal.roadmap?.trim() ? "Edit roadmap" : "Draft roadmap"}</button>`}
         </header>
       ${roadmapEdit ? `<form class="goal-edit-form" data-goal="${id}">
         <label>Draft roadmap <textarea id="roadmap-editor-${id}" name="roadmap" maxlength="1000000" rows="18" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(roadmapEdit.roadmap)}</textarea></label>
@@ -219,10 +214,9 @@ export function createTicketReader(root, {
         <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
           <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
         </form>` : `
-        ${lead ? `<div class="roadmap-prose">${lead}</div>` : ""}
-        ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
+        <div class="roadmap-prose">${rendered.join("") || '<p class="draft-empty">No roadmap yet.</p>'}</div>`}
       </section>
-      <section class="ticket-results" aria-labelledby="results-${id}" data-result-submissions hidden></section>
+      <section class="ticket-results" aria-labelledby="status-${id}"><h2 id="status-${id}" tabindex="-1">Status</h2><div data-result-submissions></div></section>
       ${details}
     </article>`;
   }
@@ -241,8 +235,9 @@ export function createTicketReader(root, {
       <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
       <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
       ${edit.field === "ticket" ? `<label>Roadmap <textarea name="roadmap" maxlength="1000000" rows="14">${escape(edit.roadmap || "")}</textarea></label>` : ""}
-      <p class="form-note" role="status">${escape(edit.error)}</p>
-      <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
+      ${edit.field === "ticket" ? `<div class="prompt-tools"><button class="text-button" type="button" data-action="roadmap-template"${edit.roadmap?.trim() ? " hidden" : ""}>Use template</button></div>` : ""}
+      <p class="form-note" role="status">${escape(edit.error) || (readOnly ? "You can edit a draft here. Publishing is unavailable while this Arena is read-only." : "")}</p>
+      <div class="prompt-tools"><button class="button primary" type="submit"${readOnly ? " disabled" : ""}>Save changes</button>
         <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
     </form>` : `
       ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
@@ -352,23 +347,24 @@ export function createTicketReader(root, {
         const fields = previous ? changedFields(previous, row).map(([, label]) => label) : [];
         const summary = previous ? fields.join(", ") || "Ticket saved" : row.revision === 1 ? "Ticket opened" : "Earliest saved version";
         const n = row.revision;
-        return `<tr>${multiple ? `<td><label><input type="radio" name="older" value="${n}" aria-label="Use version ${n} as earlier version" ${index === 1 ? "checked" : ""}></label></td>
-          <td><label><input type="radio" name="newer" value="${n}" aria-label="Use version ${n} as later version" ${index === 0 ? "checked" : ""}></label></td>` : ""}
-          <td><div class="history-entry"><a href="${versionURL(n)}" aria-label="Open version ${n}${row.saved_at ? ` from ${escape(formatDate(row.saved_at))}` : ""}">Version ${n}${row.saved_at ? ` · <time datetime="${escape(row.saved_at)}">${escape(formatDate(row.saved_at))}</time>` : ""}</a>
+        return `<tr><td><div class="history-entry"><a href="${versionURL(n)}" aria-label="Open version ${n}${row.saved_at ? ` from ${escape(formatDate(row.saved_at))}` : ""}">Version ${n}${row.saved_at ? ` · <time datetime="${escape(row.saved_at)}">${escape(formatDate(row.saved_at))}</time>` : ""}</a>
           ${revisionEditor(row)}${index === 0 ? "<small>current</small>" : ""}</div>
           <div class="history-entry">${escape(summary)}${row.approval ? `<small>Approved${approvedBy(row.approval)}</small>` : ""}${previous ? `<a href="${diffURL(previous.revision, n)}">Compare with previous</a>` : ""}</div></td></tr>`;
       }).join("");
-      container.innerHTML = `<form class="history-compare"><table class="ticket-history"><thead><tr>${multiple ? '<th scope="col">From</th><th scope="col">To</th>' : ""}
-        <th scope="col">Saved edit</th></tr></thead><tbody>${rows}</tbody></table>
-        ${multiple ? '<button class="button button--blue-dark" type="submit">Compare selected versions</button>' : ""}</form>`;
+      const options = (selected) => revisions.map(({ revision }) =>
+        `<option value="${revision}"${selected === revision ? " selected" : ""}>Version ${revision}</option>`
+      ).join("");
+      container.innerHTML = `<table class="ticket-history"><thead><tr><th scope="col">Saved edit</th></tr></thead><tbody>${rows}</tbody></table>
+        ${multiple ? `<form class="history-compare">
+          <label>From <select name="older">${options(revisions[1].revision)}</select></label>
+          <label>To <select name="newer">${options(revisions[0].revision)}</select></label>
+          <button class="button button--blue-dark" type="submit">Compare selected versions</button></form>` : ""}`;
       if (!multiple) return;
       const form = container.querySelector("form");
       const constrainRange = () => {
-        const from = Number(form.elements.older.value);
-        const to = Number(form.elements.newer.value);
-        for (const radio of form.querySelectorAll("input")) {
-          radio.disabled = radio.name === "older" ? Number(radio.value) >= to : Number(radio.value) <= from;
-        }
+        const { older, newer } = form.elements;
+        for (const option of older.options) option.disabled = Number(option.value) >= Number(newer.value);
+        for (const option of newer.options) option.disabled = Number(option.value) <= Number(older.value);
       };
       form.addEventListener("change", constrainRange);
       constrainRange();

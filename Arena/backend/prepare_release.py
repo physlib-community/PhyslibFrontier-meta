@@ -77,7 +77,7 @@ def main():
                 backend_tree = f"{backend}:Arena/backend"
                 files = git(repo, "ls-tree", "-z", "--name-only", backend_tree).decode().split("\0")
                 runtime = [name for name in files if name.endswith(".py") and name != "prepare_release.py"]
-                export_tree(repo, backend_tree, release, *runtime, "pr-additions.json", "contributor-additions.json", "LICENSE")
+                export_tree(repo, backend_tree, release, *runtime, "LICENSE")
                 export_tree(repo, f"{frontend}:Arena/public", release / "public")
                 export_tree(repo, f"{frontend}:Arena", release / "licenses", "LICENSE", "LICENSE.physlib-website",
                             "vendor-navbar/LICENSE*", "vendor-navbar/UPSTREAM.md", "vendor-globe/LICENSE*", "vendor-globe/UPSTREAM.md")

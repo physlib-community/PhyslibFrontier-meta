@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from seed import ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, LEGACY_SUMMARY, QUEUE_EXAMPLES, Workers, add_example_claim, seed
+from seed import ADDED_EXAMPLES, RUN_EXAMPLE, ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, LEGACY_SUMMARY, QUEUE_EXAMPLES, Workers, add_example_claim, seed
 import update_examples as migration
 
 
@@ -44,7 +44,7 @@ class FixtureUpdateTest(unittest.TestCase):
 
     def test_sample_votes_use_the_regular_tally_without_github_attribution(self):
         counts = {"preview-amps": 6, "preview-compactification": 4, "preview-null-cone": 1,
-                  "preview-triatomic-modes": 3, "preview-spinor-turn": 2}
+                  "preview-triatomic-modes": 3, "preview-spinor-turn": 2, RUN_EXAMPLE: 5}
         goals = self.board.get()["goals"]
         self.assertEqual({g["id"]: (g["votes"], g["upvotes"]) for g in goals},
                          {key: (n, n) for key, n in counts.items()})
@@ -64,8 +64,20 @@ class FixtureUpdateTest(unittest.TestCase):
 
     def check_available_queue(self):
         native = {goal["id"]: goal for goal in self.board.get()["goals"] if not goal["source_id"]}
-        assigned = {worker["goal_id"] for worker in self.workers.get()["workers"]
-                    if worker["online"] or worker["status"] == "evidence-ready"}
+        feed = self.workers.get()
+        assigned = {worker["goal_id"] for worker in feed["workers"]
+                    if worker["online"] or worker["sample_run_in_progress"] or worker["status"] == "evidence-ready"}
+        run, = [worker for worker in feed["workers"] if worker["goal_id"] == RUN_EXAMPLE]
+        self.assertTrue(run["sample_run_in_progress"])
+        self.assertFalse(run["online"])
+        self.assertEqual((run["completed_steps"], run["total_steps"]), (1, 3))
+        reports = sorted((event for event in feed["events"] if event["worker_id"] == run["id"]),
+                         key=lambda event: event["recorded_at"])
+        self.assertEqual([report["completed_steps"] for report in reports], [0, 1, 1])
+        wilson, = [worker for worker in feed["workers"] if worker["goal_id"] == EXAMPLE_GOAL and worker["sample_owner"]]
+        review, = wilson["reviews"]
+        self.assertEqual((review["decision"], review["sample_reviewer"], review["reviewer_login"]),
+                         ("accept", "projection-notes", None))
         for key in ("preview-amps", *QUEUE_EXAMPLES):
             with self.subTest(key=key):
                 self.assertTrue(native[key]["queued"])
@@ -78,11 +90,11 @@ class FixtureUpdateTest(unittest.TestCase):
     def test_existing_sample_report_updates_its_single_event(self):
         goal = self.board.dispatchable_goal(EXAMPLE_GOAL, revision=2)
         with closing(self.workers._connect()) as conn, conn:
-            conn.execute("UPDATE oracle_workers SET summary = ?", (LEGACY_SUMMARY,))
-            conn.execute("UPDATE worker_updates SET summary = ?", (LEGACY_SUMMARY,))
+            conn.execute("UPDATE oracle_workers SET summary = ? WHERE goal_id = ?", (LEGACY_SUMMARY, EXAMPLE_GOAL))
+            conn.execute("UPDATE worker_updates SET summary = ? WHERE worker_id IN (SELECT id FROM oracle_workers WHERE goal_id = ?)", (LEGACY_SUMMARY, EXAMPLE_GOAL))
             self.assertFalse(add_example_claim(conn, goal))
             self.assertFalse(add_example_claim(conn, goal))
-            event, = conn.execute("SELECT summary FROM worker_updates")
+            event, = conn.execute("SELECT summary FROM worker_updates WHERE worker_id IN (SELECT id FROM oracle_workers WHERE goal_id = ?)", (EXAMPLE_GOAL,))
             self.assertEqual(event["summary"], EXAMPLE_REPORT["summary"])
         self.check_claim(2)
 
@@ -92,7 +104,7 @@ class FixtureUpdateTest(unittest.TestCase):
                 editors = conn.execute("""
                     SELECT revision, sample_editor, editor_login FROM goal_revisions WHERE goal_id = ? ORDER BY revision
                 """, (key,))
-                count = 1 if key in QUEUE_EXAMPLES else latest
+                count = 1 if key in ADDED_EXAMPLES else latest
                 self.assertEqual([tuple(row) for row in editors], [(r, ticket["author"], None) for r in range(1, count + 1)])
             real = conn.execute("SELECT sample_editor FROM goal_revisions WHERE goal_id = 'real-ticket'").fetchone()
             if real:
@@ -121,7 +133,7 @@ class FixtureUpdateTest(unittest.TestCase):
         with closing(self.board.connect()) as conn, conn:
             conn.execute("DELETE FROM votes WHERE voter LIKE ?", (ARENA_SEED_AUTHOR + ":%",))
             for key, ticket in self.roadmaps.items():
-                if key in QUEUE_EXAMPLES:
+                if key in ADDED_EXAMPLES:
                     for table in ("directions", "goal_revisions"):
                         conn.execute(f"DELETE FROM {table} WHERE goal_id = ?", (key,))
                     conn.execute("DELETE FROM goals WHERE id = ?", (key,))
@@ -154,6 +166,7 @@ class FixtureUpdateTest(unittest.TestCase):
             """)
             conn.execute("INSERT INTO votes VALUES ('direction', 'real-comment', 'test-real-voter', 1)")
         with closing(self.workers._connect()) as conn, conn:
+            conn.execute("DELETE FROM worker_reviews")
             conn.execute("DELETE FROM worker_updates")
             conn.execute("DELETE FROM oracle_workers")
         with patch("workers.time.time", return_value=1000):
@@ -191,7 +204,7 @@ class FixtureUpdateTest(unittest.TestCase):
                        source_id, issue_number, queued, saved_at, editor_login
                 FROM goal_revisions WHERE revision <= 2 ORDER BY goal_id, revision
             """)
-            return [tuple(row) for row in rows if row["goal_id"] not in QUEUE_EXAMPLES]
+            return [tuple(row) for row in rows if row["goal_id"] not in ADDED_EXAMPLES]
 
     def test_update_preserves_existing_records_and_is_repeatable(self):
         published = self.legacy_board()
@@ -223,7 +236,7 @@ class FixtureUpdateTest(unittest.TestCase):
         for goal in self.board.get()["goals"]:
             if goal["id"] == "real-ticket":
                 continue
-            self.assertEqual(goal["revision"], 1 if goal["id"] in QUEUE_EXAMPLES else 3)
+            self.assertEqual(goal["revision"], 1 if goal["id"] in ADDED_EXAMPLES else 3)
             self.assertEqual(goal["queued"], self.roadmaps[goal["id"]]["queued"])
             directions = {d["id"]: d for d in goal["directions"]}
             self.assertTrue(any(directions[d["reply_to"]]["reply_to"] for d in directions.values() if d["reply_to"]))

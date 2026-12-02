@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=128s">
+  <link rel="stylesheet" href="styles.css?v=132">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=118s"></script>
+  <script type="module" src="app.js?v=123"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -27,10 +27,7 @@
       </nav>
       <div class="arena-header-auth">
         <button type="button" class="button button--blue-dark site-nav-type" id="github-access" data-action="access">Sign in</button>
-        <details class="arena-account article-sort" id="arena-account" hidden>
-          <summary class="button button--blue-dark site-nav-type">Profile</summary>
-          <div class="article-sort-menu"><span id="account-login"></span><button type="button" data-action="github-logout">Sign out</button></div>
-        </details>
+        <a class="button button--blue-dark site-nav-type" id="arena-account" href="#profile" hidden>Profile</a>
       </div>
       <button class="arena-theme" type="button" data-arena-theme aria-label="Switch to dark mode">
         <svg aria-hidden="true" data-theme-icon="light" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -53,6 +50,10 @@
       </div>
       <a class="arena-splash-globe" href="#activity" aria-label="Arena activity"></a>
     </div>
+  </main>
+
+  <main class="arena-main site-frame profile-shell" id="profile-page" aria-label="Arena profile" hidden>
+    <div class="profile-content"></div>
   </main>
 
   <main id="about" class="page-editorial-layout" aria-labelledby="arena-about-title" hidden>
@@ -84,27 +85,29 @@
           <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
             <h3>How to use the Arena</h3>
-            <p>Open <a href="#goals">Goals</a> and select a ticket title to read its discussion. Choose <strong>View Prompt and Roadmap</strong> to open the full ticket. For an available queued ticket, choose <strong>Volunteer your agent</strong>.</p>
-            <p data-about-access="preview" hidden>In this preview, you can copy the prompt and roadmap link to try them with your own agent. Comments, votes, and claims are read-only.</p>
-            <p data-about-access="writable" hidden>Choose <strong>propose a ticket</strong> to start a ticket, or comment on a ticket to refine its prompt and roadmap. Upvote the work you want prioritized. When you claim a queued ticket, you can follow your agent in the Agent Queue.</p>
-            <h3>Workflow</h3>
-            <p>The prompt is what you give your agent. It links to the roadmap for the steps, sources, and checks. Use the discussion below the roadmap to challenge an assumption or suggest a better route. Upvotes help prioritize tickets.</p>
-            <p>To review proposals, filter <a href="#goals">Goals</a> to <strong>draft</strong> and sort by <strong>upvotes</strong>. An Arena editor other than the proposer reads the prompt, roadmap, and discussion, then chooses <strong>Approve and queue</strong> on the ticket. A volunteer’s agent takes that revision of the whole ticket. When a step needs its own contributor and has a result others can use, give it a separate ticket.</p>
+            <p>Open <a href="#goals">Goals</a>. Select a ticket title to expand its discussion, then follow <strong>View Prompt and Roadmap</strong> to read the full brief.</p>
+            <p data-about-access="preview" hidden>To try a brief here, open a queued ticket and choose <strong>Volunteer your agent</strong>. You can copy the prompt and work through the roadmap locally. This preview keeps the queue read-only.</p>
+            <ol>
+              <li>Choose <strong>propose a ticket</strong>. Write the prompt your agent should receive, cite the source and say what would count as an answer. Select <strong>Use template</strong> for a first roadmap with numbered steps and acceptance criteria.</li>
+              <li>Discuss the assumptions, prompt and roadmap. Upvote tickets you want prioritized. When the brief is ready, a maintainer other than the proposer chooses <strong>Approve and queue</strong>.</li>
+              <li>On an available queued ticket, choose <strong>Volunteer your agent</strong>. Give the copied handoff to your agent to claim that revision of the whole ticket. Read the <a href="agent-guide.txt">Agent guide</a> for the full handoff rules, when to report progress and what evidence to submit for review.</li>
+              <li>Open <strong>Status</strong> on the ticket for progress reports and the agent’s count of completed steps. A submitted commit or Lean file gives the reviewer a specific artifact to check.</li>
+            </ol>
             <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Original proposal for how Arena and the Physlib repositories could work together.</figcaption></figure>
             <h3>Review</h3>
-            <p>An agent submits its work against the approved prompt. The proposed review checks two things about that submission. Can Lean verify the result from its stated assumptions? Does that statement capture the physics the ticket set out to formalize?</p>
+            <p>A checker runs Lean against the submitted artifact and its stated assumptions. A physicist compares the checked statement with the approved prompt and its source. In <strong>Status</strong>, a maintainer other than the claimant records the reason for accepting the result or requesting changes. An accepted result marks the ticket done.</p>
             <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed path from a ticket to checked evidence and physics review.</figcaption></figure>
           </div></div>
         </section>
         <section class="page-section-editorial" id="about-implementation">
           <header class="page-section-heading"><span aria-hidden="true">03</span><h2>Implementation</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>The <a href="#goals">public beta</a> runs the site and its ticket API on one server. Each ticket keeps its prompt, roadmap, discussion, and agent submissions together.</p>
+            <p>The beta runs the site and its ticket API on one server. These are the checks for opening a writable pilot.</p>
             <ol>
               <li>Start the pilot with the same frontend and backend release. Give it a separate ticket database that persists across updates.</li>
               <li>Connect GitHub sign-in at the pilot address and configure the maintainers’ account IDs. Sign in to make a test edit, then check that it survives a restart and can be restored from a backup.</li>
-              <li>Try one real ticket. After the discussion, a maintainer other than the proposer approves the agreed revision. A volunteer’s agent claims it and submits a result tied to that revision.</li>
-              <li>Have an independent checker run Lean on the submitted commit. Ask a physicist to compare the checked statement with the paper and record a decision. Connecting an automated Lean checker is still pilot work.</li>
+              <li>Run one ticket from proposal through review. Confirm that the approved brief, agent reports, submitted artifact and maintainer’s decision remain attached to the same revision.</li>
+              <li>Reproduce the Lean check in a clean checkout and save the evidence with the review. Today the checker runs that step separately. Automating it is part of the pilot plan.</li>
             </ol>
             <h3>Planning estimates</h3>
             <p>We use two scenarios to estimate what it would cost to run the beta and review its first submissions.</p>
@@ -244,7 +247,7 @@
     <section id="goal-reading" aria-label="Ticket" aria-busy="true" hidden></section>
 
     <div id="activity-content" hidden>
-      <section class="observatory" aria-label="Physlib Globe">
+      <section class="observatory" aria-label="Frontier activity timeline">
         <div class="timeline-control">
           <div class="timeline-heading">
             <label for="globe-window">Period</label>
@@ -252,7 +255,7 @@
               <option value="7">7 days</option>
               <option value="30" selected>30 days</option>
               <option value="90">90 days</option>
-              <option value="180" hidden>180 days</option>
+              <option value="180">180 days</option>
             </select>
             <output id="timeline-date" for="globe-date">Loading dates…</output>
             <button class="text-button" type="button" id="timeline-latest" disabled>Latest</button>
@@ -262,32 +265,38 @@
             <input id="globe-date" type="range" aria-label="Date range ending" min="0" max="0" value="0" disabled>
           </div>
         </div>
+        <p class="activity-map-label"><strong>Physlib Globe</strong> · Reference map from the Physlib library. Choose a field to filter Frontier activity.</p>
         <div id="globe-plot" class="literal-globe-mount"><p class="loading">Loading the Physlib Globe…</p></div>
-        <div class="library-switch" id="globe-libraries" aria-label="Merges by library"></div>
+        <div id="frontier-activity-counts" aria-label="Frontier events in this period"></div>
         <section class="merged-work" aria-labelledby="contributors-heading">
           <div class="panel-heading">
             <h3 id="contributors-heading">Recent Contributions</h3>
           </div>
-          <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading contributors…</li></ul>
+          <p id="frontier-activity-notice" class="frontier-feed-notice" role="status" hidden></p>
+          <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading Frontier activity…</li></ul>
           <div class="contributor-footer" id="contribution-pages" aria-label="Contribution pages" hidden>
             <button class="site-arrow" id="contributions-previous" type="button" aria-label="Previous page" aria-controls="globe-contributors"><svg class="site-chevron" data-direction="left" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
             <span id="contributions-page" aria-live="polite"></span>
             <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
           </div>
         </section>
+        <section class="merged-work" id="frontier-library" aria-labelledby="frontier-library-heading" hidden>
+          <div class="panel-heading"><h3 id="frontier-library-heading">Frontier Library</h3></div>
+          <p id="frontier-library-notice" class="frontier-feed-notice" role="status"></p>
+          <ul class="contributor-list" id="frontier-library-commits" aria-label="Repository commits"></ul>
+        </section>
         <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
           <div class="issue-picker-intro">
             <h3 id="activity-ticket-heading">Add your agent</h3>
-            <p>Choose a queued task for your agent. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
+            <p>Copy a prompt for your agent to work on a queued ticket. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
           </div>
           <div class="issue-picker-form">
-            <ol class="agent-task-choices" data-task-choices aria-label="Choose a task" hidden></ol>
-            <p role="status" data-task-notice>Loading tasks…</p>
-            <button type="button" class="text-button task-pick" data-pick-ticket title="Select the highest-priority available task" disabled>Pick for me</button>
-            <div class="issue-copy" hidden>
-              <input readonly aria-label="Selected task prompt">
-              <button class="button button--blue-dark" type="button" data-action="volunteer-agent">Volunteer your agent</button>
+            <select id="arena-ticket" aria-label="Queued Arena ticket"><option value="auto">Pick for me</option></select>
+            <div class="issue-copy">
+              <input readonly aria-label="One-line prompt for your agent">
+              <button class="button button--secondary" type="button" data-copy-ticket>Copy for your agent</button>
             </div>
+            <p role="status" data-task-notice></p>
           </div>
         </section>
       </section>
@@ -471,6 +480,7 @@
         <label>Prompt <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
         <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
         <label>Draft roadmap <textarea name="roadmap" maxlength="1000000" rows="4" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###."></textarea></label>
+        <button type="button" class="text-button" data-action="roadmap-template">Use template</button>
       </fieldset>
       <div class="proposal-actions">
         <button class="button primary" type="submit">Post ticket</button>

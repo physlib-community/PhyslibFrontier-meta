@@ -102,6 +102,51 @@ class GoalApprovalTests(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
+    def test_profile_uses_session_identity_for_work_and_approval_permissions(self):
+        author = self.session(AUTHOR)
+        maintainer = self.session(MAINTAINER)
+        claimant = self.session(PARTICIPANT)
+        with self.serve() as request:
+            self.assertEqual(request("/api/profile")[0], 401)
+            status, created = request("/api/goals", FIELDS, cookie=author)
+            self.assertEqual(status, 200, created)
+            goal_id = created["created"]
+            self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
+            moderator = request("/api/profile", cookie=maintainer)[1]
+            self.assertEqual(moderator["role"], "Maintainer")
+            self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
+            self.assertEqual(moderator["tasks"], [])
+            self.assertEqual(request("/api/goals/queue", {"id": goal_id, "queued": True, "revision": 1},
+                                     cookie=maintainer)[0], 200)
+            status, invitation = request("/api/workers/invite", {"goal_id": goal_id, "revision": 1}, cookie=claimant)
+            self.assertEqual(status, 201, invitation)
+            status, claimed = request("/api/workers/report", {"name": "Test agent", "status": "working"},
+                                      token=invitation["pairing_code"])
+            self.assertEqual(status, 200, claimed)
+            member = request("/api/profile", cookie=claimant)[1]
+            self.assertEqual(member["role"], "Contributor")
+            self.assertNotIn("approvals", member)
+            self.assertEqual([row["name"] for row in member["assignments"]], ["Test agent"])
+            self.assertEqual(member["tasks"], [])
+            self.assertEqual(request("/api/profile", cookie=author)[1]["tasks"][0]["id"], goal_id)
+            self.assertEqual(request("/api/profile", cookie=maintainer)[1]["reviews"][0]["decision"], "approve")
+            status, updated = request("/api/workers/report", {"status": "evidence-ready", "summary": "Computed the limit."},
+                                      token=claimed["token"])
+            self.assertEqual(status, 200, updated)
+            status, reviewed = request("/api/workers/review", {
+                "goal_id": goal_id, "revision": 1, "worker_id": claimed["worker"]["id"],
+                "decision": "request-changes", "reason": "Document the assumptions.", "previous_review_id": None,
+            }, cookie=maintainer)
+            self.assertEqual(status, 200, reviewed)
+            self.assertEqual({row["decision"] for row in request("/api/profile", cookie=maintainer)[1]["reviews"]},
+                             {"approve", "request-changes"})
+            renamed = self.session((PARTICIPANT[0], "new-fixture-login"))
+            self.assertEqual(request("/api/profile", cookie=renamed)[1]["assignments"][0]["id"], goal_id)
+            impostor = self.session((123456, PARTICIPANT[1]))
+            self.assertEqual(request("/api/profile", cookie=impostor)[1]["assignments"], [])
+        with self.serve(read_only=True) as request:
+            self.assertEqual(request("/api/profile", cookie=maintainer)[0], 401)
+
     def test_approval_is_separate_from_editing_discussion_and_votes(self):
         author = self.session(AUTHOR)
         maintainer = self.session(MAINTAINER)

@@ -224,5 +224,27 @@ export const previewRoadmaps = {
     ],
     "review": "Check the theorem at the matrix and density-operator levels. Its scope is a rotation about the z axis of one spinor block.",
     "source": {"title": "David Tong, Quantum Field Theory, Eqs. (4.333)–(4.334)", "url": "https://www.damtp.cam.ac.uk/user/tong/qft/qfthtml/S4.html#E334"}
+  },
+  "preview-hom-coincidence": {
+    "title": "Why does the coincidence amplitude vanish at a balanced beam splitter?",
+    "category": "Quantum optics",
+    "author": "mode-ledger",
+    "queued": true,
+    "question": "Take one indistinguishable photon in each input port of an ideal, lossless 50:50 beam splitter. At zero relative delay, derive the two-photon output in the normalized occupation basis and show that the coincidence probability vanishes.",
+    "evidence": "A Lean calculation starting from a† ↦ (c† + d†)/√2 and b† ↦ (c† − d†)/√2 with commuting output creation operators. The coincidence probability must be 0 and each bunched output must have probability 1/2.",
+    "approach": "Work only in the two-photon sector. Expand the input product in the commuting output variables, then translate the two squared monomials into normalized occupation states.",
+    "alternative": "Apply the symmetric square of the one-photon transformation in the basis |2,0⟩, |1,1⟩, |0,2⟩.",
+    "discussion": [
+      {"key": "scope", "author": "packet-ledger", "kind": "prompt", "text": "Do we need a model of the measured dip versus delay, or just the ideal coincidence at its center?"},
+      {"key": "delay", "author": "mode-ledger", "kind": "discussion", "replyTo": "scope", "text": "Just its center. One common temporal and polarization mode per port is enough for this calculation."},
+      {"key": "factor", "author": "trace-pencil", "kind": "feasibility", "replyTo": "delay", "text": "Let's check both bunched probabilities too. The mixed term can cancel even if we miss the √2 when converting a squared creator to a normalized state."}
+    ],
+    "tasks": [
+      {"title": "Fix the one-photon transformation", "depends": [], "output": "Encode the real Hadamard convention on the two output modes and check that its two columns are orthonormal."},
+      {"title": "Compute the coincidence term", "depends": [1], "output": "Multiply the two transformed creators and collect like monomials. Show that the coefficient of c†d† is exactly zero."},
+      {"title": "Normalize the bunched outputs", "depends": [2], "output": "Convert each squared creator on the vacuum to √2 times its normalized occupation state. Verify the probabilities of (2,0), (1,1) and (0,2) sum to one."}
+    ],
+    "review": "Check the zero-delay and indistinguishability assumptions. The target is the ideal prediction; the experiment reports a finite residual coincidence rate.",
+    "source": {"title": "Hong, Ou and Mandel, Measurement of Subpicosecond Time Intervals between Two Photons by Interference (1987)", "url": "https://doi.org/10.1103/PhysRevLett.59.2044"}
   }
 };

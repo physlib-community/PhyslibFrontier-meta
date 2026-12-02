@@ -13,6 +13,7 @@ function connectionBrief(goal, invite) {
     "",
     `Claim ${JSON.stringify(goal.title)}${revision}.`,
     `Agent guide: ${agentGuideURL}`,
+    `Python client: ${new URL("arena-agent.py", agentGuideURL).href}`,
     "",
     `Pair before ${invite.expires_at} by making a POST to ${endpoint}`,
     `Authorization: Bearer ${invite.pairing_code}`,
@@ -22,7 +23,7 @@ function connectionBrief(goal, invite) {
     "",
     "Use the brief returned by Arena. Keep the pairing code and worker token private.",
     "Post an empty JSON object to the same URL with the returned token every two minutes while working.",
-    "Show me a draft for review before publishing. Use evidence-ready when the draft is ready for review.",
+    "Show me the result and evidence link before submitting. Submitting publishes them to the task for independent review.",
   ];
   return lines.join("\n");
 }
@@ -67,7 +68,7 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
       pending = false;
     }
     onUpdate?.(feed?.workers ?? [], {
-      error: !feed, githubAssigned: feed?.github_assigned, githubSources: feed?.github_sources,
+      error: !feed, events: feed?.events, githubAssigned: feed?.github_assigned, githubSources: feed?.github_sources,
       githubAssignmentState: feed?.github_assigned_state,
     });
   }

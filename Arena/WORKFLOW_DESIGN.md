@@ -229,24 +229,17 @@ containing ticket when it remains public. For structured approaches and
 work history, resolve the specific revision within the authorized ticket and
 maintain a revision link alongside the current thread link.
 
-The native Activity lane reads `GET /api/question-activity` independently of
-the Globe and the public PR feed. It shows saved Goal revisions and surviving
-comments, with undated history identified as such. An edited comment projects
-its current text and edit time. Historical comment versions and deletion
-tombstones require new records. A contribution link from a PR to a ticket
-requires an actual relationship. The local AMPS fixture links PR #2193 as
-related work. Linking to a specific approach or comment additionally
-requires that the target belongs to the same Goal ID. [Arena API](backend/server.py) ·
-[Repository Activity feed](backend/activity.py)
+Activity reads `GET /api/activity` and uses the public Physlib Globe as a
+reference map. It draws its dates and rows from native Arena records for saved
+ticket revisions, approvals, assignments, agent reports, submissions and
+review decisions. Submission and review rows link to the recorded public
+evidence where available. Undated records remain available in the individual
+ticket history. Sample activity is labeled and excluded from the live counts.
 
-As reviewed records are added, project attributable events for published
-approaches, roadmap and brief decisions, submissions, verification and
-physics decisions, and promoted artifacts. Give each event a stable record ID,
-time if known, actor display when publishable, and links to the ticket and the
-exact public object. Backlinks on the ticket let a reader trace the same chain
-from question to work. Keep the same event ID across refresh and retries.
-Treat GitHub PR metadata as repository history. Requested reviewers, merger
-status, and textual similarity supply no Arena evidence or review.
+The optional Frontier library feed is configured by the host. GitHub commits
+are repository history. An Arena verdict is a separate human decision stored
+against an assignment and its exact ticket revision. [Arena API](backend/server.py) ·
+[Frontier activity feed](backend/frontier_activity.py)
 
 ## Service boundaries and public data
 

@@ -1,16 +1,21 @@
-import { initActivityTickets } from "./issue-picker.js?v=13";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=4s";
-import { initGlobe } from "./globe.js?v=11";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=9s";
-import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
+import { createArenaProfile } from "./arena-profile.js?v=1";
+import { createTicketPickers } from "./issue-picker.js?v=16";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=6";
+import { initGlobe } from "./globe.js?v=12";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=12";
+import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=20";
 
 const goalList = document.querySelector("#goal-list");
 const goalReading = document.querySelector("#goal-reading");
 const arenaWorkspace = document.querySelector("#arena-workspace");
 const queueStages = document.querySelector("#queue-stages");
 const queueCount = document.querySelector("#queue-count");
-const updateActivityTickets = initActivityTickets(document.querySelector("#activity-ticket"));
+const agentPickers = createTicketPickers(document.querySelector("#activity-ticket"), {
+  eligible: goal => !goal.source_id && available(goal) && goalPipelineStatus(goal) === "queued",
+  connect: goal => access.allowed && !readOnly() && workerUI ? workerUI.connect(goal) : null,
+  announce,
+});
 const proposal = document.querySelector("#proposal-dialog");
 const proposalForm = document.querySelector("#proposal-form");
 const proposalContext = document.querySelector("#proposal-context");
@@ -26,6 +31,8 @@ const status = document.querySelector("#status");
 const accessDialog = document.querySelector("#access-dialog");
 const accessButton = document.querySelector("#github-access");
 const account = document.querySelector("#arena-account");
+const profilePage = document.querySelector("#profile-page");
+const profile = createArenaProfile(profilePage.firstElementChild, {request, escape, githubProfile, formatDate});
 const accessLink = document.querySelector("#github-sign-in");
 const arenaDescription = document.querySelector("#arena-description");
 const defaultArenaDescription = arenaDescription.textContent;
@@ -47,6 +54,7 @@ const researchGoals = new Map([
   ["preview-amps", { goal_types: ["established-results"], subjects: ["relativity", "quantum-physics"], folders: ["Relativity", "QuantumInfo"] }],
   ["preview-compactification", { goal_types: ["established-results"], subjects: ["high-energy-theory", "phenomenology"], folders: ["Particles", "StringTheory"] }],
   ["preview-triatomic-modes", { goal_types: ["established-results"], subjects: ["physics"], folders: ["ClassicalMechanics"] }],
+  ["preview-hom-coincidence", { goal_types: ["established-results"], subjects: ["quantum-physics"], folders: ["Optics"] }],
   ["preview-spinor-turn", { goal_types: ["established-results"], subjects: ["quantum-physics"], folders: ["QuantumMechanics"] }],
   ["preview-null-cone", { goal_types: ["established-results"], subjects: ["relativity"], folders: ["Relativity"] }],
 ]);
@@ -189,12 +197,18 @@ let taskSourceBack = [];
 let taskSourceCall = 0;
 let sourceSearchTimer;
 let workersByGoal = new Map();
+let workerEvents = [];
 let githubAssigned = [];
 let githubSources = {};
 let githubAssignmentState = "loading";
 let workerFeedState = "loading";
+let workerReviewVersion = 0;
+let workerReadVersion = 0;
 let goalFeedState = "loading";
 let goalPipelineDirty = false;
+let boardRead = 0;
+let boardLoading = false;
+let boardPaintPending = false;
 let lastQueueMarkup = "";
 let editingDirection = null;
 let inlineEdit = null;
@@ -324,6 +338,34 @@ async function loadTaskSources(offset = 0, back = []) {
   }
 }
 
+const roadmapFields = [
+  "[First calculation or construction]",
+  "[Next step and the input it needs]",
+  "[A check that establishes the result]",
+];
+const roadmapTemplate = `# Steps
+1. ${roadmapFields[0]}
+2. ${roadmapFields[1]}
+
+# Acceptance criteria
+${roadmapFields[2]}`;
+
+function insertRoadmapTemplate(field) {
+  if (!field || field.disabled || field.value.trim()) return;
+  field.value = roadmapTemplate;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.focus();
+  const start = roadmapTemplate.indexOf(roadmapFields[0]);
+  field.setSelectionRange(start, start + roadmapFields[0].length);
+}
+
+document.addEventListener("input", ({ target }) => {
+  if (!target.matches("textarea[name=roadmap]")) return;
+  target.setCustomValidity("");
+  const button = target.form?.querySelector('[data-action="roadmap-template"]');
+  if (button) button.hidden = Boolean(target.value.trim());
+});
+
 function openDraft(sourceId, comment) {
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
@@ -332,6 +374,8 @@ function openDraft(sourceId, comment) {
     field.disabled = Boolean(followUp);
     field.closest("label").hidden = Boolean(followUp);
   }
+  proposalForm.elements.roadmap.setCustomValidity("");
+  proposalForm.querySelector('[data-action="roadmap-template"]').hidden = Boolean(followUp);
   const original = proposalContext.querySelector("a");
   proposalContext.hidden = !followUp;
   proposalStatus.hidden = true;
@@ -411,6 +455,7 @@ function viewForHash(hash) {
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
   if (hash.startsWith("#goal-") || ["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash)) return "priorities";
   if (["#activity", "#globe"].includes(hash)) return "work";
+  if (/^#profile(?:\/(?:tasks|assignments|reviews|approvals))?$/.test(hash)) return "profile";
   return null;
 }
 
@@ -817,7 +862,7 @@ function goalDetails(goal, { inline = false } = {}) {
 }
 
 function goalWorkers(goal) {
-  return (workersByGoal.get(goal.id) ?? []).filter(worker => worker.online ||
+  return (workersByGoal.get(goal.id) ?? []).filter(worker => worker.online || (worker.sample_run_in_progress && worker.revision === goal.revision) ||
     (worker.revision === goal.revision && worker.status === "evidence-ready" && !latestDecision(worker)));
 }
 
@@ -853,11 +898,16 @@ function editable(goal) {
   return goal.can_manage_queue || (!goal.queued && goal.can_edit) || available(goal);
 }
 
+function isFrontierGoal(goal) {
+  return !goal.source_id && goal.issue_number == null && !goal.source_workspace;
+}
+
 function queueGroups() {
   const groups = { waiting: [], claimed: [] };
   for (const goal of rank(goals)) {
+    if ((!isFrontierGoal(goal) && (view === "work" || goal.id !== openGoal)) || resultAccepted(goal)) continue;
     const issueStatus = issueLifecycle(goal.source_id);
-    if (issueStatus === "resolved" || resultAccepted(goal)) continue;
+    if (issueStatus === "resolved") continue;
     const workers = goalWorkers(goal);
     if (workers.length || (goal.queued && (upstreamAssignment(goal) || ["review", "draft", "claimed"].includes(issueStatus)))) groups.claimed.push(goal);
     else if (goal.queued) groups.waiting.push(goal);
@@ -868,7 +918,8 @@ function queueGroups() {
 function renderQueue(groups = queueGroups()) {
   const ready = goalFeedState === "ready" && workerFeedState === "ready";
   const loading = goalFeedState === "loading" || workerFeedState === "loading";
-  const upstreamReady = githubAssignmentState === "ready" || !goals.some((goal) => goal.queued && isGithubIssue(goal.source_id));
+  const upstreamReady = githubAssignmentState === "ready" || !groups.claimed.some((goal) => isGithubIssue(goal.source_id)) &&
+    !groups.waiting.some((goal) => isGithubIssue(goal.source_id));
   const claimable = ready ? groups.waiting.filter(available) : [];
   const chosen = claimable.find((goal) => goal.id === openGoal) ?? claimable[0];
   const focused = document.activeElement;
@@ -897,9 +948,7 @@ function renderQueue(groups = queueGroups()) {
     workerFeedState === "error" ? "Couldn’t refresh agent claims." : "Checking the queue…";
   if (view === "work") {
     const nativeTickets = claimable.filter((goal) => !goal.source_id && goalPipelineStatus(goal) === "queued");
-    updateActivityTickets(nativeTickets, {
-      message: ready ? "No tasks are waiting for an agent." : queueMessage,
-    });
+    agentPickers.activity(nativeTickets, nativeTickets.length ? "" : ready ? "No tasks are waiting for an agent." : queueMessage);
   }
   const upstreamMessage = githubAssignmentState === "loading" ? "Checking GitHub assignments…" :
     githubAssignmentState === "stale" ? "Showing the last available GitHub assignments." : "GitHub assignments are unavailable.";
@@ -956,10 +1005,7 @@ function renderQueue(groups = queueGroups()) {
 }
 
 function refreshGoalPipeline() {
-  if (!goalPipelineDirty || goalFeedState !== "ready" || view !== "priorities" || mutating ||
-      inlineEdit || editingDirection || directionDrafts.has(openGoal) || goalList.contains(document.activeElement)) return false;
-  renderGoals();
-  return true;
+  return goalPipelineDirty && view === "priorities" && paintBoardUpdate();
 }
 
 function readingView(mode = view) {
@@ -974,8 +1020,9 @@ const ticketReader = createTicketReader(goalReading, {
 const ticketResults = createTicketResults(goalReading, {
   escape, sourceURL, githubProfile, formatDate, request,
   onDecision: workers => {
+    workerReviewVersion++;
     updateGoalWorkers(workers);
-    loadGoals();
+    loadGoals({ background: true });
   },
 });
 
@@ -990,20 +1037,31 @@ function renderGoalReading() {
     details: goal && (view !== "history" || issue) ? goalDetails(goal) : "",
     metadata: issue ? questionMeta(goal) + voteControls(goal, "goal") : "",
   });
-  if (goal) ticketResults.refresh(goal, workersByGoal.get(goal.id) || [], readOnly());
+  if (goal) refreshTicketStatus(goal);
   if (issue) loadOpenIssue();
 }
 
-function updateGoalWorkers(workers, { error = false, githubAssigned: assignments, githubSources: sources, githubAssignmentState: upstreamState } = {}) {
-  globeUI.updateWorkers(workers);
+function refreshTicketStatus(goal) {
+  const stage = goalPipelineStatus(goal);
+  ticketResults.refresh(goal, workersByGoal.get(goal.id) || [], readOnly(), {
+    stage, events: workerEvents, feedState: workerFeedState,
+  });
+  const section = goalReading.querySelector(".ticket-results");
+  const message = { draft: "This ticket is awaiting queue approval.", "in-progress": "This ticket has been claimed.",
+    done: "Work on this ticket is complete." }[stage];
+  agentPickers.status(section, goal, workerFeedState === "ready" ? message : "Checking assignment availability…");
+}
+
+function updateGoalWorkers(workers, { error = false, events, githubAssigned: assignments, githubSources: sources, githubAssignmentState: upstreamState } = {}) {
   workerFeedState = error ? "error" : "ready";
   if (!error) {
     const previous = goals.map(goalPipelineStatus);
     if (Array.isArray(assignments)) githubAssigned = assignments;
     if (sources) githubSources = sources;
     githubAssignmentState = upstreamState ?? "unavailable";
+    if (Array.isArray(events)) workerEvents = events;
     workersByGoal = new Map();
-    for (const worker of workers.filter((entry) => entry.online || (entry.revision != null && entry.status === "evidence-ready"))) {
+    for (const worker of workers) {
       const rows = workersByGoal.get(worker.goal_id) ?? [];
       rows.push(worker);
       workersByGoal.set(worker.goal_id, rows);
@@ -1013,13 +1071,8 @@ function updateGoalWorkers(workers, { error = false, githubAssigned: assignments
   if (readingView()) {
     const goal = goals.find(({ id }) => id === openGoal);
     if (goal) {
-      const hadResults = Boolean(goalReading.querySelector("[data-result-submissions] h2"));
-      ticketResults.refresh(goal, workersByGoal.get(goal.id) || [], readOnly());
+      refreshTicketStatus(goal);
       ticketReader.refreshProgress(goal, { view, readOnly: readOnly(), edit: inlineEdit?.id === goal.id ? inlineEdit : null });
-      const page = ticketTarget();
-      if (!hadResults && page?.section === "results" && goalReading.querySelector("[data-result-submissions] h2")) {
-        ticketReader.scrollToRoadmap(page);
-      }
     }
   }
   if (!refreshGoalPipeline()) renderQueue();
@@ -1027,6 +1080,7 @@ function updateGoalWorkers(workers, { error = false, githubAssigned: assignments
 
 function renderGoals() {
   goalPipelineDirty = false;
+  boardPaintPending = false;
   if (readingView()) {
     goalList.replaceChildren();
     renderGoalReading();
@@ -1035,7 +1089,7 @@ function renderGoals() {
   }
   goalReading.replaceChildren();
   const query = taskSourceFilter.elements.namedItem("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const native = goals.filter((goal) => !goal.source_id);
+  const native = goals.filter(isFrontierGoal);
   const published = native.filter((goal) => {
     const text = [goal.title, goal.category, goal.description, goal.evidence, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
     return matchesGoalFilters(goal) && query.every((term) => text.includes(term));
@@ -1068,7 +1122,6 @@ function renderGoals() {
   updateGoalListView();
   renderQueue();
   if (isGithubIssue(selected?.source_id)) loadOpenIssue();
-  globeUI.refreshPeople();
 }
 
 function formatDate(value) {
@@ -1103,11 +1156,17 @@ function setView(mode) {
   document.body.dataset.view = view;
   if (!reading) document.title = "Physlib Arena";
   document.querySelector("#arena-splash").hidden = !splash;
-  arenaWorkspace.hidden = splash || about;
+  arenaWorkspace.hidden = splash || about || view === "profile";
+  profilePage.hidden = view !== "profile";
+  if (previous === "profile" && view !== "profile") profile.clear();
   document.querySelector("#about").hidden = !about;
   for (const link of document.querySelectorAll("[data-arena-view]")) {
     if (link.dataset.arenaView === (reading ? "priorities" : view)) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
+  }
+  if (view === "profile") {
+    document.title = "Your profile · Physlib Arena";
+    return;
   }
   if (splash) {
     if (previous) document.getElementById("arena-splash-title").focus({ preventScroll: true });
@@ -1127,7 +1186,12 @@ function setView(mode) {
   title.textContent = working ? "Activity" : "Goals";
   updateArenaDescription();
   if (!workerUI) {
-    workerUI = initWorkers({ request, formatDate, announce, onUpdate: updateGoalWorkers });
+    workerUI = initWorkers({
+      request: requestWorkers, formatDate, announce,
+      onUpdate: (workers, details) => {
+        if (workerReadVersion === workerReviewVersion) updateGoalWorkers(workers, details);
+      },
+    });
     loadGoals();
   }
   if (working) {
@@ -1144,9 +1208,13 @@ function readOnly() {
 }
 
 function updateArenaDescription() {
-  arenaDescription.textContent = view === "priorities" && readOnly()
-    ? "Browse tickets, read their discussions, and copy prompts in this read-only preview."
-    : defaultArenaDescription;
+  if (view === "work") {
+    arenaDescription.textContent = "Follow Physlib Frontier tickets, agent reports, and reviews.";
+  } else {
+    arenaDescription.textContent = view === "priorities" && readOnly()
+      ? "Browse tickets, read their discussions, and copy prompts in this read-only preview."
+      : defaultArenaDescription;
+  }
 }
 
 function setAccess(next) {
@@ -1155,8 +1223,7 @@ function setAccess(next) {
   access = next;
   accessButton.hidden = Boolean(access.user);
   account.hidden = !access.user;
-  if (account.hidden) account.open = false;
-  document.querySelector("#account-login").innerHTML = access.user ? githubProfile(access.user.login) : "";
+  if (view === "profile") profile.show(access);
   const preview = readOnly();
   for (const paragraph of document.querySelectorAll("[data-about-access]")) {
     paragraph.hidden = paragraph.dataset.aboutAccess !== (preview ? "preview" : "writable");
@@ -1167,16 +1234,6 @@ function setAccess(next) {
   if (goalFeedState === "ready" && preview !== wasReadOnly) renderGoals();
   else if (view === "work" && access.allowed !== couldWrite) renderQueue();
 }
-
-document.addEventListener("click", (event) => {
-  if (account.open && !account.contains(event.target)) account.open = false;
-});
-account.addEventListener("keydown", (event) => {
-  if (account.open && event.key === "Escape") {
-    account.open = false;
-    account.querySelector("summary").focus();
-  }
-});
 
 function askForAccess() {
   const configured = access.required && Boolean(access.sign_in);
@@ -1224,16 +1281,67 @@ function announce(message) {
   toastTimeout = setTimeout(() => { status.textContent = ""; }, 3800);
 }
 
-async function loadGoals() {
+function paintBoardUpdate() {
+  if (mutating || goalFeedState !== "ready" || !isBoardView()) return false;
+  if (view === "work") {
+    renderQueue();
+    boardPaintPending = false;
+    return true;
+  }
+  const container = readingView() ? goalReading : goalList;
+  const focused = container.contains(document.activeElement) ? document.activeElement : null;
+  if (focused && (!focused.id || focused.closest("form"))) {
+    if (readingView()) {
+      const goal = goals.find(({ id }) => id === openGoal);
+      if (goal) ticketReader.refreshProgress(goal, { readOnly: readOnly(), edit: inlineEdit });
+    }
+    renderQueue();
+    boardPaintPending = true;
+    return true;
+  }
+  renderGoals();
+  if (focused) {
+    const next = document.getElementById(focused.id);
+    (next && !next.disabled && !next.hidden ? next : readingView() ? goalReading.querySelector("h1") : goalFilters)
+      ?.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+async function loadGoals({ background = false } = {}) {
+  if (mutating || (background && boardLoading)) return;
+  const read = ++boardRead;
+  const previous = goals;
+  const initialLocation = location.href;
   const needsInlineFocus = goalFeedState !== "ready" || !goals.some((goal) => goal.id === openGoal);
-  if (goalFeedState === "error") {
+  boardLoading = true;
+  if (!background && goalFeedState === "error") {
     goalFeedState = "loading";
     renderQueue();
   }
+  await accessReady;
+  const session = access;
+  const reviewVersion = workerReviewVersion;
+  const current = () => read === boardRead && previous === goals && !mutating && session === access &&
+    reviewVersion === workerReviewVersion;
   try {
-    const [board] = await Promise.all([request("api/board"), accessReady]);
+    const board = await request("api/board");
+    if (!current()) return;
+    const changed = goalFeedState !== "ready" || JSON.stringify(previous) !== JSON.stringify(board.goals);
+    const passive = background || location.href !== initialLocation;
+    if (passive && !changed) {
+      if (boardPaintPending) paintBoardUpdate();
+      return;
+    }
     goals = board.goals;
     goalFeedState = "ready";
+    if (passive) {
+      const changedTicket = !readingView() || JSON.stringify(previous.find(({ id }) => id === openGoal)) !==
+        JSON.stringify(goals.find(({ id }) => id === openGoal));
+      if (changedTicket || boardPaintPending) paintBoardUpdate();
+      else renderQueue();
+      return;
+    }
     if (location.hash === "#demo-goal") {
       openFormerDemo();
       setView(viewFromLocation());
@@ -1246,6 +1354,7 @@ async function loadGoals() {
     else if (page?.kind === "roadmap") ticketReader.scrollToRoadmap(page);
     else if (readingView() || (view === "priorities" && openGoal && needsInlineFocus && !focusedListId)) focusTicket(openGoal, page?.kind === "discussion");
   } catch {
+    if (background || !current()) return;
     goalFeedState = "error";
     if (readingView()) renderGoalReading();
     else {
@@ -1253,7 +1362,18 @@ async function loadGoals() {
       goalList.innerHTML = '<p class="loading">Goals could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
     }
     renderQueue();
+  } finally {
+    if (read === boardRead) boardLoading = false;
   }
+}
+
+function isBoardView() {
+  return view === "priorities" || view === "work" || readingView();
+}
+
+function refreshBoard() {
+  if (document.hidden || readOnly() || !isBoardView()) return;
+  loadGoals({ background: true });
 }
 
 document.addEventListener("click", async (event) => {
@@ -1390,6 +1510,10 @@ document.addEventListener("click", async (event) => {
       await request(access.sign_out ?? "auth/github/logout", {});
       setAccess(await request("api/access"));
       if (workerUI) await loadGoals();
+      if (view === "profile") {
+        history.replaceState(null, "", "#goals");
+        applyLocation();
+      }
       accessButton.focus();
     } catch (error) {
       announce(error.message);
@@ -1441,20 +1565,25 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
+  if (action === "roadmap-template") {
+    insertRoadmapTemplate(button.form?.elements.roadmap);
+    return;
+  }
   if (action === "edit-ticket") {
-    if (readOnly() || !canWrite()) return;
+    if (view === "history") return;
     const goal = goals.find((item) => item.id === id);
-    if (!goal || !editable(goal)) return;
-    if (view === "history") {
-      history.pushState(null, "", `#roadmap/${encodeURIComponent(id)}`);
-      applyLocation();
-    }
+    if (!goal || (!readOnly() && (!canWrite() || !editable(goal)))) return;
     editInPlace(goal, "", "", "ticket");
     return;
   }
   if (action === "edit-goal") {
     const goal = goals.find((item) => item.id === id);
-    if (goal && editable(goal) && canWrite()) editInPlace(goal, "", "", button.dataset.editField);
+    if (goal && editable(goal) && canWrite()) {
+      editInPlace(goal, "", "", button.dataset.editField);
+      if (button.dataset.editField === "roadmap" && !goal.roadmap?.trim()) {
+        insertRoadmapTemplate(document.getElementById(`roadmap-editor-${goal.id}`));
+      }
+    }
     return;
   }
   if (action === "cancel-goal-edit") {
@@ -1521,7 +1650,7 @@ document.addEventListener("click", async (event) => {
         if (!response.ok) throw new Error("This ticket is no longer available for dispatch.");
         if (isGithubIssue(goal.source_id)) text = await response.text();
       }
-      workerUI.showCopyDialog(text, "You can try this prompt with your own agent. Claims are closed in this preview.");
+      workerUI.showCopyDialog(text, "Copy this brief into your agent.");
     } catch (error) {
       announce(error.message);
     }
@@ -1577,7 +1706,14 @@ arenaWorkspace.addEventListener("input", (event) => {
   }
 });
 
-goalList.addEventListener("focusout", () => setTimeout(refreshGoalPipeline, 0));
+function paintAfterBlur() {
+  setTimeout(() => {
+    if (boardPaintPending) paintBoardUpdate();
+    else refreshGoalPipeline();
+  }, 0);
+}
+goalList.addEventListener("focusout", paintAfterBlur);
+goalReading.addEventListener("focusout", paintAfterBlur);
 
 function closeFilteredTicket() {
   if (view === "priorities" && location.hash.startsWith("#goal-")) {
@@ -1703,6 +1839,12 @@ document.addEventListener("submit", async (event) => {
   }
   if (form.id !== "proposal-form" && !form.matches(".direction-form, .goal-edit-form")) return;
   event.preventDefault();
+  const roadmap = form.elements.roadmap;
+  if (roadmap && !roadmap.disabled && roadmapFields.some(field => roadmap.value.includes(field))) {
+    roadmap.setCustomValidity("Replace or remove the bracketed template fields before saving.");
+    roadmap.reportValidity();
+    return;
+  }
   if (mutating || !canWrite()) return;
   const submitter = event.submitter;
   const data = Object.fromEntries(new FormData(form));
@@ -1777,11 +1919,38 @@ document.addEventListener("submit", async (event) => {
   }
 });
 
-function goalTitle(id) {
-  return goals.find((goal) => goal.id === id)?.title;
+function requestWorkers(path, payload) {
+  if (path !== "api/workers") return request(path, payload);
+  // The worker UI reads one snapshot at a time. A newer verdict wins over an outstanding read.
+  workerReadVersion = workerReviewVersion;
+  const current = goals.find(({ id }) => id === openGoal);
+  // The legacy issue detail remains reachable from old direct links only.
+  const workerPath = view !== "work" && current && !isFrontierGoal(current) ? "api/workers?scope=legacy" : path;
+  return request(workerPath);
 }
 
-const globeUI = initGlobe({ request, escape, goalTitle });
+const folderByCategory = new Map([
+  ["Classical fields", "ClassicalFieldTheory"],
+  ["Classical mechanics", "ClassicalMechanics"],
+  ["Condensed matter", "CondensedMatter"],
+  ["Cosmology", "Cosmology"],
+  ["Mathematics", "Mathematics"],
+  ["Particles", "Particles"],
+  ["Probabilistic theory", "ProbabilisticTheory"],
+  ["Quantum field theory", "QFT"],
+  ["Quantum information", "QuantumInfo"],
+  ["Quantum mechanics", "QuantumMechanics"],
+  ["Relativity", "Relativity"],
+  ["Space", "SpaceAndTime"],
+  ["Statistical mechanics", "StatisticalMechanics"],
+  ["Thermodynamics", "Thermodynamics"],
+]);
+
+function activityFolders({ goal_id, category }) {
+  return researchGoals.get(goal_id)?.folders ?? [folderByCategory.get(category)];
+}
+
+const globeUI = initGlobe({ request, escape, activityFolders });
 const aboutLinks = new Map(Array.from(document.querySelectorAll("#about .page-editorial-sidebar a"), (link) => [link.hash.slice(1), link]));
 
 function setAboutSection(id) {
@@ -1821,6 +1990,10 @@ function applyLocation({ focusDiscussion = false } = {}) {
   openGoal = record?.goal ?? page?.goal ?? (fragment.startsWith("#goal-") ? fragment.slice(6) : null);
   if (openGoal) openSource = null;
   if (view !== requested) setView(requested);
+  if (requested === "profile") {
+    accessReady.then(() => { if (view === "profile") profile.show(access); });
+    return;
+  }
   if (requested === "work") {
     const activityLocation = location.href;
     // Reset after browser history restoration so Activity starts at its heading.
@@ -1861,18 +2034,5 @@ function onLocationChange() {
 }
 window.addEventListener("hashchange", onLocationChange);
 window.addEventListener("popstate", onLocationChange);
-setInterval(async () => {
-  if (view === "splash" || view === "about" || document.hidden || mutating ||
-      goalList.contains(document.activeElement) || goalReading.contains(document.activeElement)) return;
-  const current = goals;
-  try {
-    const board = await request("api/board");
-    if (mutating || current !== goals || goalList.contains(document.activeElement) || goalReading.contains(document.activeElement) ||
-        (goalFeedState === "ready" && JSON.stringify(current) === JSON.stringify(board.goals))) return;
-    goals = board.goals;
-    goalFeedState = "ready";
-    renderGoals();
-  } catch {
-    // Keep the last board visible until the next successful refresh.
-  }
-}, 30_000);
+document.addEventListener("visibilitychange", refreshBoard);
+setInterval(refreshBoard, 8_000);

@@ -1,6 +1,6 @@
 # PhyslibArena_goals
 
-This backend supplies the Physlib Arena data API. It joins the public Physlib and GitHub catalogues with local goals, votes, briefs, and worker claims stored in SQLite. It also supplies the Activity and timeline feeds. The two additions datasets come from public Physlib pull requests.
+This backend serves Physlib Frontier Arena’s tickets, votes, briefs, agent reports, and review decisions from SQLite. Original GitHub issue links can still open their source detail. The Activity timeline uses native Arena records.
 
 ## Run the API
 
@@ -17,11 +17,18 @@ Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:88
 | Browser or client path | Responsibility |
 | --- | --- |
 | `/api/board`, `/api/goals*`, `/api/vote`, `/api/source-*`, `/api/directions*`, `/briefs/*` | Goal and vote state, revisions, discussions, and brief delivery |
-| `/api/task-sources`, `/api/issues`, `/api/issue-detail`, `/api/activity`, `/api/timeline` | Physlib and GitHub reads, task catalogue, and Activity |
+| `/api/activity`, `/api/timeline` | Native Frontier activity and optional repository history |
+| `/api/task-sources`, `/api/issues`, `/api/issue-detail`, `/api/workers?scope=legacy` | Compatibility reads for the previous GitHub issue workflow |
 | `/api/access`, `/auth/github/*`, `/api/issue-write` | Browser sign-in, session capabilities, and optional issue edits |
 | `/api/workers*`, `/api/issue-claims*` | Claim invitations, reservations, worker reports and native result decisions |
 
 With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses a shared assignment lock for goal pairing, reporting, and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). The intended `PhyslibArena_agents` runner and `PhyslibArena_CLI` are API clients. Agent execution lives with the runner.
+
+## Frontier Activity and hosting
+
+Activity covers the last 180 UTC days. It records saved tickets and revisions, approvals, queue entries, assignments, agent updates, submissions and reviews. A submission can carry a public commit, pull request or artifact URL. Seeded records display as samples and do not contribute to the live counters. The Physlib Globe is a reference map and filters Arena events by the ticket's physics folder.
+
+To enable repository history, add `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to the backend command. Supply the actual Frontier library repository and a Lean file or subtree on its default branch. The feed checks public visibility and Lean source before showing up to 100 recent commits at that path. Repository commits have their own list and carry no Arena verdict. The option defaults to disabled.
 
 ## Human review and hosting
 

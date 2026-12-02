@@ -1,58 +1,96 @@
-import { promptWithRoadmap } from "./workers-ui.js?v=19";
+import { enhanceAgentChoice } from "./agent-choice.js?v=7";
+import { writePreparedBrief } from "./workers-ui.js?v=20";
 
-export function initActivityTickets(panel) {
-  const list = panel.querySelector("[data-task-choices]");
+function publicHandoff(ticket) {
+  const brief = new URL(`briefs/${encodeURIComponent(ticket.id)}.txt`, location.href);
+  brief.searchParams.set("revision", ticket.revision);
+  return `Read ${brief.href} and follow its prompt and roadmap.`;
+}
+
+function picker(panel, { eligible, connect, announce }, scoped) {
+  const select = panel.querySelector("select");
+  const handoff = panel.querySelector(".issue-copy input");
+  const copy = panel.querySelector("[data-copy-ticket]");
   const notice = panel.querySelector("[data-task-notice]");
-  const pickForMe = panel.querySelector("[data-pick-ticket]");
-  const controls = panel.querySelector(".issue-copy");
-  const handoff = controls.querySelector("input");
-  const action = controls.querySelector("button");
+  const menu = enhanceAgentChoice(select);
   let choices = [];
-  let optionsKey;
+  let optionsKey = "";
+  let busy = false;
 
-  function showSelection() {
-    const checked = list.querySelector("input:checked");
-    const ticket = choices.find(item => item.id === checked?.value);
-    controls.hidden = !ticket;
-    handoff.value = ticket ? promptWithRoadmap(ticket) : "";
-    if (ticket) action.dataset.id = ticket.id;
-    else delete action.dataset.id;
+  function selected() {
+    return select.value === "auto" ? choices[0] : choices.find(goal => goal.id === select.value);
   }
 
-  list.addEventListener("change", showSelection);
-  pickForMe.addEventListener("click", () => {
-    const first = list.querySelector("input");
-    if (!first) return;
-    first.click();
-    first.focus();
+  function paint() {
+    const ticket = selected();
+    const ready = ticket && eligible(ticket);
+    copy.disabled = !ready || busy;
+    handoff.value = ready ? publicHandoff(ticket) : "";
+    handoff.hidden = !ready;
+    menu.refresh();
+  }
+
+  select.addEventListener("change", paint);
+  copy.addEventListener("click", async () => {
+    const ticket = selected();
+    if (!ticket || !eligible(ticket) || busy) return;
+    busy = true;
+    copy.disabled = true;
+    try {
+      const connection = connect(ticket);
+      if (connection) { await connection; return; }
+      const line = publicHandoff(ticket);
+      try {
+        const pending = writePreparedBrief(Promise.resolve({ text: line }));
+        if (!pending || !await pending) await navigator.clipboard.writeText(line);
+        announce("Copied. Paste it into your agent.");
+      } catch {
+        handoff.value = line;
+        handoff.focus();
+        handoff.select();
+        notice.textContent = "Copy the selected prompt and give it to your agent.";
+      }
+    } finally {
+      busy = false;
+      paint();
+    }
   });
 
-  return function updateActivityTickets(tickets, { message }) {
+  return function update(tickets, message) {
     choices = tickets;
-    const key = JSON.stringify(tickets.map(ticket => [ticket.id, ticket.title]));
+    const key = JSON.stringify(tickets.map(ticket => [ticket.id, ticket.title, ticket.upvotes]));
     if (key !== optionsKey) {
-      const previous = list.querySelector("input:checked")?.value;
-      const focused = list.contains(document.activeElement) ? document.activeElement.value : null;
+      const previous = select.value;
       const rows = tickets.map((ticket, index) => {
-        const row = document.createElement("li");
-        const label = document.createElement("label");
-        const radio = document.createElement("input");
-        radio.type = "radio";
-        radio.name = "queued-arena-task";
-        radio.value = ticket.id;
-        radio.checked = tickets.length === 1 || ticket.id === previous;
-        label.append(radio, `${index + 1}. ${ticket.title}`);
-        row.append(label);
+        const row = new Option(scoped ? ticket.title : `${index + 1}. ${ticket.title}`, ticket.id);
+        if (ticket.upvotes > 0) row.dataset.upvotes = ticket.upvotes;
         return row;
       });
-      list.replaceChildren(...rows);
-      if (focused) list.querySelector(`input[value="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
+      select.replaceChildren(...(scoped ? rows : [new Option("Pick for me", "auto"), ...rows]));
+      if (tickets.some(ticket => ticket.id === previous)) select.value = previous;
       optionsKey = key;
     }
-    list.hidden = !tickets.length;
-    pickForMe.disabled = !tickets.length;
-    notice.hidden = Boolean(tickets.length);
-    if (!tickets.length) notice.textContent = message;
-    showSelection();
+    select.disabled = !tickets.length || (scoped && !eligible(tickets[0]));
+    notice.textContent = message || "";
+    paint();
+  };
+}
+
+export function createTicketPickers(activity, actions) {
+  const scoped = activity.cloneNode(true);
+  scoped.removeAttribute("id");
+  const heading = scoped.querySelector("h3");
+  heading.id = "ticket-volunteer-heading";
+  scoped.setAttribute("aria-labelledby", heading.id);
+  scoped.querySelector("select").id = "status-volunteer-ticket";
+  const updateActivity = picker(activity, actions, false);
+  const updateScoped = picker(scoped, actions, true);
+  return {
+    activity: updateActivity,
+    status(region, ticket, message) {
+      if (!region) return;
+      if (scoped.parentElement !== region) region.append(scoped);
+      updateScoped([ticket], message);
+    },
   };
 }
