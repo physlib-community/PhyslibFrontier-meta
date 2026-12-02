@@ -17,6 +17,13 @@ from workers import ACTIVE_STATUSES, ONLINE_SECONDS, Workers
 
 EXAMPLE_GOAL = "preview-compactification"
 QUEUE_EXAMPLES = ("preview-triatomic-modes", "preview-spinor-turn")
+SAMPLE_UPVOTERS = {
+    "preview-amps": ("entropy-index", "trace-pencil", "affine-notes", "character-loom", "spin-frame", "cut-check"),
+    "preview-compactification": ("bundle-sieve", "projection-notes", "trace-pencil", "mode-ledger"),
+    "preview-null-cone": ("shear-integral",),
+    "preview-triatomic-modes": ("spring-index", "spin-frame", "projection-notes"),
+    "preview-spinor-turn": ("trace-pencil", "packet-ledger"),
+}
 EXAMPLE_OWNER = "character-loom"
 LEGACY_SUMMARY = "Example submission: standalone Lean checks the character projection and the asymmetric test. Ready for human review."
 EXAMPLE_REPORT = {
@@ -100,6 +107,14 @@ def sample_owner(handle):
     return f"{ARENA_SEED_AUTHOR}:{handle}"
 
 
+def add_sample_upvotes(conn, goal_ids):
+    rows = [(key, sample_owner(handle)) for key in goal_ids for handle in SAMPLE_UPVOTERS.get(key, ())]
+    return conn.executemany("""
+        INSERT INTO votes (kind, target_id, voter, value) VALUES ('goal', ?, ?, 1)
+        ON CONFLICT(kind, target_id, voter) DO NOTHING
+    """, rows).rowcount
+
+
 def roadmap_text(tasks):
     return "\n\n".join(
         f"{number}. {task['title']}\n{task['output']}"
@@ -178,6 +193,8 @@ def seed(directory, roadmaps):
         for comment in ticket["discussion"]:
             if comment.get("revision") != 1:
                 add_comment(board, key, comment, ids)
+    with closing(board.connect()) as conn, conn:
+        add_sample_upvotes(conn, roadmaps)
     if EXAMPLE_GOAL in roadmaps:
         goal = board.dispatchable_goal(EXAMPLE_GOAL, revision=2)
         with closing(workers._connect()) as conn, conn:

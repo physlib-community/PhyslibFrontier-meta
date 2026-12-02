@@ -42,6 +42,26 @@ class FixtureUpdateTest(unittest.TestCase):
         self.check_claim(2)
         self.check_available_queue()
 
+    def test_sample_votes_use_the_regular_tally_without_github_attribution(self):
+        counts = {"preview-amps": 6, "preview-compactification": 4, "preview-null-cone": 1,
+                  "preview-triatomic-modes": 3, "preview-spinor-turn": 2}
+        goals = self.board.get()["goals"]
+        self.assertEqual({g["id"]: (g["votes"], g["upvotes"]) for g in goals},
+                         {key: (n, n) for key, n in counts.items()})
+        self.assertTrue(all(not g["upvoters"] and not g["vote"] for g in goals))
+        with patch.dict(migration.PUBLISHED, self.legacy_board(), clear=True):
+            with closing(self.board.connect()) as conn, conn:
+                conn.execute("INSERT INTO votes VALUES ('goal', 'preview-amps', 'github:23', 1)")
+                conn.execute("INSERT INTO verified_voter_logins VALUES ('github:23', 'existing-contributor')")
+            for _ in range(2):
+                migration.update(self.board.database, self.roadmaps, apply=True)
+                updated = {g["id"]: g for g in self.board.get("github:23")["goals"]}
+                for key, n in counts.items():
+                    real_vote = int(key == "preview-amps")
+                    self.assertEqual((updated[key]["votes"], updated[key]["upvotes"]), (n + real_vote, n + real_vote))
+                    self.assertEqual(updated[key]["upvoters"], ["existing-contributor"] if real_vote else [])
+                    self.assertEqual(updated[key]["vote"], real_vote)
+
     def check_available_queue(self):
         native = {goal["id"]: goal for goal in self.board.get()["goals"] if not goal["source_id"]}
         assigned = {worker["goal_id"] for worker in self.workers.get()["workers"]
@@ -99,6 +119,7 @@ class FixtureUpdateTest(unittest.TestCase):
         """Build an old-schema test board with the published IDs and two versions of each example."""
         published = {}
         with closing(self.board.connect()) as conn, conn:
+            conn.execute("DELETE FROM votes WHERE voter LIKE ?", (ARENA_SEED_AUTHOR + ":%",))
             for key, ticket in self.roadmaps.items():
                 if key in QUEUE_EXAMPLES:
                     for table in ("directions", "goal_revisions"):

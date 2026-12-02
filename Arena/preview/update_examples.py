@@ -9,7 +9,7 @@ import sqlite3
 import sys
 from uuid import NAMESPACE_URL, uuid5
 
-from seed import (ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, QUEUE_EXAMPLES, add_example_claim,
+from seed import (ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, QUEUE_EXAMPLES, add_example_claim, add_sample_upvotes,
                   check_example_artifact, insert_queue_example, roadmap_text, sample_owner)
 from board import dispatch_fields
 
@@ -160,6 +160,8 @@ def update(database, roadmaps, *, apply=False):
         for key in QUEUE_EXAMPLES:
             inserted = insert_queue_example(conn, key, roadmaps[key])
             summary.append(f"{key}: " + ("added queued ticket" if inserted else "sample ticket already present"))
+        count = add_sample_upvotes(conn, roadmaps)
+        summary.append(f"{count} new sample upvotes")
         goal = conn.execute("SELECT * FROM goals WHERE id = ?", (EXAMPLE_GOAL,)).fetchone()
         added = add_example_claim(conn, dispatch_fields(goal), schema="worker_store")
         summary.append(f"{EXAMPLE_GOAL}: " + ("one evidence-ready example claim" if added else "example claim already present"))

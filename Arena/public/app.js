@@ -437,6 +437,14 @@ function githubProfile(login, { avatarOnly = false, chip = false } = {}) {
   return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : escape(login)}</a>`;
 }
 
+// Keep contributors recognizable across tickets, discussions, history, and claims.
+const sampleAvatarHues = new Map([
+  ["affine-notes", 325], ["bundle-sieve", 245], ["character-loom", 45],
+  ["cut-check", 110], ["entropy-index", 170], ["mode-ledger", 205],
+  ["packet-ledger", 15], ["projection-notes", 145], ["shear-integral", 75],
+  ["spin-frame", 295], ["spring-index", 350], ["trace-pencil", 270],
+]);
+
 function sampleAvatar(login, labelled = false) {
   let pattern = 2166136261;
   for (const letter of login) pattern = Math.imul(pattern ^ letter.charCodeAt(0), 16777619);
@@ -448,7 +456,8 @@ function sampleAvatar(login, labelled = false) {
     }
   }
   const label = labelled ? `role="img" aria-label="${escape(login)}"` : 'aria-hidden="true"';
-  return `<svg class="sample-avatar" viewBox="0 0 7 7" ${label} focusable="false"><path fill="currentColor" d="${pixels.join("")}"/></svg>`;
+  const hue = sampleAvatarHues.get(login) ?? (pattern >>> 0) % 360;
+  return `<svg class="sample-avatar" color="oklch(var(--sample-avatar-lightness) .14 ${hue})" viewBox="0 0 7 7" ${label} focusable="false"><path fill="currentColor" d="${pixels.join("")}"/></svg>`;
 }
 
 function githubIssueURL(id) {
