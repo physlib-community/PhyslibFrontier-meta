@@ -1,6 +1,6 @@
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=3";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=1";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=2";
 import { agentGuideURL, initWorkers, workerAge, writePreparedBrief } from "./workers-ui.js?v=18";
 
 const goalList = document.querySelector("#goal-list");

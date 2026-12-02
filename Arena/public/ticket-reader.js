@@ -268,7 +268,7 @@ export function createTicketReader(root, {
                 <button type="button" class="text-button comment-like" id="like-${escape(direction.id)}"${readOnly ? " disabled" : ""} data-action="vote" data-kind="direction" data-id="${escape(direction.id)}" data-vote-value="1" aria-pressed="${direction.liked}" aria-label="${readOnly ? "Comment" : direction.liked ? "Remove like from comment" : "Like comment"}, ${direction.likes} ${direction.likes === 1 ? "like" : "likes"}" title="${readOnly ? "Likes" : direction.liked ? "Remove like" : "Like comment"}"><svg width="16" height="16" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${direction.likes}</button>
               </span>
               ${direction.edited_at ? '<span>Edited</span>' : ""}
-              <a class="comment-permalink" href="#question/${encodeURIComponent(goal.id)}/comment/${encodeURIComponent(direction.id)}" aria-label="Permalink to comment">Link</a></div>
+            </div>
             ${editingDirection?.id === direction.id ? `<form class="direction-form" data-goal="${id}" data-direction="${escape(direction.id)}">
               <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
               <button class="button" type="submit">Save</button><button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${escape(direction.id)}">Cancel</button></form>` : `
