@@ -41,6 +41,7 @@ STATIC = {
     "/goal-demo-actions.js": ("goal-demo-actions.js", "text/javascript"),
     "/goal-workflow.js": ("goal-workflow.js", "text/javascript"),
     "/goal-workflow.css": ("goal-workflow.css", "text/css"),
+    "/ticket-reader.js": ("ticket-reader.js", "text/javascript"),
     "/issue-picker.js": ("issue-picker.js", "text/javascript"),
     "/physlib-navbar.js": ("physlib-navbar.js", "text/javascript"),
     "/physlib-navbar.css": ("physlib-navbar.css", "text/css"),
@@ -62,6 +63,7 @@ PR_ADDITION_CACHE_LIMIT = 128
 # JSON can encode one non-BMP character as two six-byte escapes. The previous
 # ticket limit covers the prompt, acceptance criteria and other fields.
 MAX_TICKET_JSON_BYTES = 12 * MAX_ROADMAP_CHARS + 96 * 1024
+GITHUB_ACCOUNT_ID = re.compile(r"[1-9][0-9]{0,19}")
 
 
 class TaskCatalogUnavailable(ValueError):
@@ -99,8 +101,8 @@ def goal_brief(goal, issue=None):
     return "\n".join(lines) + "\n"
 
 
-def board_payload(board, voter, created=None, *, goal_locked=None):
-    payload = board.get(voter, goal_locked=goal_locked)
+def board_payload(board, voter, created=None, *, goal_locked=None, hosted=False, is_maintainer=False):
+    payload = board.get(voter, goal_locked=goal_locked, hosted=hosted, is_maintainer=is_maintainer)
     for goal in payload["goals"]:
         goal["brief"] = goal_brief(goal)
     if created:
@@ -230,8 +232,14 @@ class LivePRAdditions:
 
 def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=None, cookie_path="/", cookie_name="oracle_voter",
                  auth=None, public_origin=None, issues=None, task_sources=None, github_sources=None,
-                 issue_detail=None, preview_writes=True):
+                 issue_detail=None, preview_writes=True, maintainer_ids=()):
     public_read_only = bool(public_origin and auth is None and not preview_writes)
+    hosted = auth is not None
+    maintainer_ids = frozenset(maintainer_ids)
+    if any(not isinstance(value, str) or not GITHUB_ACCOUNT_ID.fullmatch(value) for value in maintainer_ids):
+        raise ValueError("Use numeric GitHub account IDs for Arena maintainers.")
+    if maintainer_ids and not hosted:
+        raise ValueError("Arena maintainer accounts require GitHub sign-in.")
     if public_origin and auth is None and not public_read_only:
         raise ValueError("GitHub sign-in is required for a public Arena.")
     if public_read_only:
@@ -257,8 +265,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                   if worker["status"] == "evidence-ready"}
         return lambda goal_id, revision: goal_id in active or (goal_id, revision) in review
 
-    def dispatchable_goal(goal_id, revision=None):
-        goal = board.dispatchable_goal(goal_id, revision)
+    def dispatchable_goal(goal_id, revision=None, *, require_revision=False):
+        goal = board.dispatchable_goal(goal_id, revision, hosted=hosted, require_revision=require_revision)
         source_id = goal.get("source_id")
         issue = None
         if source_id and re.fullmatch(r"(?:website-)?issue-[1-9][0-9]{0,8}", source_id):
@@ -272,6 +280,14 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
             if issue.get("state") != "open" or issue.get("assignees") or closing_pr:
                 raise GoalConflict("This issue is already assigned, in review, or closed on GitHub.")
         return goal, issue
+
+    def validate_pairing(goal_id, revision, approved_at):
+        if revision is None and not hosted:
+            return
+        goal, _ = dispatchable_goal(goal_id, revision, require_revision=True)
+        approval = goal["approval"]
+        if approval and approved_at != approval["approved_at"]:
+            raise GoalConflict("This invitation predates maintainer approval. Copy a new brief before claiming.")
 
     class Handler(BaseHTTPRequestHandler):
         def respond(self, status, mime_type, body, cookie=None, session_cookie=None, *, asset_tag=None):
@@ -375,7 +391,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
             if path == "/api/board":
                 user = auth.user(self.headers.get("Cookie")) if auth else None
                 voter, cookie = self.voter(user)
-                payload = board_payload(board, voter, goal_locked=goal_locks() if voter else None)
+                payload = board_payload(board, voter, goal_locked=goal_locks() if voter else None,
+                                        hosted=hosted, is_maintainer=bool(user and user.id in maintainer_ids))
                 return self.json(HTTPStatus.OK, payload, cookie)
             if path == "/api/access":
                 user = auth.user(self.headers.get("Cookie")) if auth else None
@@ -460,8 +477,21 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 ]})
             match = re.fullmatch(r"/briefs/([a-zA-Z0-9_-]+)\.txt", path)
             if match:
-                goal = next((row for row in board.get()["goals"] if row["id"] == match[1]), None)
+                goal = next((row for row in board.get(hosted=hosted)["goals"] if row["id"] == match[1]), None)
                 if goal:
+                    if goal["approval_required"]:
+                        try:
+                            revisions = parse_qs(url.query, keep_blank_values=True, max_num_fields=4).get("revision")
+                            revision = None
+                            if revisions is not None:
+                                if len(revisions) != 1 or not re.fullmatch(r"[1-9][0-9]{0,18}", revisions[0]):
+                                    raise ValueError("Choose a valid goal revision.")
+                                revision = int(revisions[0])
+                            goal = board.dispatchable_goal(goal["id"], revision, hosted=hosted)
+                        except GoalConflict as error:
+                            return self.json(HTTPStatus.CONFLICT, {"error": str(error)})
+                        except ValueError as error:
+                            return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
                     source_id = goal.get("source_id")
                     issue = None
                     if source_id and re.fullmatch(r"(?:website-)?issue-[1-9][0-9]{0,8}", source_id):
@@ -515,7 +545,7 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                         return self.json(HTTPStatus.UNAUTHORIZED, {"error": "A worker credential is required."})
                     payload = self.read_json()
                     with assignment_lock:
-                        result = workers.report(token, payload, validate_task=dispatchable_goal)
+                        result = workers.report(token, payload, validate_task=validate_pairing)
                     return self.json(HTTPStatus.OK, result)
                 except WorkerError as error:
                     return self.json(error.status, {"error": str(error)})
@@ -567,6 +597,7 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 except ValueError as error:
                     return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             voter, cookie = self.voter(user)
+            maintainer_id = user.id if user and user.id in maintainer_ids else None
             if path == "/api/issue-claims/invite":
                 try:
                     return self.json(HTTPStatus.CREATED, issue_claims.invite(voter, self.read_json()), cookie)
@@ -578,11 +609,13 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 try:
                     payload = self.read_json()
                     with assignment_lock:
-                        goal, issue = dispatchable_goal(payload.get("goal_id"), payload.get("revision"))
+                        goal, issue = dispatchable_goal(payload.get("goal_id"), payload.get("revision"),
+                                                        require_revision=True)
                         brief = goal_brief(goal, issue)
                         invite = workers.invite(goal["id"], owner=payload.get("owner"),
                                                 owner_github=user.login if user else None,
-                                                revision=goal["revision"], brief=brief)
+                                                revision=goal["revision"], brief=brief,
+                                                approved_at=goal["approval"]["approved_at"] if goal["approval"] else None)
                     return self.json(HTTPStatus.CREATED, {**invite, "brief": brief}, cookie)
                 except WorkerError as error:
                     return self.json(error.status, {"error": str(error)})
@@ -642,18 +675,20 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                                             payload.get("description"), payload.get("evidence"), issue=issue,
                                             source=source, queued=payload.get("queued", False),
                                             author_login=editor_login, roadmap=payload.get("roadmap", ""),
-                                            goal_type=payload.get("goal_type"))
+                                            goal_type=payload.get("goal_type"), hosted=hosted)
                 elif path in {"/api/goals/edit", "/api/goals/queue"}:
                     with assignment_lock:
                         if path == "/api/goals/queue":
                             board.set_goal_queued(voter, payload.get("id"), payload.get("queued"),
-                                                  revision=payload.get("revision"), editor_login=editor_login)
+                                                  revision=payload.get("revision"), editor_login=editor_login,
+                                                  hosted=hosted, maintainer_id=maintainer_id,
+                                                  goal_locked=goal_locks() if hosted else None)
                         else:
                             board.edit_goal(voter, payload.get("id"), payload.get("title"), payload.get("category"),
                                             payload.get("description"), payload.get("evidence"),
                                             queued=payload.get("queued"), revision=payload.get("revision"),
                                             goal_locked=goal_locks(), editor_login=editor_login,
-                                            roadmap=payload.get("roadmap"))
+                                            roadmap=payload.get("roadmap"), hosted=hosted)
                 elif path == "/api/directions/delete":
                     if cookie is not None:
                         raise PermissionError("Use the browser that posted this comment to delete it.")
@@ -679,7 +714,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)}, cookie)
             except KeyError:
                 return self.json(HTTPStatus.NOT_FOUND, {"error": "This goal or direction is no longer available."}, cookie)
-            self.json(HTTPStatus.OK, board_payload(board, voter, created, goal_locked=goal_locks()), cookie)
+            self.json(HTTPStatus.OK, board_payload(board, voter, created, goal_locked=goal_locks(),
+                                                  hosted=hosted, is_maintainer=maintainer_id is not None), cookie)
 
     return Handler
 
@@ -700,6 +736,8 @@ def main():
     parser.add_argument("--github-client-id-file", type=Path)
     parser.add_argument("--github-client-secret-file", type=Path)
     parser.add_argument("--github-issue-writes", action="store_true", help="Use a GitHub App user session for issue writes.")
+    parser.add_argument("--maintainer-github-id", action="append", default=[], metavar="ID",
+                        help="Allow this GitHub account to approve native goals. Repeat for additional maintainers.")
     args = parser.parse_args()
     if args.frontend_dir is not None and not (args.frontend_dir / "index.html").is_file():
         parser.error("--frontend-dir must point to the PhyslibArena public/ directory containing index.html.")
@@ -713,6 +751,10 @@ def main():
         parser.error("Provide --public-origin, --github-client-id-file and --github-client-secret-file for public use.")
     if args.github_issue_writes and not args.public_origin:
         parser.error("GitHub issue writes require the GitHub App sign-in configuration.")
+    if args.maintainer_github_id and (args.public_read_only or not all(auth_options)):
+        parser.error("--maintainer-github-id requires GitHub sign-in.")
+    if any(not GITHUB_ACCOUNT_ID.fullmatch(value) for value in args.maintainer_github_id):
+        parser.error("--maintainer-github-id must be a numeric GitHub account ID.")
     args.database.parent.mkdir(parents=True, exist_ok=True)
     auth = None
     if args.public_origin and not args.public_read_only:
@@ -726,7 +768,7 @@ def main():
         handler = make_handler(
             Board(args.database), ActivityFeed(cache_path=args.database.with_name("activity-cache.json")),
             frontend_dir=args.frontend_dir, auth=auth, public_origin=args.public_origin, cookie_path=args.cookie_path,
-            preview_writes=not args.public_read_only,
+            preview_writes=not args.public_read_only, maintainer_ids=args.maintainer_github_id,
         )
     except ValueError as error:
         parser.error(str(error))

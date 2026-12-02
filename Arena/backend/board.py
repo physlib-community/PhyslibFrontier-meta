@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS goal_revisions (
     editor_login TEXT,
     PRIMARY KEY (goal_id, revision)
 );
+CREATE TABLE IF NOT EXISTS goal_approvals (
+    goal_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    approver_github_id TEXT NOT NULL,
+    approver_login TEXT NOT NULL,
+    approved_at TEXT NOT NULL,
+    PRIMARY KEY (goal_id, revision),
+    FOREIGN KEY (goal_id, revision) REFERENCES goal_revisions(goal_id, revision)
+);
 CREATE TABLE IF NOT EXISTS votes (
     kind TEXT NOT NULL CHECK (kind IN ('goal', 'direction')),
     target_id TEXT NOT NULL,
@@ -91,6 +100,15 @@ SNAPSHOT_GOAL_REVISION = '''
            source_id, issue_number, queued, ?, ?
     FROM goals
 '''
+
+CURRENT_APPROVAL_JOIN = '''
+    LEFT JOIN goal_approvals AS approval
+        ON approval.goal_id = goals.id AND approval.revision = goals.revision
+'''
+
+CURRENT_GOAL = '''
+    SELECT goals.*, approval.approver_login, approval.approved_at FROM goals
+''' + CURRENT_APPROVAL_JOIN + ' WHERE goals.id = ?'
 
 
 def checked_text(value: str, name: str, limit: int, *, optional: bool = False) -> str:
@@ -126,6 +144,21 @@ def check_ready(description: str, evidence: str) -> None:
 def check_revision(revision: int | None) -> None:
     if revision is not None and (type(revision) is not int or not 1 <= revision <= 2**63 - 1):
         raise ValueError('Choose a valid goal revision.')
+
+
+def approval_required(row: sqlite3.Row, hosted: bool) -> bool:
+    return hosted and not row['source_id'] and row['issue_number'] is None
+
+
+def queued_for_dispatch(row: sqlite3.Row, needs_approval: bool) -> bool:
+    return bool(row['queued'] and (not needs_approval or row['approved_at'] is not None))
+
+
+def approval_details(row: sqlite3.Row) -> dict | None:
+    if row['approved_at'] is None:
+        return None
+    return {'revision': row['revision'], 'approver_login': row['approver_login'],
+            'approved_at': row['approved_at']}
 
 
 def upvoter_names(logins: str | None) -> list[str]:
@@ -233,7 +266,7 @@ class Board:
         conn.execute('PRAGMA foreign_keys = ON')
         return conn
 
-    def get(self, voter: str | None = None, *, goal_locked=None) -> dict:
+    def get(self, voter: str | None = None, *, goal_locked=None, hosted=False, is_maintainer=False) -> dict:
         if voter is not None:
             voter = checked_text(voter, 'Voter', 128)
         with closing(self.connect()) as conn, conn:
@@ -278,25 +311,34 @@ class Board:
                 })
             goals = []
             for row in conn.execute('''
-                SELECT goals.*, goal_revisions.saved_at AS created_at
+                SELECT goals.*, goal_revisions.saved_at AS created_at, approval.approver_login, approval.approved_at
                 FROM goals LEFT JOIN goal_revisions
                     ON goal_revisions.goal_id = goals.id AND goal_revisions.revision = 1
-                ORDER BY goals.rowid
-            '''):
+            ''' + CURRENT_APPROVAL_JOIN + ' ORDER BY goals.rowid'):
                 owns_goal = voter is not None and row['author_voter'] == voter
-                can_edit_community = (voter is not None and (row['queued'] or row['source_workspace'])
-                                      and goal_locked is not None and not goal_locked(row['id'], row['revision']))
+                needs_approval = approval_required(row, hosted)
+                queued = queued_for_dispatch(row, needs_approval)
+                locked = goal_locked is not None and goal_locked(row['id'], row['revision'])
+                can_edit_community = (voter is not None and (queued or row['source_workspace'])
+                                      and goal_locked is not None and not locked)
+                can_approve = needs_approval and is_maintainer and not owns_goal and not queued
+                can_manage_queue = owns_goal
+                if needs_approval:
+                    can_manage_queue = (owns_goal or is_maintainer) and not locked if queued else can_approve
                 goals.append({
                     **dispatch_fields(row),
                     **({'goal_types': [row['goal_type']]} if row['goal_type'] else {}),
                     'prs': json.loads(row['prs']),
                     'status': row['status'],
-                    'queued': bool(row['queued']),
+                    'queued': queued,
                     'source_workspace': bool(row['source_workspace']),
                     'author_login': row['author_login'],
                     'created_at': row['created_at'],
-                    'can_edit': owns_goal or can_edit_community,
-                    'can_manage_queue': owns_goal,
+                    'can_edit': (owns_goal or can_edit_community) and not (needs_approval and queued and locked),
+                    'can_manage_queue': can_manage_queue,
+                    'approval_required': needs_approval,
+                    'can_approve': can_approve,
+                    'approval': approval_details(row),
                     'upvotes': upvotes.get(row['id'], 0),
                     'upvoters': upvoters.get(row['id'], []),
                     **tallies.get(('goal', row['id']), no_votes),
@@ -327,13 +369,16 @@ class Board:
         goal_id = checked_text(goal_id, 'Goal', 128)
         with closing(self.connect()) as conn:
             rows = conn.execute('''
-                SELECT goal_id AS id, * FROM goal_revisions WHERE goal_id = ? ORDER BY revision DESC
+                SELECT saved.goal_id AS id, saved.*, approval.approver_login, approval.approved_at
+                FROM goal_revisions AS saved LEFT JOIN goal_approvals AS approval
+                    ON approval.goal_id = saved.goal_id AND approval.revision = saved.revision
+                WHERE saved.goal_id = ? ORDER BY saved.revision DESC
             ''', (goal_id,)).fetchall()
         if not rows:
             raise KeyError(goal_id)
         return [
-            {**dispatch_fields(row), 'queued': bool(row['queued']), 'saved_at': row['saved_at'],
-             'editor_login': row['editor_login']}
+            {**dispatch_fields(row), 'queued': bool(row['queued'] or row['approved_at']), 'saved_at': row['saved_at'],
+             'editor_login': row['editor_login'], 'approval': approval_details(row)}
             for row in rows
         ]
 
@@ -354,19 +399,36 @@ class Board:
         saved_at = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
         conn.execute(SNAPSHOT_GOAL_REVISION + ' WHERE id = ?', (saved_at, editor_login, goal_id))
 
-    def dispatchable_goal(self, goal_id: str, revision: int | None = None) -> dict:
+    def dispatchable_goal(self, goal_id: str, revision: int | None = None, *, hosted=False,
+                          require_revision=False) -> dict:
         """Return the current approved text for a queued goal, without board discussion."""
         goal_id = checked_text(goal_id, 'Goal', 128)
         check_revision(revision)
-        with closing(self.connect()) as conn:
-            row = conn.execute('SELECT * FROM goals WHERE id = ?', (goal_id,)).fetchone()
-        if row is None:
-            raise KeyError(goal_id)
-        if not row['queued']:
-            raise GoalConflict('This goal is not queued for agents.')
-        if revision is not None and row['revision'] != revision:
-            raise GoalConflict('This goal changed. Load the latest revision before copying.')
-        return dispatch_fields(row)
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN')
+            row = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+            if row is None:
+                raise KeyError(goal_id)
+            needs_approval = approval_required(row, hosted)
+            if needs_approval and require_revision and revision is None:
+                raise ValueError('Choose the approved goal revision before dispatching.')
+            if not queued_for_dispatch(row, needs_approval):
+                raise GoalConflict('This goal needs maintainer approval before dispatch.' if needs_approval
+                                   else 'This goal is not queued for agents.')
+            if revision is not None and row['revision'] != revision:
+                raise GoalConflict('This goal changed. Load the latest revision before copying.')
+            if needs_approval:
+                return {**self._reviewed_goal(conn, row), 'approval': approval_details(row)}
+            return {**dispatch_fields(row), 'approval': None}
+
+    @staticmethod
+    def _reviewed_goal(conn: sqlite3.Connection, current: sqlite3.Row) -> dict:
+        saved = conn.execute('''
+            SELECT goal_id AS id, * FROM goal_revisions WHERE goal_id = ? AND revision = ?
+        ''', (current['id'], current['revision'])).fetchone()
+        if saved is None or dispatch_fields(saved) != dispatch_fields(current):
+            raise GoalConflict('The goal no longer matches its saved revision.')
+        return dispatch_fields(saved)
 
     def issue_upvotes(self) -> dict[int, int]:
         with closing(self.connect()) as conn:
@@ -480,7 +542,7 @@ class Board:
     def propose(self, voter: str, title: str, category: str, description: str, evidence: str,
                 *, issue: tuple[int, str, str] | None = None, source: tuple[str, str, str] | None = None,
                 queued: bool = False, author_login: str | None = None, source_workspace: bool = False,
-                roadmap: str = '', goal_type: str | None = None) -> str:
+                roadmap: str = '', goal_type: str | None = None, hosted=False) -> str:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
         fields = goal_fields(title, category, description, evidence, source_backed=issue is not None or source is not None)
@@ -489,6 +551,8 @@ class Board:
             raise ValueError('Choose a valid goal type.')
         check_queued(queued)
         if queued:
+            if hosted and issue is None and source is None:
+                raise PermissionError('A maintainer must approve the saved goal before queuing it.')
             check_ready(fields[2], fields[3])
         issue_number, source_label, source_url = issue if issue is not None else (None, None, None)
         source_id = f'issue-{issue_number}' if issue_number is not None else None
@@ -528,7 +592,7 @@ class Board:
 
     def edit_goal(self, voter: str, goal_id: str, title: str, category: str, description: str, evidence: str,
                   *, queued: bool | None = None, revision: int | None = None, goal_locked=None,
-                  editor_login: str | None = None, roadmap: str | None = None) -> None:
+                  editor_login: str | None = None, roadmap: str | None = None, hosted=False) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         if roadmap is not None:
@@ -538,29 +602,38 @@ class Board:
             check_queued(queued)
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute('SELECT * FROM goals WHERE id = ?', (goal_id,)).fetchone()
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
             if current is None:
                 raise KeyError(goal_id)
             fields = goal_fields(title, category, description, evidence, source_backed=bool(current['source_id']))
-            is_queued = bool(current['queued'])
+            needs_approval = approval_required(current, hosted)
+            is_queued = queued_for_dispatch(current, needs_approval)
             next_queued = is_queued if queued is None else queued
-            if current['author_voter'] != voter:
+            owns_goal = current['author_voter'] == voter
+            if not owns_goal:
                 if not (is_queued or current['source_workspace']) or goal_locked is None:
                     raise PermissionError('Only the author can edit this draft.')
                 if next_queued != is_queued:
                     raise PermissionError('Only the author can pause or queue this goal.')
+            if (not owns_goal or (needs_approval and is_queued)) and goal_locked is not None:
                 if goal_locked(goal_id, current['revision']):
                     raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
-            if (is_queued or current['source_workspace']) and revision is None:
+            if (needs_approval or is_queued or current['source_workspace']) and revision is None:
                 raise ValueError('Choose the current goal revision before saving.')
             self._check_current_revision(current, revision)
+            if needs_approval and next_queued and not is_queued:
+                raise PermissionError('A maintainer must approve the saved goal before queuing it.')
             if is_queued and not next_queued:
+                if needs_approval:
+                    raise GoalConflict('The queue status changed. Load the current revision before saving.')
                 raise ValueError('Use Pause to remove this goal from the queue.')
-            if next_queued:
+            if next_queued and not needs_approval:
                 check_ready(fields[2], fields[3])
             previous_fields = (current['title'], current['category'], current['description'], current['evidence'])
             next_roadmap = current['roadmap'] if roadmap is None else roadmap
-            if fields != previous_fields or next_roadmap != current['roadmap'] or next_queued != current['queued']:
+            if fields != previous_fields or next_roadmap != current['roadmap'] or next_queued != is_queued:
+                if needs_approval:
+                    next_queued = False
                 conn.execute('''
                     UPDATE goals SET title = ?, category = ?, description = ?, evidence = ?, roadmap = ?,
                         queued = ?, revision = revision + 1
@@ -570,24 +643,47 @@ class Board:
                 self._save_revision(conn, goal_id, editor_login, promoted_by=promoter)
 
     def set_goal_queued(self, voter: str, goal_id: str, queued: bool, *, revision: int | None = None,
-                        editor_login: str | None = None) -> None:
+                        editor_login: str | None = None, hosted=False, maintainer_id: str | None = None,
+                        goal_locked=None) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         check_queued(queued)
         check_revision(revision)
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute('SELECT * FROM goals WHERE id = ?', (goal_id,)).fetchone()
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
             if current is None:
                 raise KeyError(goal_id)
-            if current['author_voter'] != voter:
+            needs_approval = approval_required(current, hosted)
+            owns_goal = current['author_voter'] == voter
+            if needs_approval:
+                if queued and (maintainer_id is None or owns_goal):
+                    raise PermissionError('A maintainer other than the author must approve this goal.')
+                if not queued and not owns_goal and maintainer_id is None:
+                    raise PermissionError('Only the author or a maintainer can pause this goal.')
+                if revision is None:
+                    raise ValueError('Choose the current goal revision before changing the queue.')
+            elif not owns_goal:
                 raise PermissionError('Only the author can pause or queue this goal.')
             self._check_current_revision(current, revision)
+            is_queued = queued_for_dispatch(current, needs_approval)
             if queued:
                 check_ready(current['description'], current['evidence'])
-            if queued != current['queued']:
-                conn.execute('UPDATE goals SET queued = ?, revision = revision + 1 WHERE id = ?', (queued, goal_id))
-                self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
+            if queued == is_queued:
+                return
+            if needs_approval and queued:
+                self._reviewed_goal(conn, current)
+                conn.execute('''
+                    INSERT INTO goal_approvals (goal_id, revision, approver_github_id, approver_login, approved_at)
+                    VALUES (?, ?, ?, ?, ?)
+                ''', (goal_id, revision, maintainer_id, editor_login,
+                      datetime.now(timezone.utc).isoformat(timespec='milliseconds')))
+                conn.execute('UPDATE goals SET queued = 1 WHERE id = ?', (goal_id,))
+                return
+            if needs_approval and goal_locked is not None and goal_locked(goal_id, current['revision']):
+                raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
+            conn.execute('UPDATE goals SET queued = ?, revision = revision + 1 WHERE id = ?', (queued, goal_id))
+            self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 
     def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
                       question_revision: int | None = None, kind: str = 'discussion') -> str:

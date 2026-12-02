@@ -1,4 +1,4 @@
-"""Assemble an Arena release from the two community GitHub branch tips."""
+"""Package a published Frontier-meta branch or the original pair of component branches."""
 
 import argparse
 from io import BytesIO
@@ -32,8 +32,8 @@ def published_commit(repository, branch):
     return commit
 
 
-def export_tree(repository, tree, destination):
-    archive = git(repository, "archive", "--format=tar", tree)
+def export_tree(repository, tree, destination, *paths):
+    archive = git(repository, "archive", "--format=tar", tree, "--", *paths)
     with tarfile.open(fileobj=BytesIO(archive)) as source:
         for member in source:
             relative = PurePosixPath(member.name)
@@ -54,10 +54,13 @@ def export_tree(repository, tree, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="A new release directory")
-    parser.add_argument("--frontend", type=Path, default=ROOT.parent / "PhyslibArena")
-    parser.add_argument("--frontend-branch", default="codex/port-physlib-arena")
-    parser.add_argument("--backend-branch", default="codex/arena-goals-backend")
+    parser.add_argument("--meta-branch", help="Package both components from this published Frontier-meta branch")
+    parser.add_argument("--frontend", type=Path, default=None)
+    parser.add_argument("--frontend-branch", default=None)
+    parser.add_argument("--backend-branch", default=None)
     args = parser.parse_args()
+    if args.meta_branch and any((args.frontend, args.frontend_branch, args.backend_branch)):
+        parser.error("--meta-branch selects both components and cannot be combined with component options")
     output = args.output.absolute()
     if output.exists() or output.is_symlink():
         parser.error(f"Output already exists: {output}")
@@ -65,14 +68,26 @@ def main():
         parser.error(f"Output parent does not exist: {output.parent}")
 
     try:
-        frontend = published_commit(args.frontend, args.frontend_branch)
-        backend = published_commit(ROOT, args.backend_branch)
         with TemporaryDirectory(prefix=".arena-release-", dir=output.parent) as scratch:
             release = Path(scratch) / "release"
             release.mkdir()
-            export_tree(ROOT, backend, release)
-            (release / "public").mkdir()
-            export_tree(args.frontend, f"{frontend}:public", release / "public")
+            if args.meta_branch:
+                repo = Path(git(ROOT, "rev-parse", "--show-toplevel").decode().strip())
+                frontend = backend = published_commit(repo, args.meta_branch)
+                backend_tree = f"{backend}:Arena/backend"
+                files = git(repo, "ls-tree", "-z", "--name-only", backend_tree).decode().split("\0")
+                runtime = [name for name in files if name.endswith(".py") and name != "prepare_release.py"]
+                export_tree(repo, backend_tree, release, *runtime, "pr-additions.json", "contributor-additions.json", "LICENSE")
+                export_tree(repo, f"{frontend}:Arena/public", release / "public")
+                export_tree(repo, f"{frontend}:Arena", release / "licenses", "LICENSE", "LICENSE.physlib-website",
+                            "vendor-navbar/LICENSE*", "vendor-navbar/UPSTREAM.md", "vendor-globe/LICENSE*", "vendor-globe/UPSTREAM.md")
+                (release / ".frontier-revision").write_text(frontend + "\n", encoding="ascii")
+            else:
+                frontend_repo = args.frontend or ROOT.parent / "PhyslibArena"
+                frontend = published_commit(frontend_repo, args.frontend_branch or "codex/port-physlib-arena")
+                backend = published_commit(ROOT, args.backend_branch or "codex/arena-goals-backend")
+                export_tree(ROOT, backend, release)
+                export_tree(frontend_repo, f"{frontend}:public", release / "public")
             if not (release / "server.py").is_file() or not (release / "public" / "index.html").is_file():
                 raise ValueError("The release is missing server.py or public/index.html")
             (release / ".frontend-revision").write_text(frontend + "\n", encoding="ascii")

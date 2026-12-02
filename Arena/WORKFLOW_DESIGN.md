@@ -45,18 +45,18 @@ existing proposal, vote, and direction writes at `/api/goals`, `/api/vote`,
 and `/api/directions`. The intake field named `evidence` holds the prospective
 answer criterion and supporting context. A direction is a mutable, deletable
 comment with a Goal ID. A Goal revision is a saved snapshot of its fields and
-queue flag. A queue toggle creates a revision. A comment or a vote does not.
-Legacy `proposed` and `accepted` values and the author-controlled `queued`
-flag have their existing display meanings. They supply no admission, readiness,
-or scientific review decision. The existing worker invitation and issue claim
+queue flag. In authenticated hosting, approval records the reviewed native
+ticket revision and the maintainer who approved it. Edits and withdrawals
+advance the revision. Comments and votes leave it in place. Local authoring
+retains the beta queue toggle for isolated development. The existing worker invitation and issue claim
 paths use different stores. [Board](backend/board.py) · [API](backend/server.py) ·
 [Worker reports](backend/workers.py) · [Issue claims](backend/issue_claims.py)
 
-The Goals filters use four ticket statuses. A native ticket starts as **draft**. The saved queue flag puts it in **queued**. An active assignment or a current-revision evidence submission puts it **in progress**. An expired agent report alone cannot advance a ticket. For linked GitHub work, a closed issue with a merged closing PR counts as **done**. Native tickets still need a saved completion decision before they can appear under **done**.
+The Goals filters use four ticket statuses. A native ticket starts as **draft**. In authenticated hosting, an independent maintainer’s approval puts the current revision in **queued**. An active assignment or a current-revision evidence submission puts it **in progress**. An expired agent report alone cannot advance a ticket. For linked GitHub work, a closed issue with a merged closing PR counts as **done**. Native tickets still need a saved completion decision before they can appear under **done**.
 
-### Proposed queue approval
+### Queue approval in authenticated hosting
 
-Anyone can propose a draft, discuss it, and vote. One Arena maintainer other than the proposer would approve a specific prompt and roadmap revision to queue it. Votes set priority among queued tickets. An edit to either document before a claim would send the ticket back to draft for approval. The beta still has author-controlled queueing. Maintainer approval requires a server-side role check and a saved approver and revision.
+A signed-in participant proposes a native ticket, discusses its prompt and roadmap, and votes. An operator configures the GitHub account IDs that may approve tickets. A maintainer other than the proposer reviews a particular revision on its roadmap and approves that revision for dispatch. The board records the maintainer’s verified identity and the approval time. A subsequent content edit returns the ticket to draft. Claim issuance and redemption check the approved revision, and an active claim locks the brief. The public PhysCode beta uses the read-only service mode.
 
 ## Collaborate on the physics prompt
 

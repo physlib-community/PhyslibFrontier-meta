@@ -4,19 +4,13 @@ This backend supplies the Physlib Arena data API. It joins the public Physlib an
 
 ## Run the API
 
-Use Python 3.10 or later. The server uses the Python standard library and listens on loopback.
+Use Python 3.10 or later. From the PhyslibFrontier-meta repository root, serve the bundled frontend and API on loopback.
 
 ```sh
-python3 server.py
+python3 Arena/backend/server.py --frontend-dir Arena/public
 ```
 
-Check [health](http://127.0.0.1:8876/healthz) or the [board API](http://127.0.0.1:8876/api/board). The server creates state and public-feed caches under `.local/`. Use `--database /path/to/state/board.sqlite3` to move that state, or `--port` to choose a different port. The local mode supports SQLite writes for review. An optional `ARENA_GITHUB_TOKEN` authenticates upstream reads and enables GraphQL metadata such as linked PRs and additional issue history.
-
-To review the complete application, check out the frontend next to this repository and open [the Arena](http://127.0.0.1:8876/) after running the following command. [Frontend repository](https://github.com/physlib-community/PhyslibArena)
-
-```sh
-python3 server.py --frontend-dir ../PhyslibArena/public
-```
+Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:8876/healthz), and [board API](http://127.0.0.1:8876/api/board). The server creates SQLite state and public-feed caches under `Arena/backend/.local/`. Use `--database /path/to/state/board.sqlite3` to place state in a separate directory or `--port` to choose a different port. The default mode permits local SQLite writes. An optional `ARENA_GITHUB_TOKEN` authenticates upstream reads and makes additional issue and pull request metadata available.
 
 ## Service boundaries
 
@@ -31,26 +25,43 @@ With GitHub sign-in enabled, browser invitations use the Arena session. Agent or
 
 ## Human review and hosting
 
-The current backend preserves the beta's author-controlled queue and revision checks. The [Goals and agent prompts plan](GOALS_PLAN.md) describes maintainer approval of the exact brief before dispatch. The public read-only mode is available for review while that approval path is being developed.
+With GitHub sign-in enabled, a native Arena goal (a goal without a catalog source or linked GitHub issue) needs approval before it enters the agent queue. A signed-in maintainer other than the proposer approves the exact saved revision. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval. Source-backed goals and standalone issue claims use their own queue and claim rules. See the [Goals and agent prompts plan](GOALS_PLAN.md) for the broader scientific review workflow.
 
-Run the public review API behind the same HTTPS origin as the frontend. Use `--public-read-only --public-origin https://your-host`. Forward `/api/*`, `/auth/github/*`, and `/briefs/*` to the API, preserving the request Origin and authorization headers and the response cookies and redirects. At an `/arena/` mount, strip that prefix before forwarding.
+For a controlled sign-in test, use `--public-origin https://your-host`, `--github-client-id-file /path/to/client-id`, and `--github-client-secret-file /path/to/client-secret`. Add `--maintainer-github-id ID` once per authorized maintainer. Use each person's numeric GitHub account ID. The list defaults to empty, so signed-in users can propose goals but nobody can grant a new approval until a reviewer is configured. The proposer needs a different configured maintainer even when the proposer is on the list. Register `https://your-host/auth/github/callback`. At `/arena/`, set `--cookie-path /arena/` and register `https://your-host/arena/auth/github/callback`. Keep credential files and authentication databases in private state.
 
-For a controlled sign-in test, use `--public-origin https://your-host`, `--github-client-id-file /path/to/client-id`, and `--github-client-secret-file /path/to/client-secret`. Register `https://your-host/auth/github/callback`. At `/arena/`, set `--cookie-path /arena/` and register `https://your-host/arena/auth/github/callback`. Add `--github-issue-writes` only for tests expressly authorized to write to GitHub. It requires a GitHub App with Issues read and write access installed on the linked repository, and GitHub applies the signed-in user's permissions. Keep credential files and authentication databases in private state.
+GitHub issue edits have a separate `--github-issue-writes` flag. Enable it only for expressly authorized tests with a GitHub App installed on the linked repository with Issues read and write access. GitHub applies the signed-in user's permissions.
 
-## PhysCode preview releases
+The live PhysCode beta and reviewed instance both use public read-only mode without sign-in or writes. To serve this mode, use `--public-read-only --public-origin https://your-host` without GitHub sign-in or maintainer options. Serve the API behind the same HTTPS origin as the frontend. Forward `/api/*`, `/auth/github/*`, and `/briefs/*`, preserving request Origin and Authorization headers and response cookies and redirects. At an `/arena/` mount, strip that prefix before forwarding. [Beta access](https://physcode.org/arena/api/access) · [Reviewed access](https://physcode.org/arena/reviewed/api/access)
 
-Publish Arena changes to the community review branches before preparing a PhysCode release. The release builder reads both branch tips from GitHub, packages the committed files, and records the exact pair in `.frontend-revision` and `.backend-revision`. Pending edits, local databases, caches, and credential files stay in their existing locations. Use `--frontend-branch` and `--backend-branch` to select different published branches once the project moves off the draft branches. [Frontend review](https://github.com/physlib-community/PhyslibArena/pull/1) · [Backend review](https://github.com/physlib-community/PhyslibArena_goals/pull/1)
+## Package and verify a release
 
-From the Goals checkout next to `PhyslibArena`, build to a new directory and run a read-only smoke test with disposable state.
+From the PhyslibFrontier-meta repository root, stage the published review branch in a new directory. The builder records the packaged commit in `.frontier-revision`, `.frontend-revision`, and `.backend-revision`. Keep the package private because it contains the backend source.
 
 ```sh
-python3 prepare_release.py /tmp/arena-preview-release
-arena_test_state=$(mktemp -d)
-python3 -B /tmp/arena-preview-release/server.py --port 8877 \
-  --database "$arena_test_state/board.sqlite3" --public-read-only \
-  --public-origin https://arena.example.invalid
+arena_release_root=$(mktemp -d)
+python3 Arena/backend/prepare_release.py "$arena_release_root/release" \
+  --meta-branch codex/arena-roadmap-activity &&
+python3 -B Arena/ops/smoke.py --release "$arena_release_root/release"
 ```
 
-Open [the local preview](http://127.0.0.1:8877/) and check the splash, Goals, Activity, and `/healthz`. A prepared release serves its bundled `public/` directory with the existing sidecar command. Keep the release package private because it includes the Goals source.
+Run `python3 -B Arena/ops/smoke.py` to verify the current checkout. Both smoke runs start a writable loopback service, save a question, vote, discussion, worker report, and claim ticket, then back up and restore the three SQLite databases. A second loopback instance serves the restored board and brief, checks the HTML, JavaScript, and CSS bytes, and rejects a write in read-only mode. The smoke test uses temporary state and makes its HTTP requests over loopback. Live upstream feeds and OAuth require their own checks.
 
-For an approved activation, copy the complete package into a new root-owned release directory under `/opt/physlib-arena/releases/` on PhysCode. Verify it on a separate loopback port with disposable state before repointing `/opt/physlib-arena/current`. Restart only `physlib-arena.service`. The unit keeps its read-only flags and persistent SQLite at `/var/lib/physlib-arena/board.sqlite3`. Check public `/arena/healthz`, `/arena/api/access`, and the page and versioned assets against the recorded frontend revision. Roll back by restoring the previous release pointer and restarting the same unit. [Hosted preview](https://physcode.org/arena/)
+PhysCode routes `/arena/` and `/arena/roadmap-preview/` to the read-only roadmap beta, which uses its own sample state. `/arena/reviewed/` serves reviewed Frontier-meta `main` on loopback port 8111. Its host sync timer manages `/opt/physlib-arena/current` and the service uses `/var/lib/physlib-arena/board.sqlite3`. For a rollout, confirm the route, unit, database, and revision on the host before selecting the release. Check health, access flags, and served assets after activation. Pause the applicable sync timer and wait for a running sync to finish before a manual rollback. If the release changes the SQLite schema, verify the previous release against a fresh restore before routing traffic to it. [Roadmap beta health](https://physcode.org/arena/healthz) · [Reviewed Arena access](https://physcode.org/arena/reviewed/api/access)
+
+## Back up and restore SQLite
+
+Stop the Arena service and any other process writing its SQLite state first. The backend keeps board, worker, and issue-claim records in three separate databases. Stopping writers makes the three snapshots represent the same point in time.
+
+Run from the repository root. Set `arena_state_db` to the stopped service’s `--database` value and use a new directory in an operator-controlled private location for the backup. A local recovery exercise can use the paths below after stopping the checkout’s server.
+
+```sh
+arena_state_db=Arena/backend/.local/board.sqlite3
+arena_recovery_root=$(mktemp -d)
+python3 Arena/ops/state.py backup "$arena_state_db" "$arena_recovery_root/backup" &&
+python3 Arena/ops/state.py restore "$arena_recovery_root/backup" "$arena_recovery_root/restored" &&
+python3 -B Arena/backend/server.py --frontend-dir Arena/public --port 8877 \
+  --database "$arena_recovery_root/restored/${arena_state_db##*/}" \
+  --public-read-only --public-origin https://arena.example.invalid
+```
+
+Check [the recovered board](http://127.0.0.1:8877/api/board) and known briefs. The backup uses SQLite’s snapshot API to include committed WAL contents. Restore checks the manifest’s SHA-256 digests and SQLite integrity. Both commands require a new destination directory and use owner-only permissions. The bundle contains the board, worker and issue-claim data, which can include private records and credential hashes. Store it privately. GitHub client credential files, `github-auth.sqlite3` and its session tokens, and upstream caches stay outside the bundle. A restored instance with GitHub sign-in needs its separately managed configuration and fresh sessions.

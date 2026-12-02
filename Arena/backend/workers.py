@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS worker_pairings (
     owner TEXT,
     owner_github TEXT,
     revision INTEGER,
-    brief TEXT
+    brief TEXT,
+    approved_at TEXT
 );
 CREATE INDEX IF NOT EXISTS worker_pairings_by_expiry ON worker_pairings(expires_at);
 CREATE TABLE IF NOT EXISTS oracle_workers (
@@ -167,7 +168,8 @@ class Workers:
             conn.executescript(SCHEMA)
             conn.execute('BEGIN IMMEDIATE')
             for table, columns in (
-                ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'brief': 'TEXT'}),
+                ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER',
+                                     'brief': 'TEXT', 'approved_at': 'TEXT'}),
                 ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL'}),
             ):
                 existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
@@ -190,7 +192,7 @@ class Workers:
         return conn
 
     def invite(self, goal_id: str, *, owner: str | None = None, owner_github: str | None = None, revision: int | None = None,
-               brief: str | None = None) -> dict:
+               brief: str | None = None, approved_at: str | None = None) -> dict:
         if not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id):
             raise WorkerError('Choose an Arena goal.')
         if owner_github is not None and (not isinstance(owner_github, str) or not GITHUB_LOGIN.fullmatch(owner_github)):
@@ -206,9 +208,10 @@ class Workers:
             conn.execute('DELETE FROM worker_pairings WHERE expires_at <= ?', (now,))
             self._check_active_assignment(conn, goal_id, revision, now)
             conn.execute('''
-                INSERT INTO worker_pairings (code_hash, goal_id, expires_at, owner, owner_github, revision, brief)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief))
+                INSERT INTO worker_pairings
+                    (code_hash, goal_id, expires_at, owner, owner_github, revision, brief, approved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief, approved_at))
         return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at)}
 
     def _check_active_assignment(self, conn: sqlite3.Connection, goal_id: str, revision: int | None,
@@ -248,8 +251,8 @@ class Workers:
                 if 'name' not in changes:
                     raise WorkerError('Enter a worker name to pair.')
                 goal_id, revision = pairing['goal_id'], pairing['revision']
-                if revision is not None and validate_task is not None:
-                    validate_task(goal_id, revision)
+                if validate_task is not None:
+                    validate_task(goal_id, revision, pairing['approved_at'])
                 self._check_active_assignment(conn, goal_id, revision, now)
                 credential = _secret('worker')
                 worker_id = secrets.token_hex(12)

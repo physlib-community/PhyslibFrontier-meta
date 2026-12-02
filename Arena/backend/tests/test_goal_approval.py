@@ -1,0 +1,331 @@
+"""Exercise the native approval and worker handoff through Arena's HTTP API."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from threading import Barrier, Thread
+from types import SimpleNamespace
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from board import Board
+from github_auth import GithubAuth, PROFILE_URL, TOKEN_URL
+from server import goal_brief, make_handler
+from workers import Workers
+
+
+ORIGIN = "https://arena.invalid"
+AUTHOR = (90000000000000000001, "arena-fixture-author")
+MAINTAINER = (90000000000000000002, "arena-fixture-reviewer")
+REVIEWER = (90000000000000000003, "arena-fixture-second-reviewer")
+PARTICIPANT = (90000000000000000004, "arena-fixture-participant")
+MAINTAINERS = tuple(str(account[0]) for account in (AUTHOR, MAINTAINER, REVIEWER))
+FIELDS = {
+    "title": "Check the conformal limit", "category": "Physics",
+    "description": "Compare the two normalizations.",
+    "evidence": "Give a derivation and check the special case.",
+    "roadmap": "Start from the Ward identity.",
+}
+
+
+class GoalApprovalTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name)
+        self.database = self.path / "board.sqlite3"
+        self.workers_db = self.path / "board-workers.sqlite3"
+
+    def auth(self, account=None):
+        def provider(request):
+            if account is not None:
+                if request.full_url == TOKEN_URL:
+                    return {"access_token": "mock-provider-token"}
+                if request.full_url == PROFILE_URL:
+                    return dict(zip(("id", "login"), account))
+            self.fail(f"Unexpected mock profile request to {request.full_url}")
+
+        return GithubAuth(self.path / "auth.sqlite3", "fixture_client", "fixture_client_secret",
+                          ORIGIN, "/", request=provider)
+
+    def session(self, account):
+        auth = self.auth(account)
+        location, flow_cookie = auth.start()
+        state, = parse_qs(urlsplit(location).query)["state"]
+        _, session_cookie = auth.complete(flow_cookie.split(";", 1)[0], state, "mock-code")
+        return session_cookie.split(";", 1)[0]
+
+    @contextmanager
+    def serve(self, *, maintainer_ids=MAINTAINERS, read_only=False):
+        task_sources = SimpleNamespace(assigned_issues=lambda: {"github_assigned": []})
+        github_sources = SimpleNamespace(get=lambda: {})
+        handler = make_handler(Board(self.database), None, auth=None if read_only else self.auth(),
+                               public_origin=ORIGIN, preview_writes=not read_only,
+                               maintainer_ids=() if read_only else maintainer_ids,
+                               task_sources=task_sources, github_sources=github_sources)
+
+        class QuietHandler(handler):
+            def log_message(self, *args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def request(path, payload=None, *, cookie=None, token=None):
+                headers = {"Origin": ORIGIN}
+                if cookie is not None:
+                    headers["Cookie"] = cookie
+                if token is not None:
+                    headers["Authorization"] = f"Bearer {token}"
+                with closing(HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as connection:
+                    if payload is None:
+                        connection.request("GET", path, headers=headers)
+                    else:
+                        headers["Content-Type"] = "application/json"
+                        connection.request("POST", path, json.dumps(payload).encode(), headers)
+                    response = connection.getresponse()
+                    body = response.read().decode()
+                    if response.headers.get_content_type() == "application/json":
+                        body = json.loads(body)
+                    return response.status, body
+
+            try:
+                yield request
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_approval_is_separate_from_editing_discussion_and_votes(self):
+        author = self.session(AUTHOR)
+        maintainer = self.session(MAINTAINER)
+        participant = self.session(PARTICIPANT)
+        with self.serve() as request:
+            self.assertEqual(request("/api/goals", {**FIELDS, "queued": True}, cookie=author)[0], 403)
+            status, response = request("/api/goals", FIELDS, cookie=author)
+            self.assertEqual(status, 200, response)
+            goal_id = response["created"]
+            draft, = response["goals"]
+            self.assertTrue(draft["approval_required"])
+            self.assertFalse(draft["can_approve"])
+            self.assertFalse(draft["can_manage_queue"])
+            self.assertFalse(draft["queued"])
+            self.assertIsNone(draft["approval"])
+
+            queue = {"id": goal_id, "queued": True, "revision": 1}
+            self.assertEqual(request("/api/goals/queue", queue)[0], 401)
+            for session in (author, participant):
+                self.assertEqual(request("/api/goals/queue", queue, cookie=session)[0], 403)
+            self.assertEqual(request("/api/goals/queue", {**queue, "revision": None}, cookie=maintainer)[0], 400)
+            self.assertEqual(request("/api/goals/edit", {**FIELDS, "id": goal_id}, cookie=author)[0], 400)
+            self.assertEqual(request("/api/goals/edit", {**FIELDS, **queue}, cookie=author)[0], 403)
+            status, response = request("/api/board", cookie=maintainer)
+            self.assertEqual(status, 200)
+            self.assertTrue(response["goals"][0]["can_approve"])
+            self.assertFalse(response["goals"][0]["can_edit"])
+
+            brief_path = f"/briefs/{goal_id}.txt"
+            invite = {"goal_id": goal_id, "revision": 1}
+            self.assertEqual(request(brief_path)[0], 409)
+            self.assertEqual(request("/api/workers/invite", invite, cookie=participant)[0], 409)
+            new_prompt = "Derive the normalization from the Ward identity."
+            status, response = request("/api/goals/edit", {
+                **FIELDS, "id": goal_id, "revision": 1, "description": new_prompt,
+            }, cookie=author)
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["goals"][0]["revision"], 2)
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 409)
+
+            status, response = request("/api/goals/queue", {**queue, "revision": 2}, cookie=maintainer)
+            self.assertEqual(status, 200, response)
+            approved, = response["goals"]
+            self.assertTrue(approved["queued"])
+            self.assertFalse(approved["can_approve"])
+            self.assertEqual(approved["revision"], 2)
+            self.assertEqual(approved["votes"], 0)
+            approval = approved["approval"]
+            self.assertEqual(approval["revision"], 2)
+            self.assertEqual(approval["approver_login"], MAINTAINER[1])
+            self.assertTrue(approval["approved_at"])
+
+            status, response = request("/api/directions", {
+                "goal_id": goal_id, "question_revision": 2, "text": "Check the normalization convention.",
+            }, cookie=participant)
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["goals"][0]["approval"], approval)
+            status, response = request("/api/vote", {"kind": "goal", "id": goal_id, "value": 1}, cookie=participant)
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["goals"][0]["approval"], approval)
+            self.assertEqual(response["goals"][0]["upvoters"], [PARTICIPANT[1]])
+            self.assertEqual(request(brief_path + "?revision=1")[0], 409)
+            self.assertEqual(request(brief_path + "?revision=2"), (200, approved["brief"]))
+            self.assertEqual(request("/api/workers/invite", {"goal_id": goal_id}, cookie=participant)[0], 400)
+            status, pending = request("/api/workers/invite", {**invite, "revision": 2}, cookie=participant)
+            self.assertEqual(status, 201)
+            self.assertEqual(pending["brief"], approved["brief"])
+
+            status, response = request("/api/goals/edit", {
+                **FIELDS, "id": goal_id, "revision": 2, "queued": True, "description": new_prompt,
+                "roadmap": "Use the Ward identity, then take the conformal limit.",
+            }, cookie=participant)
+            self.assertEqual(status, 200, response)
+            current, = response["goals"]
+            self.assertEqual(current["revision"], 3)
+            self.assertFalse(current["queued"])
+            self.assertIsNone(current["approval"])
+            self.assertEqual(current["directions"][0]["question_revision"], 2)
+            self.assertEqual(request("/api/workers/report", {"name": "Test worker"}, token=pending["pairing_code"])[0], 409)
+            self.assertEqual(request(brief_path)[0], 409)
+
+            status, response = request("/api/goals/queue", {**queue, "revision": 3}, cookie=maintainer)
+            self.assertEqual(status, 200, response)
+            approved_again, = response["goals"]
+            self.assertEqual(approved_again["approval"]["revision"], 3)
+            status, fresh = request("/api/workers/invite", {**invite, "revision": 3}, cookie=participant)
+            self.assertEqual(status, 201)
+
+        with self.serve() as request:
+            status, response = request(f"/api/goals/revisions?id={goal_id}")
+            self.assertEqual(status, 200)
+            latest, previous, initial = response["revisions"]
+            self.assertEqual(latest["approval"], approved_again["approval"])
+            self.assertEqual(latest["editor_login"], PARTICIPANT[1])
+            self.assertEqual(previous["approval"], approval)
+            self.assertEqual(previous["editor_login"], AUTHOR[1])
+            self.assertIsNone(initial["approval"])
+            self.assertEqual(request("/api/workers/report", {"name": "Stale worker"}, token=pending["pairing_code"])[0], 409)
+            status, claim = request("/api/workers/report", {"name": "Test worker"}, token=fresh["pairing_code"])
+            self.assertEqual(status, 200)
+            self.assertEqual(claim["revision"], 3)
+            self.assertEqual(claim["brief"], approved_again["brief"])
+            self.assertEqual(claim["worker"]["owner_github"], PARTICIPANT[1])
+            self.assertEqual(request("/api/goals/edit", {
+                **FIELDS, "id": goal_id, "revision": 3,
+            }, cookie=author)[0], 409)
+            self.assertEqual(request("/api/goals/queue", {**queue, "queued": False, "revision": 3}, cookie=maintainer)[0], 409)
+            status, response = request("/api/workers/report", {"status": "working", "summary": "Check started."},
+                                       token=claim["token"])
+            self.assertEqual(status, 200)
+            self.assertEqual(response["worker"]["revision"], 3)
+            self.assertEqual(response["worker"]["summary"], "Check started.")
+            self.assertEqual(request("/api/workers/report", {"name": "Duplicate worker"}, token=fresh["pairing_code"])[0], 401)
+
+        with self.serve() as request:
+            status, response = request("/api/workers")
+            self.assertEqual(status, 200)
+            worker, = response["workers"]
+            self.assertEqual((worker["goal_id"], worker["revision"], worker["status"]), (goal_id, 3, "working"))
+            self.assertEqual(response["events"][0]["summary"], "Check started.")
+
+    def test_legacy_queue_and_preapproval_invitations_do_not_authorize_hosted_dispatch(self):
+        board = Board(self.database)
+        goal_id = board.propose("preview-author", **FIELDS, queued=True)
+        workers = Workers(self.workers_db)
+        legacy = board.dispatchable_goal(goal_id, 1)
+        old_invite = workers.invite(goal_id, brief=goal_brief(legacy), revision=1)["pairing_code"]
+        unpinned = workers.invite(goal_id)["pairing_code"]
+        maintainer = self.session(MAINTAINER)
+        queue = {"id": goal_id, "queued": True, "revision": 1}
+
+        with self.serve(read_only=True) as request:
+            status, response = request("/api/board")
+            self.assertEqual(status, 200)
+            self.assertTrue(response["goals"][0]["queued"])
+            self.assertFalse(response["goals"][0]["approval_required"])
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 403)
+            self.assertEqual(request("/api/workers/report", {"name": "Worker"}, token=old_invite)[0], 403)
+
+        with self.serve(maintainer_ids=()) as request:
+            status, response = request("/api/board", cookie=maintainer)
+            self.assertEqual(status, 200)
+            self.assertFalse(response["goals"][0]["queued"])
+            self.assertIsNone(response["goals"][0]["author_login"])
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 403)
+            self.assertEqual(request("/api/workers/report", {"name": "Worker"}, token=old_invite)[0], 409)
+
+        with self.serve() as request:
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 200)
+            self.assertEqual(request("/api/workers/report", {"name": "Worker"}, token=old_invite)[0], 409)
+            self.assertEqual(request("/api/workers/report", {"name": "Worker"}, token=unpinned)[0], 400)
+            with closing(Board(self.database).connect()) as conn:
+                approver, = conn.execute("SELECT approver_github_id FROM goal_approvals").fetchone()
+                self.assertEqual(approver, str(MAINTAINER[0]))
+
+    def test_concurrent_approvals_preserve_the_first_decision_and_pause_retires_the_invitation(self):
+        author = self.session(AUTHOR)
+        maintainer = self.session(MAINTAINER)
+        reviewer = self.session(REVIEWER)
+        participant = self.session(PARTICIPANT)
+        with self.serve() as request:
+            status, response = request("/api/goals", FIELDS, cookie=author)
+            self.assertEqual(status, 200)
+            goal_id = response["created"]
+            queued = {"id": goal_id, "queued": True, "revision": 1}
+            barrier = Barrier(2)
+
+            def approve(cookie):
+                barrier.wait(timeout=5)
+                return request("/api/goals/queue", queued, cookie=cookie)
+
+            with ThreadPoolExecutor(2) as clients:
+                decisions = list(clients.map(approve, (maintainer, reviewer)))
+            approvals = []
+            for status, response in decisions:
+                self.assertEqual(status, 200, response)
+                approvals.append(response["goals"][0]["approval"])
+            self.assertEqual(approvals[0], approvals[1])
+            self.assertIn(approvals[0]["approver_login"], (MAINTAINER[1], REVIEWER[1]))
+
+            invite = {"goal_id": goal_id, "revision": 1}
+            status, old = request("/api/workers/invite", invite, cookie=participant)
+            self.assertEqual(status, 201)
+            pause = {**queued, "queued": False}
+            self.assertEqual(request("/api/goals/queue", pause, cookie=participant)[0], 403)
+            status, response = request("/api/goals/queue", pause, cookie=author)
+            self.assertEqual(status, 200, response)
+            paused, = response["goals"]
+            self.assertFalse(paused["queued"])
+            self.assertEqual(paused["revision"], 2)
+            self.assertEqual(request("/api/goals/queue", queued, cookie=maintainer)[0], 409)
+            self.assertEqual(request("/api/goals/queue", {**queued, "revision": 2}, cookie=maintainer)[0], 200)
+            self.assertEqual(request("/api/workers/report", {"name": "Worker"}, token=old["pairing_code"])[0], 409)
+
+    def test_concurrent_edit_and_approval_leave_the_edited_revision_unapproved(self):
+        author = self.session(AUTHOR)
+        maintainer = self.session(MAINTAINER)
+        with self.serve() as request:
+            status, response = request("/api/goals", FIELDS, cookie=author)
+            self.assertEqual(status, 200)
+            goal_id = response["created"]
+            review = {"id": goal_id, "revision": 1, "queued": True}
+            edit = {**FIELDS, "id": goal_id, "revision": 1, "roadmap": "Use a sharper limiting argument."}
+            barrier = Barrier(2)
+
+            def change(path, payload, cookie):
+                barrier.wait(timeout=5)
+                return request(path, payload, cookie=cookie)
+
+            with ThreadPoolExecutor(2) as clients:
+                approval = clients.submit(change, "/api/goals/queue", review, maintainer)
+                save = clients.submit(change, "/api/goals/edit", edit, author)
+                self.assertIn(approval.result()[0], (200, 409))
+                self.assertEqual(save.result()[0], 200)
+
+            status, response = request("/api/board")
+            self.assertEqual(status, 200)
+            goal, = response["goals"]
+            self.assertEqual(goal["revision"], 2)
+            self.assertEqual(goal["roadmap"], edit["roadmap"])
+            self.assertFalse(goal["queued"])
+            self.assertIsNone(goal["approval"])
+            self.assertEqual(request(f"/briefs/{goal_id}.txt")[0], 409)
+            self.assertEqual(request("/api/goals/edit", edit, cookie=author)[0], 409)
+
+
+if __name__ == "__main__":
+    unittest.main()

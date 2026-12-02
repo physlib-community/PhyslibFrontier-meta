@@ -11,13 +11,11 @@ Initially imported from the exact revisions serving https://physcode.org/arena/:
 - Backend: physlib-community/PhyslibArena_goals, `codex/arena-goals-backend`,
   `bceb86ed1693ad1ce9425698dc13b3a077ce14bc`.
 
-The hosted deployment combines these at `/opt/physlib-arena/current`.
-Credentials, production databases, caches, and local runtime files are excluded.
-Original licenses and vendor attribution are preserved.
-
-The frontend has since been refined for native physics questions and approach
-discussion. The revisions above identify the import baseline, not the current
-frontend tree. See `WORKFLOW_DESIGN.md`.
+These revisions identify the original import. The current PhysCode beta serves
+the combined frontend and backend from Frontier-meta. Its release includes the
+original licenses and vendor attribution. Credentials, production databases and
+caches live outside the repository. See `WORKFLOW_DESIGN.md` for the current
+ticket, discussion, roadmap and agent workflow.
 
 ## Run the combined app
 
@@ -32,7 +30,17 @@ Open http://127.0.0.1:8876/. SQLite state is created locally under
 Public Physlib/GitHub feeds still require internet access. GitHub issue writes
 remain opt-in as described in `backend/README.md`.
 
-The original repository READMEs and release builder describe the previous
-sibling-checkout layout. For this combined layout, pass the frontend path
-explicitly. `backend/prepare_release.py` continues to build from the original
-published repositories; it does not publish edits made in this meta repository.
+## Package the current PhysCode beta
+
+From this checkout, prepare a new directory using the branch that serves both
+`/arena/` and `/arena/roadmap-preview/`:
+
+```sh
+python3 Arena/backend/prepare_release.py /new/release --meta-branch codex/arena-roadmap-activity
+```
+
+The builder resolves the published branch tip once, exports the backend, frontend
+and attribution files from that commit, and records its full SHA in
+`.frontier-revision`. SQLite state lives outside the release directory. Preparing
+the directory leaves the running service alone. The original split-repository
+branch options remain available for older review deployments.
