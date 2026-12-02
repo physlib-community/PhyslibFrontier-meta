@@ -838,11 +838,14 @@ function roadmapArticle(goal, edit, id, href) {
   </article>`;
 }
 
-function ticketPrompt(goal, edit, id) {
+function ticketPrompt(goal, edit, id, roadmapLink) {
   const source = sourceURL(goal.source?.url);
   return `<div class="prompt-body">
     <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Draft prompt</h2>
-      ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
+      <div class="prompt-tools">
+        ${!edit && goal.roadmap ? `<a href="${roadmapLink}">Read roadmap →</a>` : ""}
+        ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
+      </div>
     </div>
     ${edit ? `<form class="goal-edit-form" id="edit-ticket-${id}" data-goal="${id}">
     <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
@@ -876,7 +879,7 @@ function goalDetails(goal) {
   const roadmapLink = `#roadmap/${encodeURIComponent(goal.id)}`;
   return `<div class="goal-details" id="details-${id}">
     <section class="ticket-prompt" aria-labelledby="prompt-${id}">
-    ${ticketPrompt(goal, edit, id)}
+    ${ticketPrompt(goal, edit, id, roadmapLink)}
     <section class="directions" aria-labelledby="discussion-${id}">
       <h2 id="discussion-${id}">Discussion</h2>
       <ul class="direction-list">
