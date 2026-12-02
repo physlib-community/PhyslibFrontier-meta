@@ -1,10 +1,10 @@
 import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=1";
-import { createTicketPickers } from "./issue-picker.js?v=17";
+import { createTicketPickers } from "./issue-picker.js?v=18";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=8";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=15";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=16";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -404,8 +404,9 @@ function openDraft(sourceId, comment) {
   proposalStatus.hidden = true;
   proposalStatus.replaceChildren();
   const submit = proposalForm.querySelector('[type="submit"]');
-  submit.textContent = !followUp ? "Post ticket" :
-    access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
+  if (followUp) {
+    submit.textContent = access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
+  } else submit.textContent = access.required ? "Save draft" : "Post ticket";
   submit.disabled = Boolean(followUp && !access.issue_writes);
   if (followUp) {
     const goal = goals.find((entry) => entry.source_id === sourceId);
@@ -1070,7 +1071,8 @@ function refreshTicketStatus(goal) {
     stage, events: workerEvents, feedState: workerFeedState,
   });
   const section = goalReading.querySelector(".ticket-results");
-  const message = { draft: "This ticket is awaiting queue approval.", "in-progress": "This ticket has been claimed.",
+  const draftMessage = goal.approval_required && !goal.review_submitted_at ? "This ticket is a draft." : "This ticket is awaiting queue approval.";
+  const message = { draft: draftMessage, "in-progress": "This ticket has been claimed.",
     done: "Work on this ticket is complete." }[stage];
   agentPickers.status(section, goal, workerFeedState === "ready" ? message : "Checking assignment availability…");
 }
@@ -1095,7 +1097,7 @@ function updateGoalWorkers(workers, { error = false, events, githubAssigned: ass
     const goal = goals.find(({ id }) => id === openGoal);
     if (goal) {
       refreshTicketStatus(goal);
-      ticketReader.refreshProgress(goal, { view, readOnly: readOnly(), edit: inlineEdit?.id === goal.id ? inlineEdit : null });
+      ticketReader.refreshProgress(goal);
     }
   }
   if (!refreshGoalPipeline()) renderQueue();
@@ -1319,7 +1321,7 @@ function paintBoardUpdate() {
   if (focused && (!focused.id || focused.closest("form"))) {
     if (readingView()) {
       const goal = goals.find(({ id }) => id === openGoal);
-      if (goal) ticketReader.refreshProgress(goal, { readOnly: readOnly(), edit: inlineEdit });
+      if (goal) ticketReader.refreshProgress(goal);
     }
     renderQueue();
     boardPaintPending = true;
@@ -1634,26 +1636,30 @@ document.addEventListener("click", async (event) => {
     document.getElementById(`comment-${id}`)?.querySelector('[data-action="edit-direction"]').focus();
     return;
   }
-  if (action === "toggle-goal-queue") {
+  if (action === "toggle-goal-queue" || action === "submit-goal-review") {
     const goal = goals.find((item) => item.id === id);
     if (!goal || mutating) return;
-    const queued = !goal.queued;
-    const canQueue = queued && goal.approval_required ? goal.can_approve : (goal.can_manage_queue ?? goal.can_edit);
-    if (!canQueue || !canWrite() || (button.dataset.revision && Number(button.dataset.revision) !== goal.revision)) return;
-    if (queued && (!goal.description || !goal.evidence)) {
-      if (goal.approval_required) announce("A prompt and answer criteria are required for approval.");
-      else editInPlace(goal, "", "Add the task and checks before queueing.");
+    const revision = Number(button.dataset.revision);
+    if (revision !== goal.revision) {
+      renderGoals();
+      goalReading.querySelector("[data-ticket-review]")?.focus({ preventScroll: true });
+      announce("This ticket changed. Review the latest revision before continuing.");
       return;
     }
+    const submitting = action === "submit-goal-review";
+    const queued = button.dataset.queued === "true";
+    const canQueue = queued && goal.approval_required ? goal.can_approve : goal.can_manage_queue;
+    if (!(submitting ? goal.can_submit_for_review : canQueue) || !canWrite()) return;
     mutating = button.disabled = true;
     try {
-      const board = await request("api/goals/queue", { id, queued, revision: goal.revision ?? 1 });
+      const board = submitting ? await request("api/goals/submit-for-review", { id, revision }) :
+        await request("api/goals/queue", { id, queued, revision });
       goals = board.goals;
       renderGoals();
-      const focus = button.id ? document.getElementById(button.id) :
-        (goalReading.querySelector('[data-action="toggle-goal-queue"]') ?? goalReading.querySelector(".ticket-progress"));
+      const focus = goalReading.querySelector(`[data-ticket-review] [data-action="${action}"]`) ??
+        goalReading.querySelector("[data-ticket-review]");
       focus?.focus({ preventScroll: true });
-      announce(queued ? (goal.approval_required ? "Revision approved for dispatch." : "Task queued for agents.") : "Task paused.");
+      announce(submitting ? "Submitted for review." : queued ? "Revision approved for dispatch." : "Task paused.");
     } catch (error) {
       announce(error.message);
     } finally {
@@ -1891,14 +1897,15 @@ document.addEventListener("submit", async (event) => {
     try {
       const board = await request("api/goals", { ...data, queued: false });
       goals = board.goals;
+      const draft = goals.find(({ id }) => id === board.created)?.approval_required;
       clearGoalFilters();
       taskSourceFilter.reset();
       proposal.close();
       const url = new URL(location.href);
-      url.hash = `#goal-${board.created}`;
+      url.hash = draft ? `#roadmap/${encodeURIComponent(board.created)}` : `#goal-${board.created}`;
       history.pushState(null, "", url);
       applyLocation();
-      announce("Ticket created for discussion.");
+      announce(draft ? "Draft saved." : "Ticket created for discussion.");
     } catch (error) {
       proposalStatus.hidden = false;
       proposalStatus.textContent = error.message;

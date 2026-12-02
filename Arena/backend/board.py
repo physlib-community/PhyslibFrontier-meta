@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS goal_revisions (
     saved_at TEXT,
     editor_login TEXT,
     sample_editor TEXT,
+    review_submitted_at TEXT,
     PRIMARY KEY (goal_id, revision)
 );
 CREATE TABLE IF NOT EXISTS goal_approvals (
@@ -273,6 +274,8 @@ class Board:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
             if 'roadmap' not in revision_columns:
                 conn.execute("ALTER TABLE goal_revisions ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
+            if 'review_submitted_at' not in revision_columns:
+                conn.execute('ALTER TABLE goal_revisions ADD COLUMN review_submitted_at TEXT')
             # The current text is all that older boards can recover. Its original save time is unknown.
             conn.execute(SNAPSHOT_GOAL_REVISION + '''
                 WHERE NOT EXISTS (
@@ -337,9 +340,12 @@ class Board:
                 })
             goals = []
             for row in conn.execute('''
-                SELECT goals.*, goal_revisions.saved_at AS created_at, approval.approver_login, approval.approved_at
-                FROM goals LEFT JOIN goal_revisions
-                    ON goal_revisions.goal_id = goals.id AND goal_revisions.revision = 1
+                SELECT goals.*, initial.saved_at AS created_at, saved.review_submitted_at,
+                       approval.approver_login, approval.approved_at
+                FROM goals LEFT JOIN goal_revisions AS initial
+                    ON initial.goal_id = goals.id AND initial.revision = 1
+                LEFT JOIN goal_revisions AS saved
+                    ON saved.goal_id = goals.id AND saved.revision = goals.revision
             ''' + CURRENT_APPROVAL_JOIN + ' ORDER BY goals.rowid'):
                 owns_goal = voter is not None and row['author_voter'] == voter
                 needs_approval = approval_required(row, hosted)
@@ -348,6 +354,7 @@ class Board:
                 can_edit_community = (voter is not None and (queued or row['source_workspace'])
                                       and goal_locked is not None and not locked)
                 can_approve = needs_approval and is_maintainer and not owns_goal and not queued
+                review_submitted_at = row['review_submitted_at'] if needs_approval else None
                 can_manage_queue = owns_goal
                 if needs_approval:
                     can_manage_queue = (owns_goal or is_maintainer) and not locked if queued else can_approve
@@ -365,6 +372,8 @@ class Board:
                     'can_manage_queue': can_manage_queue,
                     'approval_required': needs_approval,
                     'can_approve': can_approve,
+                    'can_submit_for_review': needs_approval and owns_goal and not queued and review_submitted_at is None,
+                    'review_submitted_at': review_submitted_at,
                     'approval': approval_details(row),
                     'upvotes': upvotes.get(row['id'], 0),
                     'upvoters': upvoters.get(row['id'], []),
@@ -684,6 +693,30 @@ class Board:
                 ''', (*fields, next_roadmap, next_queued, goal_id))
                 promoter = voter if next_queued and not is_queued else None
                 self._save_revision(conn, goal_id, editor_login, promoted_by=promoter)
+
+    def submit_goal_for_review(self, voter: str, goal_id: str, revision: int | None, *, hosted: bool) -> None:
+        voter = checked_text(voter, 'Voter', 128)
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        if revision is None:
+            raise ValueError('Choose the current ticket revision to submit for review.')
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+            if current is None:
+                raise KeyError(goal_id)
+            if not approval_required(current, hosted) or current['author_voter'] != voter:
+                raise PermissionError('Only the author can submit a native Arena ticket for review.')
+            self._check_current_revision(current, revision)
+            if queued_for_dispatch(current, needs_approval=True):
+                raise GoalConflict('This revision is already approved for dispatch.')
+            if not current['description'].strip() or not current['evidence'].strip():
+                raise ValueError('Add a prompt and answer criteria before submitting for review.')
+            submitted_at = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+            conn.execute('''
+                UPDATE goal_revisions SET review_submitted_at = ?
+                WHERE goal_id = ? AND revision = ? AND review_submitted_at IS NULL
+            ''', (submitted_at, goal_id, revision))
 
     def set_goal_queued(self, voter: str, goal_id: str, queued: bool, *, revision: int | None = None,
                         editor_login: str | None = None, hosted=False, maintainer_id: str | None = None,

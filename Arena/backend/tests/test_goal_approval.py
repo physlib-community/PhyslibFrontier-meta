@@ -114,8 +114,13 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
             moderator = request("/api/profile", cookie=maintainer)[1]
             self.assertEqual(moderator["role"], "Maintainer")
-            self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
+            self.assertEqual(moderator["approvals"], [])
             self.assertEqual(moderator["tasks"], [])
+            status, response = request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)
+            self.assertEqual(status, 200, response)
+            self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
+            moderator = request("/api/profile", cookie=maintainer)[1]
+            self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
             self.assertEqual(request("/api/goals/queue", {"id": goal_id, "queued": True, "revision": 1},
                                      cookie=maintainer)[0], 200)
             status, invitation = request("/api/workers/invite", {"goal_id": goal_id, "revision": 1}, cookie=claimant)
@@ -146,6 +151,59 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request("/api/profile", cookie=impostor)[1]["assignments"], [])
         with self.serve(read_only=True) as request:
             self.assertEqual(request("/api/profile", cookie=maintainer)[0], 401)
+
+    def test_review_submission_belongs_to_the_author_and_saved_revision(self):
+        author = self.session(PARTICIPANT)
+        maintainer = self.session(MAINTAINER)
+        submit_path = "/api/goals/submit-for-review"
+        with self.serve() as request:
+            status, response = request("/api/goals", {**FIELDS, "evidence": ""}, cookie=author)
+            self.assertEqual(status, 200, response)
+            goal_id = response["created"]
+            submit = {"id": goal_id, "revision": 1}
+            self.assertTrue(response["goals"][0]["can_submit_for_review"])
+            self.assertEqual(request(submit_path, submit)[0], 401)
+            self.assertEqual(request(submit_path, submit, cookie=maintainer)[0], 403)
+            self.assertEqual(request(submit_path, {"id": goal_id}, cookie=author)[0], 400)
+            self.assertEqual(request(submit_path, submit, cookie=author)[0], 400)
+
+            status, response = request("/api/goals/edit", {**FIELDS, **submit}, cookie=author)
+            self.assertEqual(status, 200, response)
+            self.assertEqual(request(submit_path, submit, cookie=author)[0], 409)
+            submit["revision"] = 2
+            status, response = request(submit_path, submit, cookie=author)
+            self.assertEqual(status, 200, response)
+            pending, = response["goals"]
+            submitted_at = pending["review_submitted_at"]
+            self.assertTrue(submitted_at)
+            self.assertFalse(pending["can_submit_for_review"])
+            self.assertFalse(pending["queued"])
+            self.assertIsNone(pending["approval"])
+            retry = request(submit_path, submit, cookie=author)
+            self.assertEqual(retry[0], 200)
+            self.assertEqual(retry[1]["goals"][0]["review_submitted_at"], submitted_at)
+            approval = request("/api/profile", cookie=maintainer)[1]["approvals"]
+            self.assertEqual(approval, [{"id": goal_id, "title": FIELDS["title"], "revision": 2, "date": submitted_at}])
+            queue = {**submit, "queued": True}
+            self.assertEqual(request("/api/goals/queue", queue, cookie=author)[0], 403)
+            self.assertEqual(request("/api/workers/invite", {"goal_id": goal_id, "revision": 2}, cookie=author)[0], 409)
+
+            status, response = request("/api/goals/edit", {
+                **FIELDS, **submit, "description": "Check the updated prompt.",
+            }, cookie=author)
+            self.assertEqual(status, 200, response)
+            draft, = response["goals"]
+            self.assertEqual(draft["revision"], 3)
+            self.assertIsNone(draft["review_submitted_at"])
+            self.assertTrue(draft["can_submit_for_review"])
+            self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 409)
+            self.assertEqual(request(submit_path, {**submit, "revision": 3}, cookie=author)[0], 200)
+            status, response = request("/api/goals/queue", {**queue, "revision": 3}, cookie=maintainer)
+            self.assertEqual(status, 200, response)
+            self.assertTrue(response["goals"][0]["queued"])
+            self.assertEqual(response["goals"][0]["approval"]["revision"], 3)
+            self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
 
     def test_approval_is_separate_from_editing_discussion_and_votes(self):
         author = self.session(AUTHOR)

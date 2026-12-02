@@ -1,5 +1,5 @@
 import { enhanceAgentChoice } from "./agent-choice.js?v=7";
-import { revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=21";
+import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=21";
 
 function publicHandoff(ticket) {
   return `Read ${revisionBriefURL(ticket)} and follow its prompt and roadmap.`;
@@ -23,8 +23,9 @@ function picker(panel, { eligible, connect, announce }, scoped) {
     const ticket = selected();
     const ready = ticket && eligible(ticket);
     copy.disabled = !ready || busy;
-    handoff.value = ready ? publicHandoff(ticket) : "";
-    handoff.hidden = !ready;
+    handoff.value = ready ? publicHandoff(ticket) : scoped ? "" : `Follow ${agentGuideURL} to get started.`;
+    handoff.hidden = scoped && !ready;
+    handoff.scrollLeft = 0;
     menu.refresh();
   }
 

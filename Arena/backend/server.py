@@ -428,7 +428,8 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
 
         def do_POST(self):
             path = urlsplit(self.path).path
-            if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue", "/api/directions",
+            if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue",
+                            "/api/goals/submit-for-review", "/api/directions",
                             "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
                             "/api/issue-claims", "/api/issue-claims/release", "/api/issue-write"}:
                 return self.json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
@@ -597,6 +598,8 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                                             source=source, queued=payload.get("queued", False),
                                             author_login=editor_login, roadmap=payload.get("roadmap", ""),
                                             goal_type=payload.get("goal_type"), hosted=hosted)
+                elif path == "/api/goals/submit-for-review":
+                    board.submit_goal_for_review(voter, payload.get("id"), payload.get("revision"), hosted=hosted)
                 elif path in {"/api/goals/edit", "/api/goals/queue"}:
                     with assignment_lock:
                         if path == "/api/goals/queue":

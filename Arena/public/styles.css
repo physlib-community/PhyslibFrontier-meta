@@ -301,7 +301,8 @@ html::-webkit-scrollbar { display: none; }
 :is(#goal-workspace, #goal-reading) .question-activity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4375rem .75rem; color: var(--muted); font-size: var(--goal-meta-size); }
 :is(#goal-workspace, #goal-reading) .question-activity a { font-size: inherit; }
 :is(#goal-workspace, #goal-reading) .question-activity img { display: none; }
-#goal-workspace .goal-details { margin: 0 1rem 1.5rem calc(var(--goal-vote-width) + var(--goal-column-gap)); padding-top: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+#goal-workspace .goal-details { margin: 0 .5rem 1.5rem calc(var(--goal-vote-width) + var(--goal-column-gap)); padding-top: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+@media (min-width: 64rem) { #goal-workspace :is(.goal-summary, .goal-details .direction-text) { text-align: justify; } }
 #goal-workspace .goal-details p { font-size: var(--goal-body-size); line-height: 1.65; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--goal-body-size); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
@@ -337,6 +338,7 @@ html::-webkit-scrollbar { display: none; }
 
 .ticket-heading { display: grid; justify-items: start; gap: .5rem; }
 .ticket-opener { display: flex; align-items: center; gap: .375rem; color: var(--muted); font-size: var(--goal-meta-size); }
+[data-ticket-review] { border-bottom: 1px solid var(--border); padding-bottom: .75rem; margin-bottom: 1rem; }
 .ticket-stages { display: grid; margin: 0; padding: 0; list-style: none; }
 .ticket-stages li { position: relative; display: flex; align-items: center; gap: .625rem; min-height: 2rem; color: var(--muted); font-size: var(--goal-meta-size); }
 .ticket-stages li::before { content: ""; z-index: 1; box-sizing: border-box; width: .7rem; height: .7rem; flex: none; border: 2px solid var(--muted); border-radius: 50%; background: var(--background); }

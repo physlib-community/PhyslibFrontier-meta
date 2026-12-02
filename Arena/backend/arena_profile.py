@@ -40,9 +40,10 @@ def contributor_profile(board, workers, user, *, maintainer):
         "tasks": tasks, "assignments": titled(claims), "reviews": titled(reviews),
     }
     if maintainer:
-        # Use the board's eligibility decision and the same brief requirements as the ticket action.
+        # The inbox contains submitted revisions the maintainer can approve.
         board_view = board.get(user.voter, hosted=True, is_maintainer=True)
-        result["approvals"] = [{"id": g["id"], "title": g["title"], "date": g["created_at"]}
+        result["approvals"] = [{"id": g["id"], "title": g["title"], "revision": g["revision"],
+                                "date": g["review_submitted_at"]}
                                for g in sorted(board_view["goals"], key=lambda g: -g["votes"])
-                               if not g["source_id"] and g["can_approve"] and g["description"] and g["evidence"]]
+                               if g["can_approve"] and g["review_submitted_at"]]
     return result

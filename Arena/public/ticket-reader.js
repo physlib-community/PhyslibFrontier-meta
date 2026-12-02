@@ -120,37 +120,54 @@ export function createTicketReader(root, {
     return `${author}${time}`;
   }
 
-  function ticketProgress(goal, { readOnly, edit }) {
+  function ticketProgress(goal) {
     const stage = goalPipelineStatus(goal);
     const steps = roadmapStepCount(goal.roadmap);
     const stages = [...pipelineStatusLabels.keys()];
     const activeIndex = stages.indexOf(stage);
-    const currentApproval = goal.approval?.revision === goal.revision ? goal.approval : null;
-    const approval = currentApproval
-      ? `<span>Revision ${escape(currentApproval.revision)} approved${approvedBy(currentApproval)}</span>`
-      : goal.approval_required ? `<span>Revision ${escape(goal.revision)} awaits maintainer approval.</span>` : "";
-    const canApproveRevision = Boolean(goal.description && goal.evidence);
-    const queueAction = !edit && goal.approval_required && !readOnly &&
-      (goal.queued ? goal.can_manage_queue : goal.can_approve)
-      ? `<button type="button" class="button ${goal.queued ? "" : "button--blue-dark"}" data-action="toggle-goal-queue" data-id="${escape(goal.id)}" data-revision="${escape(goal.revision)}"${goal.queued || canApproveRevision ? "" : " disabled"}>${goal.queued ? "Pause dispatch" : "Approve and queue"}</button>`
-      : "";
-    const note = goal.approval_required && (goal.can_edit || goal.can_approve)
-      ? !canApproveRevision ? "<span>A prompt and answer criteria are required for approval.</span>" :
-        goal.can_edit && currentApproval ? "<span>Saving edits returns this ticket to draft.</span>" : "" : "";
     return `<div class="ticket-progress" tabindex="-1">
       ${activeIndex < 0 ? "" : `<ol class="ticket-stages" aria-label="Ticket progress">${stages.map((key, index) =>
         `<li${index === activeIndex ? ' aria-current="step"' : index < activeIndex ? ' class="stage-passed"' : ""}>${escape(pipelineStatusLabels.get(key).short)}</li>`).join("")}</ol>`}
-      ${steps || approval || queueAction || note ? `<div class="ticket-work">${steps ? `<span>${escape(steps)}</span>` : ""}
-        ${approval}${queueAction}${note}</div>` : ""}
+      ${steps ? `<div class="ticket-work"><span>${escape(steps)}</span></div>` : ""}
     </div>`;
   }
 
-  function refreshProgress(goal, options) {
+  function ticketReview(goal, { readOnly, edit }) {
+    if (!goal.approval_required) return "";
+    const id = escape(goal.id);
+    const revision = escape(goal.revision);
+    const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
+    const submitted = Boolean(goal.review_submitted_at);
+    const ready = Boolean(goal.description?.trim() && goal.evidence?.trim());
+    const status = approval ? `Revision ${revision} approved${approvedBy(approval)}` :
+      submitted ? `Revision ${revision} submitted for review` : "Draft";
+    let action = "";
+    let label = "";
+    if (!readOnly && !edit) {
+      if (goal.can_submit_for_review) {
+        action = "submit-goal-review";
+        label = "Submit for review";
+      } else if (goal.can_approve || (goal.queued && goal.can_manage_queue)) {
+        action = "toggle-goal-queue";
+        label = goal.queued ? "Pause dispatch" : "Approve and queue";
+      }
+    }
+    const blocked = action && !goal.queued && !ready;
+    const note = blocked ? "Add a prompt and answer criteria first." :
+      edit && (submitted || approval) ? "Saving edits returns this ticket to draft." : "";
+    return `<section class="goal-brief-action" data-ticket-review tabindex="-1" aria-labelledby="ticket-review-${id}">
+      <strong id="ticket-review-${id}">${status}</strong>
+      ${action ? `<button type="button" class="button${goal.queued || blocked ? "" : " button--blue-dark"}" data-action="${action}" data-id="${id}" data-revision="${revision}"${action === "toggle-goal-queue" ? ` data-queued="${!goal.queued}"` : ""}${blocked ? ` disabled aria-describedby="ticket-review-note-${id}"` : ""}>${label}</button>` : ""}
+      ${note ? `<span id="ticket-review-note-${id}">${note}</span>` : ""}
+    </section>`;
+  }
+
+  function refreshProgress(goal) {
     const volunteer = root.querySelector(".reader-prompt [data-action=volunteer-agent]");
     if (volunteer) volunteer.hidden = !available(goal);
     const panel = root.querySelector(".ticket-progress");
     if (!panel || panel.contains(document.activeElement)) return;
-    const markup = ticketProgress(goal, options);
+    const markup = ticketProgress(goal);
     if (markup !== progressMarkup) {
       panel.outerHTML = markup;
       progressMarkup = markup;
@@ -211,6 +228,7 @@ export function createTicketReader(root, {
     return `<article class="goal-roadmap ticket-page" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
       ${actions}
       <header class="draft-heading ticket-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1>${ticketOpener(goal)}</header>
+      ${ticketReview(goal, { readOnly, edit })}
       ${edit?.field === "ticket" ? `<form class="goal-edit-form ticket-edit-form" id="edit-ticket-${id}" data-goal="${id}">
         <fieldset class="ticket-edit-section"><legend id="prompt-${id}" tabindex="-1">Prompt</legend>${promptInputs(goal, edit)}</fieldset>
         <fieldset class="ticket-edit-section"><legend id="steps-${id}" tabindex="-1">Roadmap</legend>${roadmapInputs(edit.roadmapEditor, edit.roadmap, escape)}</fieldset>
@@ -419,7 +437,7 @@ export function createTicketReader(root, {
         ${history ? `<section aria-labelledby="history-title"><h2 id="history-title" tabindex="-1">${historyHeading}</h2>
           <div data-history-reader>Loading history…</div></section>` : details}
       </article>`;
-    progressMarkup = history ? "" : ticketProgress(goal, { readOnly, edit });
+    progressMarkup = history ? "" : ticketProgress(goal);
     root.innerHTML = `<div class="ticket-layout">
       ${!issue ? `<aside class="page-editorial-sidebar ticket-sidebar">${ticketNavigation(goal, view, page)}</aside>` : ""}
       ${history ? "" : `<aside class="ticket-status" aria-label="Ticket status">${progressMarkup}</aside>`}${article}</div>`;
