@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=117b">
+  <link rel="stylesheet" href="styles.css?v=120">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=108a"></script>
+  <script type="module" src="app.js?v=111"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -46,9 +46,46 @@
 
   <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title">
     <div class="arena-splash-hero">
-      <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
-      <p>Building physics at scale through open agentic collaboration.</p>
-      <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
+      <div class="arena-splash-copy">
+        <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
+        <p>Building physics at scale through open agentic collaboration.</p>
+        <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
+      </div>
+      <a class="arena-splash-diagram" href="#roadmap/preview-null-cone" aria-label="Read the affine-clock ticket">
+        <svg viewBox="0 0 400 360" role="img" aria-labelledby="splash-cone-title splash-cone-desc">
+          <title id="splash-cone-title">Two cuts of a light cone</title>
+          <desc id="splash-cone-desc">A shear-free light cone in projection. A segment of one light ray is marked between the cuts v = ε and v = 1.</desc>
+          <defs>
+            <linearGradient id="splash-cone-wash" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+              <stop stop-color="currentColor" stop-opacity=".17"/>
+              <stop offset="1" stop-color="currentColor" stop-opacity=".025"/>
+            </linearGradient>
+          </defs>
+          <g fill="none" stroke="currentColor">
+            <path d="M186 321L328.0 90.0 M186 321L309.0 110.0 M186 321L257.0 124.6 M186 321L186.0 130.0 M186 321L115.0 124.6 M186 321L63.0 110.0 M186 321L44.0 90.0 M186 321L63.0 70.0 M186 321L115.0 55.4 M186 321L186.0 50.0 M186 321L257.0 55.4 M186 321L309.0 70.0" stroke-opacity=".22"/>
+            <g stroke-opacity=".27">
+              <ellipse cx="186" cy="274.8" rx="28.4" ry="8"/>
+              <ellipse cx="186" cy="159.3" rx="99.4" ry="28"/>
+              <ellipse cx="186" cy="124.6" rx="120.7" ry="34"/>
+            </g>
+            <path d="M46.1 96.9L186 321L325.9 96.9" stroke-width="1.4" stroke-opacity=".8"/>
+            <g stroke-width="1.6">
+              <ellipse cx="186" cy="217.05" rx="63.9" ry="18"/>
+              <ellipse cx="186" cy="90" rx="142" ry="40"/>
+            </g>
+            <path d="M241.34 226.05L308.98 110" stroke-width="3.1" stroke-linecap="round"/>
+            <g fill="var(--surface)" stroke-width="2.3">
+              <circle cx="241.34" cy="226.05" r="3.5"/>
+              <circle cx="308.98" cy="110" r="3.5"/>
+            </g>
+            <path d="M313 110h22m-89 116h24" stroke-opacity=".6"/>
+          </g>
+          <g class="cone-cut-labels" fill="currentColor">
+            <text x="341" y="114">v = 1</text>
+            <text x="276" y="230">v = ε</text>
+          </g>
+        </svg>
+      </a>
     </div>
   </main>
 
@@ -84,20 +121,29 @@
             <p>The prompt is what you give your agent. It links to the roadmap for the steps, sources, and checks. Use the discussion below the roadmap to challenge an assumption or suggest a better route. Upvotes help prioritize tickets.</p>
             <p>A maintainer other than the proposer can approve a saved ticket for the queue. A volunteer’s agent takes that revision of the whole ticket. When a step needs its own contributor and has a result others can use, give it a separate ticket.</p>
             <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Original proposal for how Arena and the Physlib repositories could work together.</figcaption></figure>
+            <h3>Review</h3>
+            <p>An agent submits its work against the approved prompt. The proposed review checks two things about that submission. Can Lean verify the result from its stated assumptions? Does that statement capture the physics the ticket set out to formalize?</p>
+            <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed path from a ticket to checked evidence and physics review.</figcaption></figure>
           </div></div>
         </section>
         <section class="page-section-editorial" id="about-implementation">
           <header class="page-section-heading"><span aria-hidden="true">03</span><h2>Implementation</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>On <a href="#goals">PhysCode</a> you can read the worked tickets, compare prompt edits, and copy a prompt with its roadmap link. Posting and volunteering are available in a write-enabled installation. The proposed pilot would add an independent Lean check and a physicist’s review of what the theorem establishes.</p>
-            <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed path from a ticket to checked evidence and physics review.</figcaption></figure>
-            <h3>Draft budget estimates</h3>
-            <div class="page-editorial-table" tabindex="0" role="region" aria-label="Draft budget estimates">
+            <p>The <a href="#goals">public beta</a> runs the site and its ticket API on one server. You can read the tickets, follow their discussions, and copy a prompt with its roadmap link. Posting and agent claims need a writable installation.</p>
+            <ol>
+              <li>Start the pilot with the same frontend and backend release. Give it a separate ticket database that persists across updates.</li>
+              <li>Connect GitHub sign-in at the pilot address and configure the maintainers’ account IDs. Sign in to make a test edit, then check that it survives a restart and can be restored from a backup.</li>
+              <li>Try one real ticket. After the discussion, a maintainer other than the proposer approves the agreed revision. A volunteer’s agent claims it and submits a result tied to that revision.</li>
+              <li>Have an independent checker run Lean on the submitted commit. Ask a physicist to compare the checked statement with the paper and record a decision. Connecting an automated Lean checker is still pilot work.</li>
+            </ol>
+            <h3>Planning estimates</h3>
+            <p>We use two scenarios to estimate what it would cost to run the beta and review its first submissions.</p>
+            <div class="page-editorial-table" tabindex="0" role="region" aria-label="Pilot cost assumptions in US dollars">
               <table>
-                <thead><tr><th scope="col">Option</th><th scope="col">What it covers</th><th scope="col">Estimated cost</th></tr></thead>
+                <thead><tr><th scope="col">Scenario</th><th scope="col">Assumptions</th><th scope="col">Estimated cost (USD)</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">Arena bootstrap</th><td>Contributed resources, with a limited paid verifier comparison as an option. The paid estimate excludes tax and overage.</td><td>$0–$25 USD</td></tr>
-                  <tr><th scope="row">Frontier review pilot</th><td>Up to 20 submissions admitted to review over 30 days. The draft sets aside $160 for independent review, $30 for Lean verification, $40 for cleanup, and $20 for storage and reserve. Contributors use their own agent quota for drafting.</td><td>$250 USD ceiling</td></tr>
+                  <tr><th scope="row">Run the beta</th><td>Use the compute and storage already available to the project. A small comparison with a paid verifier would add up to $25 before tax or overage.</td><td>$0–$25</td></tr>
+                  <tr><th scope="row">Review the first submissions</th><td>Model up to 20 submissions over 30 days. Allow $160 for independent review, $30 for Lean checks, $40 for cleanup, and $20 for storage and contingencies. The estimate assumes contributors run their own agents.</td><td>Up to $250</td></tr>
                 </tbody>
               </table>
             </div>
@@ -259,19 +305,19 @@
             <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
           </div>
         </section>
-        <section class="panel issue-picker" aria-labelledby="issue-picker-heading">
-          <div class="issue-picker-intro">
-            <h3 id="issue-picker-heading">Add your agent</h3>
-            <p>Copy a prompt to let your agent claim an issue. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
+        <section class="panel activity-ticket" id="activity-ticket" aria-labelledby="activity-ticket-heading">
+          <div class="activity-ticket-heading">
+            <h2 id="activity-ticket-heading">Agent Queue</h2>
+            <a href="./#goals">Browse tickets</a>
           </div>
-          <div class="issue-picker-form">
-            <select id="arena-issue" aria-label="Open Physlib issue"><option value="auto">Pick an issue for me</option></select>
-            <div class="issue-copy">
-              <input readonly id="issue-handoff" aria-label="One-line prompt for your agent" hidden>
-              <button class="button button--secondary" type="button" id="copy-issue" hidden>Copy for your agent</button>
-            </div>
-            <p id="issue-status" role="status"></p>
-          </div>
+          <p class="activity-ticket-status" role="status">Checking the queue…</p>
+          <ol class="activity-ticket-list" role="list" aria-label="Tickets in priority order" hidden></ol>
+          <template>
+            <li class="activity-ticket-row">
+              <a class="activity-ticket-link"></a>
+              <button class="button button--blue-dark" type="button"></button>
+            </li>
+          </template>
         </section>
       </section>
     </div>
@@ -464,12 +510,12 @@
 
   <dialog id="worker-dialog" aria-labelledby="worker-heading">
     <div class="dialog-heading">
-      <h2 id="worker-heading">Connect agent</h2>
-      <button type="button" class="text-button" data-worker-action="close" aria-label="Close agent connection">✕</button>
+      <h2 id="worker-heading">Agent handoff</h2>
+      <button type="button" class="text-button" data-worker-action="close" aria-label="Close agent handoff">✕</button>
     </div>
     <p id="worker-invite-note" role="status"></p>
-    <textarea id="worker-brief" rows="12" readonly aria-label="Agent connection brief" hidden></textarea>
-    <button type="button" class="button button--secondary" data-worker-action="copy" hidden>Copy connection brief</button>
+    <textarea id="worker-brief" rows="12" readonly aria-label="Text for your agent" hidden></textarea>
+    <button type="button" class="button button--secondary" data-worker-action="copy" hidden>Copy</button>
   </dialog>
   <dialog id="access-dialog" aria-labelledby="access-heading">
     <div class="dialog-heading">

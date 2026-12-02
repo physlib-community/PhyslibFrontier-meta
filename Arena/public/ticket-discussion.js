@@ -1,0 +1,104 @@
+function commentThreads(directions) {
+  const byId = new Map(directions.map(comment => [comment.id, comment]));
+  const children = new Map();
+  for (const comment of directions) {
+    const parent = byId.has(comment.reply_to) ? comment.reply_to : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(comment);
+  }
+  const ordered = [];
+  const pending = [...(children.get(null) || [])].reverse();
+  while (pending.length) {
+    const comment = pending.pop();
+    ordered.push({ comment, parent: byId.get(comment.reply_to) });
+    const replies = children.get(comment.id) || [];
+    for (let i = replies.length - 1; i >= 0; i--) pending.push(replies[i]);
+  }
+  return ordered;
+}
+
+export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
+  function commentBody(comment, goalId, editing) {
+    const id = escape(comment.id);
+    if (editing?.id === comment.id) {
+      return `<form class="direction-form" data-goal="${goalId}" data-direction="${id}">
+        <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editing.text)}</textarea>
+        <button class="button" type="submit">Save</button>
+        <button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${id}">Cancel</button>
+      </form>`;
+    }
+    const text = `<p class="direction-text">${escape(comment.text)}</p>`;
+    if (!comment.can_edit && !comment.can_delete) return text;
+    return `${text}<div class="comment-actions">
+      ${comment.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${id}" data-goal="${goalId}">Edit</button>` : ""}
+      ${comment.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction" data-id="${id}" data-goal="${goalId}" aria-label="Delete comment">Delete</button>` : ""}
+    </div>`;
+  }
+
+  function replyComposer(draft, goalId) {
+    const target = escape(draft.id);
+    return `<form class="direction-form reply-compose" data-goal="${goalId}" data-reply-to="${target}" data-revision="${escape(draft.revision)}">
+      <textarea name="text" rows="2" maxlength="1000" required aria-label="Write a reply" placeholder="Write a reply…">${escape(draft.text)}</textarea>
+      <div class="reply-actions">
+        <button class="text-button" type="button" data-action="cancel-comment-reply" data-goal="${goalId}" data-id="${target}">Cancel</button>
+        <button class="button button--blue-dark" type="submit">Comment</button>
+      </div>
+    </form>`;
+  }
+
+  function commentRow({ comment, parent }, { id: goalId, reply, readOnly, editingDirection }) {
+    const id = escape(comment.id);
+    const classes = parent ? "direction-row direction-reply" : "direction-row";
+    if (comment.deleted) {
+      return `<li class="${classes}"><div class="direction-comment" id="comment-${id}"><p class="deleted-comment">Deleted comment</p></div></li>`;
+    }
+    const parentText = parent?.deleted ? "Deleted comment" : parent?.text;
+    const replyOpen = reply?.id === comment.id && !readOnly;
+    const replyTitle = readOnly ? "Replies are read-only in this preview" : "Reply";
+    const likeAction = comment.liked ? "Remove like" : "Like comment";
+    const likes = `${comment.likes} ${comment.likes === 1 ? "like" : "likes"}`;
+    const disabled = readOnly ? " disabled" : "";
+    return `<li class="${classes}">
+      <div class="direction-comment" id="comment-${id}">
+        ${parent?.reply_to && parentText ? `<button type="button" class="text-button reply-reference" data-action="show-parent-comment" data-id="${escape(parent.id)}" aria-label="Show parent comment: ${escape(parentText.slice(0, 90))}">↳ ${escape(parentText)}</button>` : ""}
+        <div class="comment-byline">${commentAuthor(comment)}
+          <span class="comment-time-reaction">
+            ${comment.created_at ? `<time datetime="${escape(comment.created_at)}">${escape(formatDate(comment.created_at))}</time>` : ""}
+            <button type="button" class="text-button comment-like" id="like-${id}" data-action="vote" data-kind="direction" data-id="${id}" data-vote-value="1"
+              aria-pressed="${Boolean(comment.liked)}" aria-label="${readOnly ? "Comment" : likeAction}, ${likes}" title="${readOnly ? "Likes" : likeAction}"${disabled}><svg width="16" height="16" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${comment.likes}</button>
+            <button type="button" class="text-button comment-reply" data-action="reply-to-comment" data-goal="${goalId}" data-id="${id}" aria-label="Reply to comment" aria-expanded="${replyOpen}" title="${replyTitle}"${disabled}>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 4-5 5 5 5M3 9h7c4 0 7 2 7 6"/></svg>
+            </button>
+          </span>
+          ${comment.edited_at ? '<span>Edited</span>' : ""}
+        </div>
+        ${commentBody(comment, goalId, editingDirection)}
+        ${replyOpen ? replyComposer(reply, goalId) : ""}
+      </div>
+    </li>`;
+  }
+
+  function discussion(goal, { inline = false, draft, reply, editingDirection, readOnly } = {}) {
+    const id = escape(goal.id);
+    const commentRevision = draft?.revision ?? goal.revision;
+    const heading = inline ? "h4" : "h2";
+    return `<div class="goal-details" id="details-${id}">
+      <section class="directions" aria-labelledby="discussion-${id}">
+        <header class="discussion-heading">
+          <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
+          ${inline ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>` : ""}
+        </header>
+        <p class="discussion-notice" role="status" hidden></p>
+        <ul class="direction-list">
+          ${commentThreads(goal.directions).map(row => commentRow(row, { id, reply, readOnly, editingDirection })).join("")}
+        </ul>
+        <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
+          <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly ? " disabled" : ""}>${escape(draft?.text)}</textarea>
+          <button class="button button--blue-dark" type="submit"${readOnly ? " disabled" : ""}>Comment</button>
+        </form>
+      </section>
+    </div>`;
+  }
+
+  return discussion;
+}

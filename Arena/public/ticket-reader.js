@@ -1,8 +1,9 @@
-import { previewRoadmaps } from "./preview-roadmaps.js?v=3";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=1";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);
-  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|[1-9]\d*))?$/.exec(hash);
+  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|discussion|results|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
     if (diff) return { kind: "history", goal: decodeURIComponent(diff[1]), from: Number(diff[2]), to: Number(diff[3]) };
@@ -17,14 +18,20 @@ export function createTicketReader(root, {
   escape, sourceURL, formatDate, githubProfile, siteChevron, request,
   pipelineStatusLabels, goalPipelineStatus, available, editable,
 }) {
+  const discussion = createTicketDiscussion({ escape, formatDate, commentAuthor: contributorChip });
   let progressMarkup = "";
+
+  function sectionLink(section = "prompt") {
+    if (section === "results") return null;
+    return /^\d+$/.test(section) ? "steps" : section;
+  }
 
   function scrollToRoadmap({ goal, section }) {
     const heading = root.querySelector("h1");
-    const sectionId = ["prompt", "steps"].includes(section) ? `${section}-${goal}` : `roadmap-${goal}-part-${section}`;
+    const sectionId = ["prompt", "steps", "results", "discussion"].includes(section) ? `${section}-${goal}` : `roadmap-${goal}-part-${section}`;
     const target = section && document.getElementById(sectionId);
     for (const link of root.querySelectorAll("[data-roadmap-section]")) {
-      const current = section === "prompt" || !section ? "prompt" : "steps";
+      const current = sectionLink(section);
       if (link.dataset.roadmapSection === current) link.setAttribute("aria-current", "location");
       else link.removeAttribute("aria-current");
     }
@@ -118,8 +125,8 @@ export function createTicketReader(root, {
 
   function ticketProgress(goal, { view, readOnly, edit }) {
     const stage = goalPipelineStatus(goal);
-    const agentAction = stage === "queued" && available(goal) && !edit
-      ? `<button type="button" class="button button--blue-dark" data-action="${readOnly ? "copy-goal" : "volunteer-agent"}" data-id="${escape(goal.id)}">${readOnly ? "Copy for your agent" : "Volunteer your agent"}</button>` : "";
+    const agentAction = stage === "queued" && available(goal) && !readOnly && !edit
+      ? `<button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-id="${escape(goal.id)}">Volunteer your agent</button>` : "";
     const steps = roadmapStepCount(goal.roadmap);
     const stages = [...pipelineStatusLabels.keys()];
     const activeIndex = stages.indexOf(stage);
@@ -156,19 +163,19 @@ export function createTicketReader(root, {
 
   function ticketNavigation(goal, view, page) {
     const key = encodeURIComponent(goal.id);
-    const section = page?.section && page.section !== "prompt" ? "steps" : "prompt";
-    const link = (label, part) => `<li><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view === "roadmap" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
-    return `<nav aria-label="Ticket sections"><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}</ul></nav>`;
+    const section = view === "ticket" ? "discussion" : sectionLink(page?.section);
+    const link = (label, part) => `<li><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view !== "history" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
+    return `<nav aria-label="Ticket sections"><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Discussion", "discussion")}</ul></nav>`;
   }
 
   function ticketActions(goal, view, issue, page, record) {
     const onHistoryList = view === "history" && !page?.from && !record;
     const history = goal && !issue
-      ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${onHistoryList ? ' aria-current="page"' : ""}>View history</a>` : "";
+      ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${onHistoryList ? ' aria-current="page"' : ""}>View History</a>` : "";
     return `<nav class="ticket-actions" aria-label="Ticket actions"><a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>${history}</nav>`;
   }
 
-  function roadmapArticle(goal, edit, id, readOnly, details) {
+  function roadmapArticle(goal, edit, id, readOnly, details, actions) {
     const href = `#roadmap/${encodeURIComponent(goal.id)}`;
     const promptEdit = edit?.field === "description" ? edit : null;
     const roadmapEdit = edit?.field === "roadmap" ? edit : null;
@@ -191,7 +198,8 @@ export function createTicketReader(root, {
     const lead = rendered.slice(0, leadEnd).join("");
     const body = rendered.slice(leadEnd).join("");
     return `<article class="goal-roadmap ticket-page" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
-      <header class="draft-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1></header>
+      ${actions}
+      <header class="draft-heading ticket-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1>${ticketOpener(goal)}</header>
       <section class="reader-prompt" aria-labelledby="prompt-${id}">
         ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit), readOnly)}
       </section>
@@ -210,6 +218,7 @@ export function createTicketReader(root, {
           <ul><li><a href="${href}/prompt">Prompt</a></li>${contents.join("")}</ul></nav>` : ""}
         ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
       </section>
+      <section class="ticket-results" data-result-submissions hidden></section>
       ${details}
     </article>`;
   }
@@ -218,7 +227,10 @@ export function createTicketReader(root, {
     const source = sourceURL(goal.source?.url);
     return `<div class="prompt-body">
       <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Prompt</h2>
-        ${edit || editingRoadmap || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description">Edit prompt</button>`}
+        ${edit ? "" : `<div class="prompt-tools">
+          ${goal.description ? `<button type="button" class="text-button" data-action="copy-prompt" data-id="${id}">Copy prompt</button>` : ""}
+          ${editingRoadmap || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description">Edit prompt</button>`}
+        </div>`}
       </div>
       ${edit ? `<form class="goal-edit-form" id="edit-ticket-${id}" data-goal="${id}">
       <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
@@ -234,53 +246,22 @@ export function createTicketReader(root, {
     </div>`;
   }
 
-  function commentAuthor(direction) {
-    if (direction.author_login) return githubProfile(direction.author_login, { chip: true });
-    if (direction.arena_authored) {
-      return '<span class="arena-profile site-tag" title="Illustrative Arena contributor"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#site-mark-github"/></svg>arena-demo</span>';
+  function contributorChip(record) {
+    if (record.author_login) return githubProfile(record.author_login, { chip: true });
+    if (record.sample_author) {
+      return `<span class="arena-profile site-tag" title="Illustrative Arena contributor"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#site-mark-github"/></svg>${escape(record.sample_author)}</span>`;
     }
     return "Guest";
   }
 
-  function discussion(goal, { inline = false, draft, editingDirection, readOnly } = {}) {
-    const id = escape(goal.id);
-    const commentRevision = draft?.revision ?? goal.revision;
-    const heading = inline ? "h4" : "h2";
-    return `<div class="goal-details" id="details-${id}">
-      <section class="directions" aria-labelledby="discussion-${id}">
-        <header class="discussion-heading">
-          <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
-          ${inline ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>` : ""}
-        </header>
-        <p class="discussion-notice" role="status" hidden></p>
-        <ul class="direction-list">
-          ${goal.directions.map((direction) => `<li class="direction-row">
-            <div class="direction-comment" id="comment-${escape(direction.id)}">
-            <div class="comment-byline">${commentAuthor(direction)}
-              <span class="comment-time-reaction">
-                ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
-                <button type="button" class="text-button comment-like" id="like-${escape(direction.id)}"${readOnly ? " disabled" : ""} data-action="vote" data-kind="direction" data-id="${escape(direction.id)}" data-vote-value="1" aria-pressed="${direction.liked}" aria-label="${readOnly ? "Comment" : direction.liked ? "Remove like from comment" : "Like comment"}, ${direction.likes} ${direction.likes === 1 ? "like" : "likes"}" title="${readOnly ? "Likes" : direction.liked ? "Remove like" : "Like comment"}"><svg width="16" height="16" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${direction.likes}</button>
-              </span>
-              ${direction.edited_at ? '<span>Edited</span>' : ""}
-            </div>
-            ${editingDirection?.id === direction.id ? `<form class="direction-form" data-goal="${id}" data-direction="${escape(direction.id)}">
-              <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
-              <button class="button" type="submit">Save</button><button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${escape(direction.id)}">Cancel</button></form>` : `
-              <p class="direction-text">${escape(direction.text)}</p>
-              ${direction.can_edit || direction.can_delete ? `<div class="comment-actions">
-              ${direction.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${escape(direction.id)}" data-goal="${id}">Edit</button>` : ""}
-              ${direction.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction"
-                data-id="${escape(direction.id)}" data-goal="${id}" aria-label="Delete comment">Delete</button>` : ""}</div>` : ""}`}
-            </div>
-          </li>`).join("")}
-        </ul>
-        <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
-          <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly ? " disabled" : ""}>${escape(draft?.text)}</textarea>
-          ${readOnly ? '<p class="discussion-read-only">Discussion is read-only in this preview.</p>' : ""}
-          <button class="button button--blue-dark" type="submit"${readOnly ? " disabled" : ""}>Comment</button>
-        </form>
-      </section>
-    </div>`;
+  function revisionEditor(row) {
+    if (!row.editor_login && !row.sample_editor) return "";
+    return contributorChip({author_login: row.editor_login, sample_author: row.sample_editor});
+  }
+
+  function ticketOpener(goal) {
+    if (!goal.author_login && !goal.sample_author) return "";
+    return `<p class="ticket-opener">Opened by ${contributorChip(goal)}</p>`;
   }
 
   const historyFields = [
@@ -357,7 +338,7 @@ export function createTicketReader(root, {
         const versionLink = (r) => `<a href="${versionURL(r.revision)}">Version ${r.revision}</a>`;
         container.innerHTML = earlier
           ? `<p class="history-caption">${versionLink(earlier)} → ${versionLink(latest)}</p>${revisionDiff(earlier, latest)}`
-          : `<p class="history-caption">Version ${latest.revision}${latest.saved_at ? ` · ${escape(formatDate(latest.saved_at))}` : ""} ${latest.editor_login ? githubProfile(latest.editor_login, { chip: true }) : ""}${latest.approval ? `<span>Approved${approvedBy(latest.approval)}</span>` : ""}</p>${savedRevision(latest)}`;
+          : `<p class="history-caption">Version ${latest.revision}${latest.saved_at ? ` · ${escape(formatDate(latest.saved_at))}` : ""} ${revisionEditor(latest)}${latest.approval ? `<span>Approved${approvedBy(latest.approval)}</span>` : ""}</p>${savedRevision(latest)}`;
         return;
       }
       const multiple = revisions.length > 1;
@@ -368,8 +349,8 @@ export function createTicketReader(root, {
         const n = row.revision;
         return `<tr>${multiple ? `<td><label><input type="radio" name="older" value="${n}" aria-label="Use version ${n} as earlier version" ${index === 1 ? "checked" : ""}></label></td>
           <td><label><input type="radio" name="newer" value="${n}" aria-label="Use version ${n} as later version" ${index === 0 ? "checked" : ""}></label></td>` : ""}
-          <td><div class="history-entry"><a href="${versionURL(n)}" aria-label="Open version ${n}${row.saved_at ? ` from ${escape(formatDate(row.saved_at))}` : ""}">${row.saved_at ? `<time datetime="${escape(row.saved_at)}">${escape(formatDate(row.saved_at))}</time>` : `Version ${n}`}</a>
-          ${index === 0 ? "<small>current</small>" : ""}${row.editor_login ? githubProfile(row.editor_login, { chip: true }) : ""}</div>
+          <td><div class="history-entry"><a href="${versionURL(n)}" aria-label="Open version ${n}${row.saved_at ? ` from ${escape(formatDate(row.saved_at))}` : ""}">Version ${n}${row.saved_at ? ` · <time datetime="${escape(row.saved_at)}">${escape(formatDate(row.saved_at))}</time>` : ""}</a>
+          ${index === 0 ? "<small>current</small>" : ""}${revisionEditor(row)}</div>
           <div class="history-entry">${escape(summary)}${row.approval ? `<small>Approved${approvedBy(row.approval)}</small>` : ""}${previous ? `<a href="${diffURL(previous.revision, n)}">Compare with previous</a>` : ""}</div></td></tr>`;
       }).join("");
       container.innerHTML = `<form class="history-compare"><table class="ticket-history"><thead><tr>${multiple ? '<th scope="col">From</th><th scope="col">To</th>' : ""}
@@ -419,18 +400,19 @@ export function createTicketReader(root, {
     document.title = `${goal.title} · ${label} · Physlib Arena`;
     const historyHeading = page?.from ? `Compare versions ${page.from} and ${page.to}` :
       record?.kind === "revision" ? `Version ${escape(record.target)}` : "Edit history";
-    const article = roadmap ? roadmapArticle(goal, edit, id, readOnly, details) : `
+    const article = roadmap ? roadmapArticle(goal, edit, id, readOnly, details, actions) : `
       <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
-        <header class="${issue ? "ticket-page-header" : "draft-heading"}">
+        ${actions}
+        <header class="${issue ? "ticket-page-header" : "draft-heading ticket-heading"}">
           <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
-          ${metadata}
+          ${issue ? metadata : ticketOpener(goal)}
         </header>
         ${history ? `<section aria-labelledby="history-title"><h2 id="history-title" tabindex="-1">${historyHeading}</h2>
           <div data-history-reader>Loading history…</div></section>` : details}
       </article>`;
     progressMarkup = ticketProgress(goal, { view, readOnly, edit });
     root.innerHTML = `<div class="ticket-layout">
-      <aside class="page-editorial-sidebar ticket-sidebar">${actions}${issue ? "" : ticketNavigation(goal, view, page)}</aside>
+      ${issue ? "" : `<aside class="page-editorial-sidebar ticket-sidebar">${ticketNavigation(goal, view, page)}</aside>`}
       <aside class="ticket-status" aria-label="Ticket status">${progressMarkup}</aside>${article}</div>`;
     if (history) loadRevisionHistory(root.querySelector("[data-history-reader]"), goal.id, page, record);
   }

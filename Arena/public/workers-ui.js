@@ -1,11 +1,18 @@
 export const agentGuideURL = new URL("agent-guide.txt", location.href).href;
 
+export function promptWithRoadmap(goal) {
+  const roadmap = new URL(`./#roadmap/${encodeURIComponent(goal.id)}/steps`, location.href);
+  return `${goal.description}\n\nRoadmap: ${roadmap.href}`;
+}
+
 function connectionBrief(goal, invite) {
   const endpoint = new URL("api/workers/report", location.href);
   const revision = goal.revision == null ? "" : ` (revision ${goal.revision})`;
   const lines = [
-    `Help me work on the Physlib Arena task ${JSON.stringify(goal.title)}${revision}.`,
-    `Read and follow the agent guide at ${agentGuideURL}`,
+    goal.source_id ? invite.brief ?? goal.brief : promptWithRoadmap(goal),
+    "",
+    `Claim ${JSON.stringify(goal.title)}${revision}.`,
+    `Agent guide: ${agentGuideURL}`,
     "",
     `Pair before ${invite.expires_at} by making a POST to ${endpoint}`,
     `Authorization: Bearer ${invite.pairing_code}`,
@@ -17,7 +24,6 @@ function connectionBrief(goal, invite) {
     "Post an empty JSON object to the same URL with the returned token every two minutes while working.",
     "Show me a draft for review before publishing. Use evidence-ready when the draft is ready for review.",
   ];
-  if (invite.brief ?? goal.brief) lines.push("", invite.brief ?? goal.brief);
   return lines.join("\n");
 }
 

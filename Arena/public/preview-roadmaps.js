@@ -2,38 +2,56 @@ export const previewRoadmaps = {
   "preview-amps": {
     "title": "The entropy step in the AMPS argument",
     "category": "Quantum information and gravity",
-    "question": "For one finite-dimensional joint state on A, B, and C, does a strict decrease in radiation entropy when the outgoing packet B is added to early radiation A rule out a pure state on B and its interior partner C?",
-    "evidence": "A Lean theorem deriving a contradiction from S(AB) < S(A) and S(BC) = 0. It uses the same B factor in both marginals and traces each mathematical input to the argument around Eq. (2.3).",
+    "author": "packet-ledger",
+    "queued": true,
+    "question": "Let A, B and C be finite-dimensional systems representing early radiation, one outgoing mode and its interior partner. For a single density operator on A ⊗ B ⊗ C, what does purity of the BC reduction imply for the entropy change S(AB) − S(A)? Can that change be strictly negative?",
+    "evidence": "A Lean proof that S(BC) = 0 forces S(AB) − S(A) = S(B) ≥ 0, for von Neumann entropies of reductions of the same state. Show where the pure-marginal factorization enters, and recover the contradiction with S(AB) < S(A) by the strong-subadditivity step in AMPS Eq. (2.3).",
     "broad": "Do old black holes have firewalls?",
-    "approach": "Isolate the finite-dimensional entropy step in AMPS §2. Factor the global state across A and BC when the BC marginal is pure, then apply strong subadditivity.",
-    "alternative": "Use strong subadditivity and Araki–Lieb to bound S(A) − S(AB) + S(B) by 2 S(BC), then specialize the bound to a pure BC marginal.",
+    "approach": "A rank-one BC reduction forces the joint state to factor as ρ_A ⊗ ρ_BC, even when A is mixed. Tracing out C and applying entropy additivity gives the exact entropy change. Use the same factorization to identify S(ABC) with S(A) in the paper’s inequality.",
+    "alternative": "Strong subadditivity followed by Araki–Lieb across A and BC gives S(A) − S(AB) + S(B) ≤ 2 S(BC). This separates the exact contradiction from a bound for nonzero partner entropy.",
     "discussion": [
-      "The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?",
-      "Does the prompt require the same outgoing packet B in both entropy calculations? If we state that explicitly, we can try the inequality on one joint state. Otherwise the two marginals could describe different systems."
+      {
+        "key": "scope", "author": "entropy-index", "revision": 1, "kind": "prompt",
+        "publishedId": "direction-e2700634ab6c480ea9297d5b12bb8ab9",
+        "text": "The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?"
+      },
+      {
+        "key": "same-mode", "author": "trace-pencil", "revision": 2, "kind": "feasibility",
+        "publishedId": "direction-74aca01feeeb4d58a0602fa823c04644",
+        "text": "Does the prompt require the same outgoing packet B in both entropy calculations? If we state that explicitly, we can try the inequality on one joint state. Otherwise the two marginals could describe different systems."
+      },
+      {
+        "key": "exact-gap", "author": "packet-ledger", "kind": "discussion", "replyTo": "same-mode",
+        "text": "Yes. I’ve put the shared A ⊗ B ⊗ C state in the prompt. The pure BC marginal gives ρ_AB = ρ_A ⊗ ρ_B after tracing out C, so we can ask for the exact entropy increase. I’d still include the one-line Eq. (2.3) argument for readers following the paper."
+      },
+      {
+        "key": "mixed-test", "author": "entropy-index", "kind": "discussion", "replyTo": "exact-gap",
+        "text": "Let’s make A maximally mixed in the BC Bell-pair test. A pure A would let an accidental global-purity premise slip through. With one qubit for A, the expected entropies S(A), S(B) and S(AB) are log 2, log 2 and 2 log 2."
+      }
     ],
     "tasks": [
       {
-        "title": "Represent the joint state and marginals",
+        "title": "Represent the joint state and reductions",
         "depends": [],
-        "output": "A Lean definition or existing library reference for the A, B, C factors and their reductions, with B identified across AB and BC."
+        "output": "One finite-dimensional density operator, possibly mixed, with typed reductions A, B, AB and BC. Use the same factor B in both AB and BC."
       },
       {
-        "title": "Locate the entropy inequalities",
-        "depends": [],
-        "output": "Checked signatures for strong subadditivity and entropy nonnegativity, with their finite-dimensional hypotheses."
-      },
-      {
-        "title": "Prove the pure-marginal step",
+        "title": "Factor across the pure BC marginal",
         "depends": [1],
-        "output": "A lemma deriving S(ABC) = S(A) when S(BC) = 0, via factorization across A and BC."
+        "output": "Show that zero von Neumann entropy makes ρ_BC rank one. Positivity restricts ρ_ABC to A tensored with the support of ρ_BC, giving ρ_ABC = ρ_A ⊗ ρ_BC and hence ρ_AB = ρ_A ⊗ ρ_B."
       },
       {
-        "title": "Formalize the contradiction",
-        "depends": [1, 2, 3],
-        "output": "A compiling theorem in which the strict entropy drop and pure partner marginal are explicit assumptions."
+        "title": "Prove the entropy identity and recover Eq. (2.3)",
+        "depends": [1, 2],
+        "output": "Use tensor-product additivity and nonnegativity for the exact identity. Give the source-aligned contradiction separately by inserting S(BC) = 0 and S(ABC) = S(A) in S(AB) + S(BC) ≥ S(B) + S(ABC)."
+      },
+      {
+        "title": "Check the two Bell-pair cases",
+        "depends": [3],
+        "output": "Compare mixed A tensored with a BC Bell pair (pure BC, entropy change +log 2) with an AB Bell pair tensored with pure C (mixed BC, entropy change −log 2)."
       }
     ],
-    "review": "Check that all entropies use reductions of one state. For a Bell pair on BC tensored with an independent A, confirm that BC is pure and that adding B increases S(A), so the strict-decrease premise fails.",
+    "review": "Check that neither global purity nor thermality of B is a theorem premise. The conclusion concerns the stated finite-dimensional tensor-factor model and its shared reductions.",
     "source": {
       "title": "Almheiri et al., Black Holes: Complementarity or Firewalls? (v4), §2 and Eq. (2.3)",
       "url": "https://arxiv.org/html/1207.3123v4"
@@ -42,34 +60,65 @@ export const previewRoadmaps = {
   "preview-compactification": {
     "title": "Which Higgs modes survive the Wilson line?",
     "category": "String compactification",
-    "question": "Given the two character decompositions in Braun et al., which observable multiplets in the Spin(10) 10 survive the joint ℤ₃ × ℤ₃ Wilson-line projection?",
-    "evidence": "A finite Lean computation of invariant multiplicities from Eqs. (27) and (28). The expected output is one copy of each Higgs doublet and zero copies of either color triplet in this sector, as in Eq. (29).",
+    "author": "character-loom",
+    "queued": true,
+    "question": "For the Braun–He–Ovrut–Pantev compactification, compute the invariant multiplicity of each observable multiplet in the Spin(10) 10. Use the diagonal ℤ₃ × ℤ₃ action on H¹(X̃, ∧²Ṽ) ⊗ 10, taking Eqs. (27) and (28) as inputs.",
+    "evidence": "A reproducible Lean computation deriving multiplicities (1, 0, 1, 0) in the order of Eq. (28). The survivors are the Higgs doublet and its conjugate, (1, 2, 3, 0) and (1, 2̄, −3, 0), in the paper’s charge convention (3Y, 3(B−L)). Use Eq. (29) to compare with the computed output.",
     "broad": "Can we derive the exact MSSM spectrum from heterotic string compactification?",
-    "approach": "Treat the published cohomology and Wilson-line character tables as inputs. Encode each character by two exponents modulo 3 and retain tensor-product pairs whose sum is (0, 0).",
-    "alternative": "Compute each multiplet's invariant multiplicity by averaging its tensor-product character over the nine group elements.",
+    "approach": "Write χ₁ᵃχ₂ᵇ as (a, b) modulo 3. For each Wilson-line summand, count the cohomology characters whose componentwise sum with its character is zero. The SU(3) and SU(2) dimensions label the multiplet and do not multiply its copy count.",
+    "alternative": "Derive the same multiplicities with the character projector obtained by averaging the combined action over all nine elements of ℤ₃ × ℤ₃.",
     "discussion": [
-      "Is the ticket asking us to derive the whole spectrum, or to check which states in the 10 survive the Wilson line? The second looks feasible with the tables in Eqs. (27) and (28). For the first, we’d also have to derive the cohomology.",
-      "I’d narrow the prompt to the projection. Could the roadmap spell out how the two tables label the generators of ℤ₃ × ℤ₃? We need that convention to tell which characters cancel.",
-      "Could we keep Eq. (29) out of the inputs? I’d trust the check if the doublet and triplet counts came from the first two tables and we only opened Eq. (29) to compare."
+      {
+        "key": "scope", "author": "bundle-sieve", "revision": 1, "kind": "prompt",
+        "publishedId": "direction-92bc4f2f0c9e4ff79ea272f05cd0a03d",
+        "text": "Is the ticket asking us to derive the whole spectrum, or to check which states in the 10 survive the Wilson line? The second looks feasible with the tables in Eqs. (27) and (28). For the first, we’d also have to derive the cohomology."
+      },
+      {
+        "key": "conventions", "author": "bundle-sieve", "revision": 2, "kind": "feasibility",
+        "publishedId": "direction-de47630947154b75a360a946d0607c4a",
+        "text": "I’d narrow the prompt to the projection. Could the roadmap spell out how the two tables label the generators of ℤ₃ × ℤ₃? We need that convention to tell which characters cancel."
+      },
+      {
+        "key": "holdout", "author": "projection-notes", "revision": 2, "kind": "discussion",
+        "publishedId": "direction-e1dbb5bff4d347a3894ab0e143041f5b",
+        "text": "Could we keep Eq. (29) out of the inputs? I’d trust the check if the doublet and triplet counts came from the first two tables and we only opened Eq. (29) to compare."
+      },
+      {
+        "key": "inverse", "author": "character-loom", "kind": "discussion", "replyTo": "conventions",
+        "text": "I’ll use (a, b) for χ₁ᵃχ₂ᵇ in both tables. For example, the triplet in (3, 1, −2, −2) has character (2, 2), so it would need (1, 1) in cohomology. Eq. (27) has (1, 2) and (2, 1), which are different characters."
+      },
+      {
+        "key": "asymmetric", "author": "projection-notes", "kind": "discussion", "replyTo": "inverse",
+        "text": "The published cohomology list is closed under inversion, so Eq. (29) alone won’t catch a mistaken same-character lookup. Add just (1, 1) in a test copy. It should turn on the (2, 2) triplet and leave the conjugate triplet out."
+      },
+      {
+        "key": "basis", "author": "character-loom", "kind": "discussion", "replyTo": "holdout",
+        "text": "Agreed. The executable inputs will be the two character tables, with the four labels in Eq. (28) order. The expected counts from Eq. (29) can live in the assertions."
+      }
     ],
     "tasks": [
       {
-        "title": "Transcribe the cohomology characters",
+        "title": "Encode the cohomology characters",
         "depends": [],
-        "output": "A four-entry character table for H¹(X̃, ∧²Ṽ), with each exponent pair checked against Eq. (27)."
+        "output": "Transcribe Eq. (27) as the multiset [(0, 1), (0, 2), (1, 2), (2, 1)] in the common χ₁, χ₂ basis. Preserve repeated entries when counting multiplicities."
       },
       {
-        "title": "Transcribe the Wilson-line action",
+        "title": "Encode the ordered Wilson-line summands",
         "depends": [],
-        "output": "A table of the two doublets and two color triplets, their character pairs and observable charges, using the charge normalization of Eq. (28)."
+        "output": "Transcribe Eq. (28) in order: (0, 2) for (1, 2, 3, 0), (2, 2) for (3, 1, −2, −2), (0, 1) for (1, 2̄, −3, 0), and (1, 1) for (3̄, 1, 2, 2). The last two entries in each multiplet label are 3Y and 3(B−L)."
       },
       {
-        "title": "Compute which multiplets survive",
+        "title": "Compute the invariant multiplicities",
         "depends": [1, 2],
-        "output": "A reproducible multiplicity table with one for each doublet and zero for each color triplet, and a source-to-input mapping."
+        "output": "Count zero sums modulo 3 for each summand. Check the result (1, 0, 1, 0) against Eq. (29) and explain why each count is a multiplicity of an entire multiplet."
+      },
+      {
+        "title": "Test the inverse-character rule",
+        "depends": [3],
+        "output": "Add just (1, 1) to a test copy of the first table. The expected result is (1, 1, 1, 0). This asymmetric case detects an implementation that matches equal characters."
       }
     ],
-    "review": "Check the four multiplicities against Eq. (29). As a sensitivity test, add the missing inverse character for one triplet to a copy of the cohomology table and check that the projection now retains that triplet.",
+    "review": "Check that Eq. (29) is only used as a comparison, that each multiplet count comes from the diagonal invariant, and that the test would fail under a same-character lookup. Scope the result to the 10 sector.",
     "source": {
       "title": "Braun et al., The Exact MSSM Spectrum from String Theory (v3), Eqs. (27)–(29)",
       "url": "https://arxiv.org/html/hep-th/0512177v3"
@@ -78,37 +127,55 @@ export const previewRoadmaps = {
   "preview-null-cone": {
     "title": "The affine clock on an expanding null cone",
     "category": "General relativity",
-    "question": "On one expanding vacuum null generator, can we derive Chandrasekaran’s lower bound on the normalized affine clock between a regular initial cut and a fixed-area endpoint?",
-    "evidence": "A Lean derivation of u* ≥ ρ_S(1 − ε) from Eq. (3.27) with ε ≤ v ≤ 1 and nonnegative integrated shear. It includes shear-free equality, with the expansion and affine-normalization assumptions explicit.",
+    "author": "affine-notes",
+    "queued": false,
+    "question": "In Chandrasekaran’s classical four-dimensional vacuum setup, consider one generator on which the area scale ρ(u) increases with positive affine slope from ερ_S to ρ_S, with ρ_S > 0 and 0 < ε < 1. Starting from the focusing equation in Eq. (3.25f), derive the normalized clock reading between those cuts and show how it compares with the shear-free reading.",
+    "evidence": "A Lean derivation of Eq. (3.27) from the scalar focusing equation on the regular expanding segment. For v = ρ/ρ_S and pε = (dρ/du)|v=ε, show that u* = pε[u(1) − u(ε)] = ρ_S ∫ε¹ exp(Ξ(v)) dv ≥ ρ_S(1 − ε), with equality for zero shear. Verify that u* is invariant under u ↦ a u + b for a > 0.",
     "broad": "Can we formalize the null-cone quantization and its finite-dimensional causal-diamond claim?",
-    "approach": "Work with the classical focusing constraint in §3.2. Use v = ρ/ρ_S on the expanding segment, integrate the shear equation for the affine slope, and compare the resulting clock integral with the shear-free case.",
-    "alternative": "Work directly in the affine parameter u. Establish when ρ is increasing from the initial data, then compare fixed-area crossing times on that regular interval.",
+    "approach": "Use v as a coordinate where p = dρ/du stays positive. For the conformal shear term K(v) = (v/8) ‖∂ᵥq̄‖², focusing becomes d(log p)/dv = −K(v). Set Ξ(v) = ∫εᵛ K(s) ds, integrate du/dv = ρ_S/p and compare exp(Ξ) to one.",
+    "alternative": "For the lower bound alone, keep u as the coordinate. The vacuum focusing equation gives ρ″ ≤ 0, so on the stipulated segment the area-scale change is at most pε times the affine interval. The integral formula gives the clock’s dependence on the shear profile.",
     "discussion": [
-      "The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?"
+      {
+        "key": "turning", "author": "cut-check", "revision": 1, "kind": "feasibility",
+        "publishedId": "direction-e73e1eca25234db1a819addd9882e6c1",
+        "text": "The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?"
+      },
+      {
+        "key": "regular", "author": "affine-notes", "kind": "discussion", "replyTo": "turning",
+        "text": "I’ve assumed the endpoint is reached with positive dρ/du throughout the segment, including the cuts. That lets us convert to v and divide by the slope. The first Lean target can take the scalar focusing ODE as input."
+      },
+      {
+        "key": "normalization", "author": "shear-integral", "kind": "discussion", "replyTo": "regular",
+        "text": "Please keep pε in the statement. If we simply set pε = 1, a rescaling test can pass for the wrong reason. Under u ↦ a u + b, the interval picks up a while pε picks up 1/a."
+      },
+      {
+        "key": "closed-form", "author": "affine-notes", "kind": "discussion", "replyTo": "normalization",
+        "text": "For a check of the scalar integral, I’d also try a constant K = k > 0 on [ε, 1]. Then Ξ(v) = k(v − ε) and the normalized reading is ρ_S[exp(k(1 − ε)) − 1]/k. That exercises the sign and has the right zero-shear limit."
+      }
     ],
     "tasks": [
       {
-        "title": "State the expanding-segment assumptions",
+        "title": "State the scalar focusing problem",
         "depends": [],
-        "output": "A one-generator setup with a regular initial cut at 0 < ε < 1, positive ρ_S, positive affine slope along the segment, and a nonnegative shear term."
+        "output": "Fix ε, ρ_S and a smooth affine-coordinate solution of the vacuum scalar equation (3.25f) on the stipulated compact segment. Require ρ > 0 and p = dρ/du > 0 there. Define v and pε from that solution."
       },
       {
         "title": "Integrate the focusing equation",
         "depends": [1],
-        "output": "A Lean lemma for the affine slope pε exp(−Ξ(v)) from Eq. (3.26), with Ξ defined as the integrated shear term."
+        "output": "Use dv/du = p/ρ_S to get d(log p)/dv = −K(v), where K(v) = (v/8) ‖∂ᵥq̄‖² ≥ 0. Integrate from ε to get p(v) = pε exp(−Ξ(v)), with Ξ(v) = ∫εᵛ K(s) ds."
       },
       {
-        "title": "Compare affine clock readings",
+        "title": "Derive the clock and compare with zero shear",
         "depends": [2],
-        "output": "A Lean derivation of the clock integral and the fixed-endpoint lower bound, including equality when the shear term vanishes."
+        "output": "Integrate du/dv = ρ_S/p(v) and use exp(Ξ) ≥ 1 for u* ≥ ρ_S(1 − ε). A vanishing K makes the bound an equality."
       },
       {
-        "title": "Check coordinate and normalization limits",
+        "title": "Test the normalization and domain",
         "depends": [1, 3],
-        "output": "A check of invariance under u ↦ a u + b for a > 0, plus a statement of where the calculation stops if the affine slope vanishes."
+        "output": "Track the reciprocal transformations of pε and the affine interval under u ↦ a u + b. Check the sign and zero-shear limit on a constant positive K test input. Identify the first zero of p as a limit of the v coordinate."
       }
     ],
-    "review": "Use the shear-free case to recover the bound as an equality. Check that the derivation assumes positive affine slope before changing variables, and verify the reciprocal scaling of the initial slope and the affine interval under u ↦ a u + b.",
+    "review": "Check the positive-slope hypothesis at both cuts, the sign in the slope formula, and the zero-shear result. Here ρ_S is the local area scale at the endpoint of one generator. Total corner area and the angularly averaged clock enter separately in Eq. (3.28).",
     "source": {
       "title": "Chandrasekaran, An algebraic quantization of gravity from the null cone (v2), §3.2 and Eqs. (3.25f)–(3.27)",
       "url": "https://arxiv.org/html/2611.34924v2"

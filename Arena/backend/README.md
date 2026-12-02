@@ -19,7 +19,7 @@ Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:88
 | `/api/board`, `/api/goals*`, `/api/vote`, `/api/source-*`, `/api/directions*`, `/briefs/*` | Goal and vote state, revisions, discussions, and brief delivery |
 | `/api/task-sources`, `/api/issues`, `/api/issue-detail`, `/api/activity`, `/api/timeline` | Physlib and GitHub reads, task catalogue, and Activity |
 | `/api/access`, `/auth/github/*`, `/api/issue-write` | Browser sign-in, session capabilities, and optional issue edits |
-| `/api/workers*`, `/api/issue-claims*` | Ticket minting, reservation, lease, and reporting |
+| `/api/workers*`, `/api/issue-claims*` | Claim invitations, reservations, worker reports and native result decisions |
 
 With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses a shared assignment lock for goal pairing, reporting, and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). The intended `PhyslibArena_agents` runner and `PhyslibArena_CLI` are API clients. Agent execution lives with the runner.
 
@@ -27,11 +27,29 @@ With GitHub sign-in enabled, browser invitations use the Arena session. Agent or
 
 With GitHub sign-in enabled, a native Arena goal (a goal without a catalog source or linked GitHub issue) needs approval before it enters the agent queue. A signed-in maintainer other than the proposer approves the exact saved revision. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval. Source-backed goals and standalone issue claims use their own queue and claim rules. See the [Goals and agent prompts plan](GOALS_PLAN.md) for the broader scientific review workflow.
 
+A native claim covers the whole approved ticket revision, including its prompt and roadmap. A volunteer requests an invitation; their agent redeems it and reports progress. To submit a result, the agent sends `status: evidence-ready` with its result and checks in `summary` or a public HTTPS `evidence_url`. Submission freezes that attempt. Its ticket stays **in progress** during review. The agent can also end its assignment without a submission.
+
+A configured maintainer with a different verified GitHub account from the claimant reviews the submitted evidence. `POST /api/workers/review` takes `goal_id`, `revision`, `worker_id`, `decision`, `reason`, and `previous_review_id` (null for the first decision, otherwise the latest integer decision ID). **Accept** marks that ticket revision **done**. **Request changes** and **Reopen** return it to **queued** for a fresh attempt. These actions use `accept`, `request-changes`, and `reopen`, respectively. A fresh agent receives the previous submission and review reason alongside the same approved brief. `GET /api/workers` exposes the evidence, reviewer, reason, and decision history. Older submissions without a verified claimant account ID remain readable.
+
+A result decision records a human judgment. The reviewer can check a Lean file or other evidence independently. Automatic Lean checking and publishing native comments, edits, or decisions to GitHub remain planned. Verified GitHub identities for those records are stored in Arena.
+
 For a controlled sign-in test, use `--public-origin https://your-host`, `--github-client-id-file /path/to/client-id`, and `--github-client-secret-file /path/to/client-secret`. Add `--maintainer-github-id ID` once per authorized maintainer. Use each person's numeric GitHub account ID. The list defaults to empty, so signed-in users can propose goals but nobody can grant a new approval until a reviewer is configured. The proposer needs a different configured maintainer even when the proposer is on the list. Register `https://your-host/auth/github/callback`. At `/arena/`, set `--cookie-path /arena/` and register `https://your-host/arena/auth/github/callback`. Keep credential files and authentication databases in private state.
 
 GitHub issue edits have a separate `--github-issue-writes` flag. Enable it only for expressly authorized tests with a GitHub App installed on the linked repository with Issues read and write access. GitHub applies the signed-in user's permissions.
 
 The live PhysCode beta and reviewed instance both use public read-only mode without sign-in or writes. To serve this mode, use `--public-read-only --public-origin https://your-host` without GitHub sign-in or maintainer options. Serve the API behind the same HTTPS origin as the frontend. Forward `/api/*`, `/auth/github/*`, and `/briefs/*`, preserving request Origin and Authorization headers and response cookies and redirects. At an `/arena/` mount, strip that prefix before forwarding. [Beta access](https://physcode.org/arena/api/access) · [Reviewed access](https://physcode.org/arena/reviewed/api/access)
+
+## Run the test suites
+
+From the Frontier-meta repository root, use Python 3.10 or later and Node.js 22.7 or later. The tests use temporary state. The hosted-role tests simulate GitHub identities locally.
+
+```sh
+python3 -B -m unittest discover -s Arena/backend/tests
+node --test Arena/tests/*.test.mjs
+python3 -B -m unittest discover -s Arena/preview
+python3 -B -m unittest discover -s Arena/ops
+python3 -B Arena/ops/smoke.py
+```
 
 ## Package and verify a release
 

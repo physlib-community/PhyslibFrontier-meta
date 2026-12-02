@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS worker_pairings (
     expires_at REAL NOT NULL,
     owner TEXT,
     owner_github TEXT,
+    claimant_id TEXT,
     revision INTEGER,
     brief TEXT,
     approved_at TEXT
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS oracle_workers (
     updated_at REAL NOT NULL,
     owner TEXT,
     owner_github TEXT,
+    claimant_id TEXT,
     revision INTEGER
 );
 CREATE INDEX IF NOT EXISTS oracle_workers_by_goal_updated ON oracle_workers(goal_id, updated_at);
@@ -60,6 +62,17 @@ CREATE TABLE IF NOT EXISTS worker_updates (
     recorded_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS worker_updates_by_worker ON worker_updates(worker_id);
+CREATE TABLE IF NOT EXISTS worker_reviews (
+    id INTEGER PRIMARY KEY,
+    worker_id TEXT NOT NULL REFERENCES oracle_workers(id),
+    previous_review_id INTEGER REFERENCES worker_reviews(id),
+    decision TEXT NOT NULL CHECK (decision IN ('accept', 'request-changes', 'reopen')),
+    reason TEXT NOT NULL,
+    reviewer_id TEXT NOT NULL,
+    reviewer_login TEXT NOT NULL,
+    reviewed_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS worker_reviews_by_attempt ON worker_reviews(worker_id, id);
 '''
 
 
@@ -169,8 +182,8 @@ class Workers:
             conn.execute('BEGIN IMMEDIATE')
             for table, columns in (
                 ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER',
-                                     'brief': 'TEXT', 'approved_at': 'TEXT'}),
-                ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL'}),
+                                     'brief': 'TEXT', 'approved_at': 'TEXT', 'claimant_id': 'TEXT'}),
+                ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL', 'claimant_id': 'TEXT'}),
             ):
                 existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
                 for name, datatype in columns.items():
@@ -192,7 +205,7 @@ class Workers:
         return conn
 
     def invite(self, goal_id: str, *, owner: str | None = None, owner_github: str | None = None, revision: int | None = None,
-               brief: str | None = None, approved_at: str | None = None) -> dict:
+               brief: str | None = None, approved_at: str | None = None, claimant_id: str | None = None) -> dict:
         if not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id):
             raise WorkerError('Choose an Arena goal.')
         if owner_github is not None and (not isinstance(owner_github, str) or not GITHUB_LOGIN.fullmatch(owner_github)):
@@ -209,17 +222,19 @@ class Workers:
             self._check_active_assignment(conn, goal_id, revision, now)
             conn.execute('''
                 INSERT INTO worker_pairings
-                    (code_hash, goal_id, expires_at, owner, owner_github, revision, brief, approved_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief, approved_at))
+                    (code_hash, goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id))
         return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at)}
 
     def _check_active_assignment(self, conn: sqlite3.Connection, goal_id: str, revision: int | None,
                                  now: float) -> None:
         assignment = conn.execute('''
-            SELECT revision, status FROM oracle_workers
+            SELECT revision, status, (
+                SELECT decision FROM worker_reviews WHERE worker_id = oracle_workers.id ORDER BY id DESC LIMIT 1
+            ) AS latest_decision FROM oracle_workers
             WHERE goal_id = ? AND (
-                (revision = ? AND status = 'evidence-ready')
+                (revision = ? AND status = 'evidence-ready' AND COALESCE(latest_decision, 'pending') IN ('pending', 'accept'))
                 OR (updated_at > ? AND (
                     (revision IS NOT NULL AND status IN (?, ?, ?))
                     OR (revision IS NULL AND ? IS NOT NULL AND status != 'done')
@@ -229,6 +244,8 @@ class Workers:
             LIMIT 1
         ''', (goal_id, revision, now - ONLINE_SECONDS, *ACTIVE_STATUSES, revision)).fetchone()
         if assignment is not None:
+            if assignment['latest_decision'] == 'accept':
+                raise WorkerError('This result has already been accepted for this revision.', 409)
             if assignment['revision'] is not None and assignment['status'] == 'evidence-ready':
                 raise WorkerError('A draft for this task revision is already awaiting review.', 409)
             raise WorkerError('An agent is already working on this task.', 409)
@@ -259,17 +276,25 @@ class Workers:
                 owner = pairing['owner'] or changes.get('owner')
                 conn.execute('''
                     INSERT INTO oracle_workers (id, token_hash, goal_id, name, status, summary, evidence_url,
-                                                claimed_at, updated_at, owner, owner_github, revision)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                claimed_at, updated_at, owner, owner_github, revision, claimant_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     worker_id, _digest(credential), goal_id, changes['name'], changes.get('status', 'online'),
                     changes.get('summary', ''), changes.get('evidence_url'), now, now,
-                    owner, pairing['owner_github'], revision,
+                    owner, pairing['owner_github'], revision, pairing['claimant_id'],
                 ))
                 conn.execute('DELETE FROM worker_pairings WHERE code_hash = ?', (token_hash,))
                 result['token'] = credential
                 if revision is not None:
                     result.update(brief=pairing['brief'], revision=revision)
+                    previous_submission = conn.execute('''
+                        SELECT w.id AS worker_id, w.summary, w.evidence_url, r.decision, r.reason, r.reviewer_login
+                        FROM worker_reviews AS r JOIN oracle_workers AS w ON w.id = r.worker_id
+                        WHERE w.goal_id = ? AND w.revision = ? AND r.decision IN ('request-changes', 'reopen')
+                        ORDER BY r.id DESC LIMIT 1
+                    ''', (goal_id, revision)).fetchone()
+                    if previous_submission:
+                        result['previous_submission'] = dict(previous_submission)
                 changed = True
             else:
                 previous = conn.execute('SELECT * FROM oracle_workers WHERE token_hash = ?', (token_hash,)).fetchone()
@@ -295,14 +320,62 @@ class Workers:
             result['worker'] = _public(worker, now)
         return result
 
-    def get(self) -> dict:
+    def review(self, payload: dict, *, reviewer_id: str, reviewer_login: str) -> None:
+        decision = payload.get('decision')
+        if decision not in ('accept', 'request-changes', 'reopen'):
+            raise WorkerError('Choose a result decision.')
+        reason = _text(payload.get('reason'), 'Reason', 800, required=True)
+        previous = payload.get('previous_review_id')
+        if 'previous_review_id' not in payload or (previous is not None and (type(previous) is not int or previous < 1)):
+            raise WorkerError('Specify the last decision you reviewed.')
+        worker_id = _text(payload.get('worker_id'), 'Submission', 128, required=True)
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            worker = conn.execute('SELECT * FROM oracle_workers WHERE id = ?', (worker_id,)).fetchone()
+            if (worker is None or worker['status'] != 'evidence-ready' or worker['goal_id'] != payload.get('goal_id')
+                    or worker['revision'] != payload.get('revision')):
+                raise WorkerError('That submission is unavailable for this ticket revision.', 409)
+            if not worker['claimant_id'] or worker['claimant_id'] == reviewer_id:
+                raise WorkerError('A maintainer independent of the verified claimant must review this submission.', 403)
+            last = conn.execute('SELECT * FROM worker_reviews WHERE worker_id = ? ORDER BY id DESC LIMIT 1',
+                                (worker_id,)).fetchone()
+            if last and (previous, decision, reason, reviewer_id) == (
+                    last['previous_review_id'], last['decision'], last['reason'], last['reviewer_id']):
+                return
+            if (last['id'] if last else None) != previous:
+                raise WorkerError('The decision has changed. Refresh the submission before reviewing it.', 409)
+            if last is None:
+                if decision == 'reopen':
+                    raise WorkerError('Only an accepted result can be reopened.', 409)
+            elif last['decision'] != 'accept' or decision != 'reopen':
+                raise WorkerError('This submission already has a decision.', 409)
+            if decision == 'accept' and not (worker['summary'] or worker['evidence_url']):
+                raise WorkerError('A submission must include evidence for a maintainer to accept it.', 409)
+            conn.execute('''
+                INSERT INTO worker_reviews
+                    (worker_id, previous_review_id, decision, reason, reviewer_id, reviewer_login, reviewed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (worker_id, previous, decision, reason, reviewer_id, reviewer_login, time.time()))
+
+    def get(self, *, reviewer_id: str | None = None) -> dict:
         now = time.time()
         with closing(self._connect()) as conn, conn:
             conn.execute('BEGIN')
-            workers = [_public(row, now) for row in conn.execute('''
-                SELECT id, goal_id, name, status, summary, evidence_url, claimed_at, updated_at, owner, owner_github, revision
-                FROM oracle_workers ORDER BY updated_at DESC, id
-            ''')]
+            reviews = {}
+            for row in conn.execute('SELECT id, worker_id, decision, reason, reviewer_login, reviewed_at FROM worker_reviews ORDER BY id'):
+                reviews.setdefault(row['worker_id'], []).append({
+                    'id': row['id'], 'decision': row['decision'], 'reason': row['reason'],
+                    'reviewer_login': row['reviewer_login'], 'reviewed_at': _timestamp(row['reviewed_at']),
+                })
+            workers = []
+            for row in conn.execute('SELECT * FROM oracle_workers ORDER BY updated_at DESC, id'):
+                worker = _public(row, now)
+                history = reviews.get(row['id'], [])
+                worker['reviews'] = history
+                worker['can_review'] = bool(row['status'] == 'evidence-ready' and reviewer_id and row['claimant_id']
+                                            and row['claimant_id'] != reviewer_id
+                                            and (not history or history[-1]['decision'] == 'accept'))
+                workers.append(worker)
             events = []
             for row in conn.execute('''
                 SELECT updates.rowid AS id, updates.worker_id, workers.goal_id, workers.owner, workers.owner_github,

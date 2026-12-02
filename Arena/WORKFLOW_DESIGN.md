@@ -33,30 +33,15 @@ requested change returns to the same brief with a new candidate revision.
 
 ## Implementation status
 
-| Stage | What the checkout supports |
+| Area | What the checkout supports |
 | --- | --- |
-| Baseline at `ce8c7ab` | Ticket list and stable links, proposals, interest votes, individual comments under **Approaches & discussion**, and prompt revision history. A ticket can link to an existing source. Activity has a Physlib PR feed and timeline. |
-| Roadmap preview | Selecting a native ticket expands its discussion in place on Goals. A single **Prompt and roadmap** link opens the document. The document contains the full prompt and roadmap, section links, edits, and revision history. Its **Discussion** tab opens only that ticket’s thread. **History** lists saved edits and compares each with its predecessor. The prompt is the first required section of the roadmap. Prompt and roadmap edits are saved together in the ticket revision. Activity reads native ticket revisions and current comments from the Board. Links open the exact saved revision or the current discussion entry inside its ticket. New comments in the native form record their starting prompt revision. Comments have reversible likes. The Goals view can sort all tickets by comments, upvotes, or creation date in either direction and shows the existing Agent Queue. |
-| Preview walkthroughs | The cases below use published physics as source material. They show draft approaches and roadmaps with expected outputs and review criteria. Attempts and verdicts belong to the proposed workflow. |
-| Proposed workflow below | Structured approaches, scoped human decisions, dependency tracking for individual roadmap tasks, exact work briefs and leases, candidate and evidence intake, independent checks, result decisions, and publication. These require new records and authorization. |
+| Ticket | Goals expands a ticket’s discussion inline. The full ticket places the prompt, roadmap and discussion in one article. Comments retain their immediate reply target and starting ticket revision. Ticket votes rank the work, while likes apply to individual comments. History shows saved prompt and roadmap edits, known editors, and comparisons between versions. |
+| Queue | A native ticket starts in **draft**. In authenticated hosting, a configured maintainer other than the proposer approves a saved revision for the queue. One claim covers that revision’s entire prompt and roadmap. A change to the brief requires fresh approval. The volunteer’s agent moves a **queued** ticket to **in progress** by redeeming its invitation. |
+| Evidence and review | An agent submits a result summary or evidence URL for its attempt. Submission freezes the evidence and keeps the ticket **in progress**. A configured maintainer independent of the verified claimant reviews that exact submission and records a decision with a reason. Acceptance marks the current ticket revision **done**. Requesting changes or reopening an accepted result returns it to **queued**. A fresh agent receives the original brief and the previous reviewer’s feedback. Earlier evidence and decisions remain readable. |
+| Hosting and credit | The PhysCode beta is read-only and uses published physics examples with identified sample authors. Authenticated authoring records verified GitHub identities in Arena’s SQLite stores. Native comments, edits and result decisions can be read from Arena. Publishing those records to GitHub remains planned. |
+| Further design | The following sections describe proposed work on separately versioned approaches, individual roadmap task dependencies and leases, artifact intake and automated verification. The current result decision records what a human reviewer accepted. Automated Lean receipts and upstream library publication are separate planned steps. |
 
-The Board serves `GET /api/board`, `GET /api/goals/revisions?id=…`, and the
-existing proposal, vote, and direction writes at `/api/goals`, `/api/vote`,
-and `/api/directions`. The intake field named `evidence` holds the prospective
-answer criterion and supporting context. A direction is a mutable, deletable
-comment with a Goal ID. A Goal revision is a saved snapshot of its fields and
-queue flag. In authenticated hosting, approval records the reviewed native
-ticket revision and the maintainer who approved it. Edits and withdrawals
-advance the revision. Comments and votes leave it in place. Local authoring
-retains the beta queue toggle for isolated development. The existing worker invitation and issue claim
-paths use different stores. [Board](backend/board.py) · [API](backend/server.py) ·
-[Worker reports](backend/workers.py) · [Issue claims](backend/issue_claims.py)
-
-The Goals filters use four ticket statuses. A native ticket starts as **draft**. In authenticated hosting, an independent maintainer’s approval puts the current revision in **queued**. An active assignment or a current-revision evidence submission puts it **in progress**. An expired agent report alone cannot advance a ticket. For linked GitHub work, a closed issue with a merged closing PR counts as **done**. Native tickets still need a saved completion decision before they can appear under **done**.
-
-### Queue approval in authenticated hosting
-
-A signed-in participant proposes a native ticket, discusses its prompt and roadmap, and votes. An operator configures the GitHub account IDs that may approve tickets. A maintainer other than the proposer reviews a particular revision on its roadmap and approves that revision for dispatch. The board records the maintainer’s verified identity and the approval time. A subsequent content edit returns the ticket to draft. Claim issuance and redemption check the approved revision, and an active claim locks the brief. The public PhysCode beta uses the read-only service mode.
+The native board, invitations and standalone issue claims have separate SQLite stores. GitHub-backed work retains its upstream issue workflow. For a native ticket, the intake field `evidence` describes the answer criteria; an agent’s submitted result is attached to its worker attempt. An expired assignment alone does not complete a ticket. The backend runbook gives the role configuration, endpoints and test commands. [Backend runbook](backend/README.md) · [Board](backend/board.py) · [Worker reports](backend/workers.py)
 
 ## Collaborate on the physics prompt
 

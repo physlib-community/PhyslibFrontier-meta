@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS directions (
     author_login TEXT,
     created_at TEXT,
     edited_at TEXT,
+    reply_to TEXT REFERENCES directions(id),
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
     question_revision INTEGER,
     kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility'))
 );
@@ -63,6 +65,7 @@ CREATE TABLE IF NOT EXISTS goal_revisions (
     queued INTEGER NOT NULL CHECK (queued IN (0, 1)),
     saved_at TEXT,
     editor_login TEXT,
+    sample_editor TEXT,
     PRIMARY KEY (goal_id, revision)
 );
 CREATE TABLE IF NOT EXISTS goal_approvals (
@@ -109,6 +112,17 @@ CURRENT_APPROVAL_JOIN = '''
 CURRENT_GOAL = '''
     SELECT goals.*, approval.approver_login, approval.approved_at FROM goals
 ''' + CURRENT_APPROVAL_JOIN + ' WHERE goals.id = ?'
+
+
+def sample_author(voter: str | None, verified_login: str | None) -> str | None:
+    if not voter or verified_login:
+        return None
+    namespace, separator, handle = voter.partition(':')
+    if namespace != ARENA_SEED_AUTHOR:
+        return None
+    if not separator:
+        return 'arena-demo'
+    return handle if GITHUB_LOGIN.fullmatch(handle) else None
 
 
 def checked_text(value: str, name: str, limit: int, *, optional: bool = False) -> str:
@@ -242,12 +256,19 @@ class Board:
             for column in ('author_voter', 'author_login', 'created_at', 'edited_at'):
                 if column not in direction_columns:
                     conn.execute(f'ALTER TABLE directions ADD COLUMN {column} TEXT')
+            if 'reply_to' not in direction_columns:
+                conn.execute('ALTER TABLE directions ADD COLUMN reply_to TEXT REFERENCES directions(id)')
+            if 'deleted' not in direction_columns:
+                conn.execute('ALTER TABLE directions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))')
+            conn.execute('CREATE INDEX IF NOT EXISTS directions_by_parent ON directions (reply_to)')
             if 'question_revision' not in direction_columns:
                 conn.execute('ALTER TABLE directions ADD COLUMN question_revision INTEGER')
             if 'kind' not in direction_columns:
                 conn.execute("ALTER TABLE directions ADD COLUMN kind TEXT NOT NULL DEFAULT 'discussion' "
                              "CHECK (kind IN ('discussion', 'prompt', 'feasibility'))")
             revision_columns = {column['name'] for column in conn.execute('PRAGMA table_info(goal_revisions)')}
+            if 'sample_editor' not in revision_columns:
+                conn.execute('ALTER TABLE goal_revisions ADD COLUMN sample_editor TEXT')
             if 'editor_login' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
             if 'roadmap' not in revision_columns:
@@ -294,13 +315,18 @@ class Board:
             for row in conn.execute('SELECT * FROM directions ORDER BY rowid'):
                 can_edit = voter is not None and row['author_voter'] == voter
                 reactions = tallies.get(('direction', row['id']), no_votes)
+                author_login = None if row['deleted'] else row['author_login']
+                sample = None if row['deleted'] else sample_author(row['author_voter'], author_login)
                 directions.setdefault(row['goal_id'], []).append({
                     'id': row['id'],
                     'text': row['text'],
-                    'author_login': row['author_login'],
-                    'arena_authored': row['author_voter'] == ARENA_SEED_AUTHOR,
+                    'author_login': author_login,
+                    'sample_author': sample,
+                    'arena_authored': sample is not None,
                     'created_at': row['created_at'],
                     'edited_at': row['edited_at'],
+                    'reply_to': row['reply_to'],
+                    'deleted': bool(row['deleted']),
                     'question_revision': row['question_revision'],
                     'kind': row['kind'],
                     'can_edit': can_edit,
@@ -333,6 +359,7 @@ class Board:
                     'queued': queued,
                     'source_workspace': bool(row['source_workspace']),
                     'author_login': row['author_login'],
+                    'sample_author': None if row['source_id'] else sample_author(row['author_voter'], row['author_login']),
                     'created_at': row['created_at'],
                     'can_edit': (owns_goal or can_edit_community) and not (needs_approval and queued and locked),
                     'can_manage_queue': can_manage_queue,
@@ -359,7 +386,7 @@ class Board:
                        COALESCE(d.edited_at, d.created_at), substr(d.text, 1, 180),
                        d.edited_at IS NOT NULL
                 FROM directions d JOIN goals g ON g.id = d.goal_id
-                WHERE COALESCE(g.source_id, '') = ''
+                WHERE d.deleted = 0 AND COALESCE(g.source_id, '') = ''
                 ORDER BY recorded_at DESC, goal_id, kind, target DESC LIMIT 21
             """).fetchall()
         return {"records": [dict(row) for row in rows[:20]], "has_more": len(rows) > 20}
@@ -369,8 +396,9 @@ class Board:
         goal_id = checked_text(goal_id, 'Goal', 128)
         with closing(self.connect()) as conn:
             rows = conn.execute('''
-                SELECT saved.goal_id AS id, saved.*, approval.approver_login, approval.approved_at
-                FROM goal_revisions AS saved LEFT JOIN goal_approvals AS approval
+                SELECT saved.goal_id AS id, saved.*, goals.author_voter AS goal_author, approval.approver_login, approval.approved_at
+                FROM goal_revisions AS saved JOIN goals ON goals.id = saved.goal_id
+                LEFT JOIN goal_approvals AS approval
                     ON approval.goal_id = saved.goal_id AND approval.revision = saved.revision
                 WHERE saved.goal_id = ? ORDER BY saved.revision DESC
             ''', (goal_id,)).fetchall()
@@ -378,7 +406,12 @@ class Board:
             raise KeyError(goal_id)
         return [
             {**dispatch_fields(row), 'queued': bool(row['queued'] or row['approved_at']), 'saved_at': row['saved_at'],
-             'editor_login': row['editor_login'], 'approval': approval_details(row)}
+             'editor_login': row['editor_login'],
+             'sample_editor': row['sample_editor'] if (
+                 not row['source_id'] and sample_author(row['goal_author'], row['editor_login'])
+                 and row['sample_editor'] and GITHUB_LOGIN.fullmatch(row['sample_editor'])
+             ) else None,
+             'approval': approval_details(row)}
             for row in rows
         ]
 
@@ -455,7 +488,7 @@ class Board:
             if kind == 'goal':
                 target = conn.execute('SELECT 1 FROM goals WHERE id = ?', (id,)).fetchone()
             else:
-                target = conn.execute('SELECT 1 FROM directions WHERE id = ?', (id,)).fetchone()
+                target = conn.execute('SELECT 1 FROM directions WHERE id = ? AND deleted = 0', (id,)).fetchone()
             if target is None:
                 raise KeyError(id)
             if value:
@@ -686,15 +719,22 @@ class Board:
             self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 
     def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
-                      question_revision: int | None = None, kind: str = 'discussion') -> str:
+                      question_revision: int | None = None, kind: str = 'discussion', reply_to: str | None = None) -> str:
         check_revision(question_revision)
         if kind not in DIRECTION_KINDS:
             raise ValueError('Choose discussion, prompt, or feasibility for the comment.')
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         text = checked_text(text, 'Comment', 1000)
+        if reply_to is not None:
+            reply_to = checked_text(reply_to, 'Parent comment', 128)
         direction_id = f'direction-{uuid4().hex}'
         with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            if reply_to is not None and not conn.execute(
+                'SELECT 1 FROM directions WHERE id = ? AND goal_id = ? AND deleted = 0', (reply_to, goal_id)
+            ).fetchone():
+                raise ValueError('That comment is unavailable on this ticket.')
             if conn.execute('SELECT 1 FROM goals WHERE id = ?', (goal_id,)).fetchone() is None:
                 raise KeyError(goal_id)
             if question_revision is not None and not conn.execute(
@@ -702,10 +742,11 @@ class Board:
             ).fetchone():
                 raise ValueError('That question revision is unavailable.')
             conn.execute('''
-                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at, question_revision, kind)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at,
+                                        question_revision, kind, reply_to)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (direction_id, goal_id, text, voter, author_login,
-                  datetime.now(timezone.utc).isoformat(), question_revision, kind))
+                  datetime.now(timezone.utc).isoformat(), question_revision, kind, reply_to))
         return direction_id
 
     def edit_direction(self, voter: str, direction_id: str, text: str) -> None:
@@ -719,7 +760,7 @@ class Board:
                 WHERE id = ? AND author_voter = ?
             ''', (text, datetime.now(timezone.utc).isoformat(), text, direction_id, voter))
             if not result.rowcount:
-                if conn.execute('SELECT 1 FROM directions WHERE id = ?', (direction_id,)).fetchone() is None:
+                if conn.execute('SELECT 1 FROM directions WHERE id = ? AND deleted = 0', (direction_id,)).fetchone() is None:
                     raise KeyError(direction_id)
                 raise PermissionError('Only the author can edit this comment.')
 
@@ -727,9 +768,25 @@ class Board:
         voter = checked_text(voter, 'Voter', 128)
         direction_id = checked_text(direction_id, 'Comment', 128)
         with closing(self.connect()) as conn, conn:
-            result = conn.execute('DELETE FROM directions WHERE id = ? AND author_voter = ?', (direction_id, voter))
+            conn.execute('BEGIN IMMEDIATE')
+            result = conn.execute('''
+                UPDATE directions SET deleted = 1, text = '', author_voter = NULL, author_login = NULL,
+                                      edited_at = NULL, created_at = NULL
+                WHERE id = ? AND author_voter = ?
+            ''', (direction_id, voter))
             if not result.rowcount:
-                if conn.execute('SELECT 1 FROM directions WHERE id = ?', (direction_id,)).fetchone() is None:
+                if conn.execute('SELECT 1 FROM directions WHERE id = ? AND deleted = 0', (direction_id,)).fetchone() is None:
                     raise KeyError(direction_id)
                 raise PermissionError('Only the author can delete this comment.')
             conn.execute("DELETE FROM votes WHERE kind = 'direction' AND target_id = ?", (direction_id,))
+            # Keep the thread's shape until its last reply is gone.
+            current = direction_id
+            while current is not None:
+                leaf = conn.execute('''
+                    SELECT reply_to FROM directions WHERE id = ? AND deleted = 1
+                        AND NOT EXISTS (SELECT 1 FROM directions WHERE reply_to = ?)
+                ''', (current, current)).fetchone()
+                if leaf is None:
+                    break
+                conn.execute('DELETE FROM directions WHERE id = ?', (current,))
+                current = leaf['reply_to']

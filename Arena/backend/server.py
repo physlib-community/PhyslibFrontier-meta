@@ -41,6 +41,9 @@ STATIC = {
     "/goal-demo-actions.js": ("goal-demo-actions.js", "text/javascript"),
     "/goal-workflow.js": ("goal-workflow.js", "text/javascript"),
     "/goal-workflow.css": ("goal-workflow.css", "text/css"),
+    "/examples/wilson-line.lean": ("examples/wilson-line.lean", "text/plain"),
+    "/ticket-results.js": ("ticket-results.js", "text/javascript"),
+    "/ticket-discussion.js": ("ticket-discussion.js", "text/javascript"),
     "/ticket-reader.js": ("ticket-reader.js", "text/javascript"),
     "/issue-picker.js": ("issue-picker.js", "text/javascript"),
     "/physlib-navbar.js": ("physlib-navbar.js", "text/javascript"),
@@ -262,7 +265,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
         assignments = workers.get()["workers"]
         active = {worker["goal_id"] for worker in assignments if worker["online"]}
         review = {(worker["goal_id"], worker["revision"]) for worker in assignments
-                  if worker["status"] == "evidence-ready"}
+                  if worker["status"] == "evidence-ready" and
+                  (not worker["reviews"] or worker["reviews"][-1]["decision"] == "accept")}
         return lambda goal_id, revision: goal_id in active or (goal_id, revision) in review
 
     def dispatchable_goal(goal_id, revision=None, *, require_revision=False):
@@ -439,7 +443,10 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 sources = github_sources.get()
                 assigned = [dict(row, claimed_at=most_recent_assignment(sources.get(row["source_id"], {}), row["assignees"]))
                             for row in feed["github_assigned"]]
-                return self.json(HTTPStatus.OK, {**workers.get(), **feed, "github_assigned": assigned, "github_sources": sources})
+                user = auth.user(self.headers.get("Cookie")) if auth else None
+                reviewer_id = user.id if user and user.id in maintainer_ids else None
+                return self.json(HTTPStatus.OK, {**workers.get(reviewer_id=reviewer_id), **feed,
+                                                 "github_assigned": assigned, "github_sources": sources})
             if path == "/api/task-sources":
                 try:
                     params = parse_qs(url.query, max_num_fields=10)
@@ -529,7 +536,7 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
         def do_POST(self):
             path = urlsplit(self.path).path
             if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue", "/api/directions",
-                            "/api/directions/edit", "/api/directions/delete", "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
+                            "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
                             "/api/issue-claims", "/api/issue-claims/release", "/api/issue-write"}:
                 return self.json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
@@ -598,6 +605,26 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             voter, cookie = self.voter(user)
             maintainer_id = user.id if user and user.id in maintainer_ids else None
+            if path == "/api/workers/review":
+                if maintainer_id is None:
+                    return self.json(HTTPStatus.FORBIDDEN, {"error": "A verified Arena maintainer must review the result."})
+                try:
+                    payload = self.read_json()
+                    with assignment_lock:
+                        goal = board.dispatchable_goal(payload.get("goal_id"), payload.get("revision"),
+                                                       hosted=True, require_revision=True)
+                        if not goal["approval"]:
+                            raise WorkerError("Result decisions require an approved native Arena ticket.", 409)
+                        workers.review(payload, reviewer_id=maintainer_id, reviewer_login=user.login)
+                    return self.json(HTTPStatus.OK, workers.get(reviewer_id=maintainer_id), cookie)
+                except WorkerError as error:
+                    return self.json(error.status, {"error": str(error)})
+                except GoalConflict as error:
+                    return self.json(HTTPStatus.CONFLICT, {"error": str(error)})
+                except KeyError:
+                    return self.json(HTTPStatus.NOT_FOUND, {"error": "This ticket is unavailable."})
+                except ValueError as error:
+                    return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             if path == "/api/issue-claims/invite":
                 try:
                     return self.json(HTTPStatus.CREATED, issue_claims.invite(voter, self.read_json()), cookie)
@@ -615,7 +642,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                         invite = workers.invite(goal["id"], owner=payload.get("owner"),
                                                 owner_github=user.login if user else None,
                                                 revision=goal["revision"], brief=brief,
-                                                approved_at=goal["approval"]["approved_at"] if goal["approval"] else None)
+                                                approved_at=goal["approval"]["approved_at"] if goal["approval"] else None,
+                                                claimant_id=user.id if user and goal["approval"] else None)
                     return self.json(HTTPStatus.CREATED, {**invite, "brief": brief}, cookie)
                 except WorkerError as error:
                     return self.json(error.status, {"error": str(error)})
@@ -701,7 +729,7 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     created = board.add_direction(voter, payload.get("goal_id"), payload.get("text"),
                                                   author_login=user.login if user else None,
                                                   question_revision=payload.get("question_revision"),
-                                                  kind=payload.get("kind", "discussion"))
+                                                  kind=payload.get("kind", "discussion"), reply_to=payload.get("reply_to"))
             except PermissionError as error:
                 return self.json(HTTPStatus.FORBIDDEN, {"error": str(error)})
             except TaskCatalogUnavailable as error:
