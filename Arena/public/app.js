@@ -355,7 +355,7 @@ function activityTarget(hash = location.hash) {
 }
 
 function ticketTarget(hash = location.hash) {
-  const match = /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|[1-9]\d*))?$/.exec(hash);
+  const match = /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
     if (match[3] && match[1] !== "roadmap") return null;
@@ -367,17 +367,22 @@ function ticketTarget(hash = location.hash) {
 
 function scrollToRoadmap({ goal, section }) {
   const article = document.getElementById(`roadmap-${goal}`);
-  const sectionId = section === "prompt" ? `prompt-${goal}` : `roadmap-${goal}-part-${section}`;
+  const sectionId = ["prompt", "steps"].includes(section) ? `${section}-${goal}` : `roadmap-${goal}-part-${section}`;
+  for (const link of goalReading.querySelectorAll("[data-roadmap-section]")) {
+    if (link.dataset.roadmapSection === (section === "prompt" ? "prompt" : "steps")) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
   const target = (section && document.getElementById(sectionId)) || article;
   target?.focus({ preventScroll: true });
-  target?.scrollIntoView();
+  (section ? target : goalReading)?.scrollIntoView();
 }
 
 function focusTicket(id, discussion = false) {
   const target = (discussion && document.getElementById(`discussion-${id}`)) ||
     document.getElementById(`ticket-title-${id}`) || document.getElementById(`title-${id}`);
   target?.focus({ preventScroll: true });
-  target?.scrollIntoView({ block: "nearest" });
+  if (readingView() && !discussion) goalReading.scrollIntoView();
+  else target?.scrollIntoView({ block: "nearest" });
 }
 
 async function loadQuestionActivity() {
@@ -909,11 +914,22 @@ function refreshTicketProgress() {
   }
 }
 
-function ticketTabs(goal, active) {
-  const pages = [["discussion", "Discussion"], ["roadmap", "Prompt and Roadmap"], ["history", "History"]];
-  return `<nav class="roadmap-parent site-page-tabs" aria-label="Ticket">${pages.map(([kind, label]) =>
-    `<a class="site-nav-type" href="#${kind}/${encodeURIComponent(goal.id)}"${kind === active ? ' aria-current="page"' : ""}>${label}</a>`
-  ).join("")}</nav>`;
+function ticketNavigation(goal, active) {
+  const key = encodeURIComponent(goal.id);
+  const section = ticketTarget()?.section === "prompt" ? "prompt" : "steps";
+  const link = (label, path, part) => {
+    const selected = part ? active === "roadmap" && section === part : active === "ticket";
+    return `<li><a class="site-nav-link site-sidebar-link" href="#${path}"${part ? ` data-roadmap-section="${part}"` : ""}${selected ? ' aria-current="location"' : ""}>${label}</a></li>`;
+  };
+  return `<aside class="page-editorial-sidebar ticket-sidebar"><nav aria-label="Ticket"><ul>
+    ${link("Prompt", `roadmap/${key}/prompt`, "prompt")}
+    ${link("Roadmap", `roadmap/${key}/steps`, "steps")}
+    ${link("Discussion", `discussion/${key}`)}
+  </ul></nav></aside>`;
+}
+
+function ticketHistoryLink(goal) {
+  return `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${view === "history" ? ' aria-current="page"' : ""}>History</a>`;
 }
 
 function roadmapArticle(goal, edit, id, href) {
@@ -937,9 +953,7 @@ function roadmapArticle(goal, edit, id, href) {
   const lead = rendered.slice(0, leadEnd).join("");
   const body = rendered.slice(leadEnd).join("");
   return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" tabindex="-1">
-    ${ticketTabs(goal, "roadmap")}
-    <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1></header>
-    ${ticketProgress(goal)}
+    <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1>${ticketHistoryLink(goal)}</header>
     <section class="reader-roadmap" aria-labelledby="draft-roadmap-${id}">
     <header class="draft-heading"><h2 id="draft-roadmap-${id}">Roadmap</h2>
       ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap" ${editable(goal) ? "" : "hidden"}>Edit roadmap</button>`}
@@ -947,6 +961,7 @@ function roadmapArticle(goal, edit, id, href) {
     <section class="reader-prompt" aria-labelledby="prompt-${id}">
       ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit))}
     </section>
+    <div id="steps-${id}" tabindex="-1">
     ${roadmapEdit ? `<form class="goal-edit-form" data-goal="${id}">
       <label>Draft roadmap <textarea id="roadmap-editor-${id}" name="roadmap" maxlength="1000000" rows="18" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(roadmapEdit.roadmap)}</textarea></label>
       <p class="form-note" role="status">${escape(roadmapEdit.error)}</p>
@@ -957,7 +972,7 @@ function roadmapArticle(goal, edit, id, href) {
       ${contents.length ? `<nav class="roadmap-contents" aria-label="Roadmap contents"><h3>Contents</h3>
         <ul><li><a href="${href}/prompt">Prompt</a></li>${contents.join("")}</ul></nav>` : ""}
       ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
-    </section>
+    </div></section>
   </article>`;
 }
 
@@ -1247,16 +1262,17 @@ function renderGoalReading() {
   const roadmapLink = `#roadmap/${encodeURIComponent(goal.id)}`;
   document.title = `${goal.title} · ${roadmap ? "Roadmap" : view === "history" ? "History" : "Discussion"} · Physlib Arena`;
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
-  goalReading.innerHTML = roadmap ? roadmapArticle(goal, edit, id, roadmapLink) : `
+  const article = roadmap ? roadmapArticle(goal, edit, id, roadmapLink) : `
     <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
-      ${issue ? `<p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>` : ticketTabs(goal, view === "history" ? "history" : "discussion")}
-      <header class="ticket-page-header">
+      ${issue ? `<p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>` : ""}
+      <header class="${issue ? "ticket-page-header" : "draft-heading"}">
         <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
-        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ""}
+        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ticketHistoryLink(goal)}
       </header>
-      ${ticketProgress(goal)}
       ${view === "history" && !issue ? '<section><h2>Edit history</h2><ol class="ticket-history"><li>Loading history…</li></ol></section>' : goalDetails(goal)}
     </article>`;
+  goalReading.innerHTML = `<div class="ticket-layout">${issue ? "" : ticketNavigation(goal, view)}
+    ${article}<aside class="ticket-status" aria-label="Ticket status">${ticketProgress(goal)}</aside></div>`;
   if (view === "history" && !issue) loadRevisionHistory(goalReading.querySelector(".ticket-history"), goal.id);
   if (issue) loadOpenIssue();
 }
