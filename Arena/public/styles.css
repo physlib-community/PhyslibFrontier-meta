@@ -115,6 +115,7 @@ html { scroll-padding-top: 66px; }
 }
 @media (max-width: 47.99rem) {
   .goal-filter-controls, .goal-filter-controls .site-filter-tabs { column-gap: .375rem; }
+  .goal-filter-controls { flex-wrap: wrap-reverse; }
   #ticket-sort { margin-inline-start: auto; }
 }
 @media (max-width: 23rem) {
