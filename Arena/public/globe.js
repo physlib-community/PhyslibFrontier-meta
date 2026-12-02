@@ -13,7 +13,7 @@ const CONTRIBUTION = {
   working: ["Agent working", "success"],
   online: ["Agent connected", ""],
   "evidence-ready": ["Agent evidence ready", "accent"],
-  blocked: ["Agent blocked", "warning"],
+  blocked: ["", ""],
 };
 const fullDate = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -191,7 +191,8 @@ export function initGlobe({ request, escape, goalTitle = () => null }) {
     const nameHTML = worker ? `<span class="contributor-name">${escape(name)}</span>`
       : `<a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`;
     const [label, tone] = CONTRIBUTION[status] ?? ["Agent activity", ""];
-    const detail = `<span class="site-tag contributor-kind${worker ? "" : " contributor-pr-kind"}${tone ? ` site-tag-${tone}` : ""}">${label}</span>
+    const kind = label ? `<span class="site-tag contributor-kind${worker ? "" : " contributor-pr-kind"}${tone ? ` site-tag-${tone}` : ""}">${label}</span>` : "";
+    const detail = `${kind}
          <time class="contributor-count" datetime="${new Date(latest).toISOString()}" title="${escape(fullTime.format(latest))}"></time>`;
     return `<li class="contributor">${avatar}${nameHTML}${contributorTask(person)}${contributorSpark(person, sparkWindow)}${detail}</li>`;
   }

@@ -10,8 +10,10 @@ from uuid import uuid4
 from github_auth import LOGIN as GITHUB_LOGIN
 
 
+ARENA_SEED_AUTHOR = "preview-author"
 MAX_ROADMAP_CHARS = 1_000_000
 DIRECTION_KINDS = ('discussion', 'prompt', 'feasibility')
+NATIVE_GOAL_TYPES = ('open-problems', 'established-results', 'library-merging')
 
 
 SCHEMA = '''
@@ -19,6 +21,7 @@ CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     category TEXT NOT NULL,
+    goal_type TEXT,
     description TEXT NOT NULL,
     evidence TEXT NOT NULL,
     roadmap TEXT NOT NULL DEFAULT '',
@@ -200,6 +203,8 @@ class Board:
                 conn.execute('ALTER TABLE goals ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1)')
             if 'roadmap' not in goal_columns:
                 conn.execute("ALTER TABLE goals ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
+            if 'goal_type' not in goal_columns:
+                conn.execute('ALTER TABLE goals ADD COLUMN goal_type TEXT')
             direction_columns = {column['name'] for column in conn.execute('PRAGMA table_info(directions)')}
             for column in ('author_voter', 'author_login', 'created_at', 'edited_at'):
                 if column not in direction_columns:
@@ -257,6 +262,7 @@ class Board:
                     'id': row['id'],
                     'text': row['text'],
                     'author_login': row['author_login'],
+                    'arena_authored': row['author_voter'] == ARENA_SEED_AUTHOR,
                     'created_at': row['created_at'],
                     'edited_at': row['edited_at'],
                     'question_revision': row['question_revision'],
@@ -277,6 +283,7 @@ class Board:
                                       and goal_locked is not None and not goal_locked(row['id'], row['revision']))
                 goals.append({
                     **dispatch_fields(row),
+                    **({'goal_types': [row['goal_type']]} if row['goal_type'] else {}),
                     'prs': json.loads(row['prs']),
                     'status': row['status'],
                     'queued': bool(row['queued']),
@@ -460,11 +467,13 @@ class Board:
     def propose(self, voter: str, title: str, category: str, description: str, evidence: str,
                 *, issue: tuple[int, str, str] | None = None, source: tuple[str, str, str] | None = None,
                 queued: bool = False, author_login: str | None = None, source_workspace: bool = False,
-                roadmap: str = '') -> str:
+                roadmap: str = '', goal_type: str | None = None) -> str:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
         fields = goal_fields(title, category, description, evidence)
         roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS, optional=True)
+        if goal_type is not None and goal_type not in NATIVE_GOAL_TYPES:
+            raise ValueError('Choose a valid goal type.')
         check_queued(queued)
         if queued:
             check_ready(fields[2], fields[3])
@@ -486,10 +495,10 @@ class Board:
                     return existing['id']
             conn.execute('''
                 INSERT INTO goals (id, title, category, description, evidence, roadmap, author_voter,
-                                   issue_number, source_id, source_label, source_url, queued, author_login, source_workspace)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   issue_number, source_id, source_label, source_url, queued, author_login, source_workspace, goal_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (goal_id, *fields, roadmap, voter, issue_number, source_id, source_label,
-                  source_url, queued, author_login, source_workspace))
+                  source_url, queued, author_login, source_workspace, goal_type))
             if source_id is not None and existing is None:
                 conn.execute('''
                     INSERT INTO votes (kind, target_id, voter, value)

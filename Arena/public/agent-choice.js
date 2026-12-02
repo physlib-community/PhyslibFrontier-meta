@@ -21,6 +21,15 @@ export function enhanceAgentChoice(select) {
   trigger.className = "agent-choice-trigger";
   trigger.setAttribute("aria-haspopup", "listbox");
   trigger.setAttribute("aria-expanded", "false");
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const chevron = doc.createElementNS(svgNamespace, "svg");
+  chevron.setAttribute("class", "site-chevron");
+  chevron.setAttribute("data-direction", "down");
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.setAttribute("focusable", "false");
+  const use = doc.createElementNS(svgNamespace, "use");
+  use.setAttribute("href", "#site-chevron-right");
+  chevron.append(use);
   const list = doc.createElement("div");
   list.id = `${select.id}-choice-list`;
   list.className = "agent-choice-list";
@@ -80,6 +89,7 @@ export function enhanceAgentChoice(select) {
     list.replaceChildren(...rows.map(row => row.element));
     trigger.disabled = select.disabled || !rows.some(row => !row.disabled);
     trigger.setAttribute("aria-label", `${name}, ${content(trigger, select.selectedOptions[0])}`);
+    trigger.append(chevron);
     if (trigger.disabled) close();
     else if (!list.hidden) {
       focusOption(1, rows.find(row => row.option.value === focused) ?? rows[select.selectedIndex]);

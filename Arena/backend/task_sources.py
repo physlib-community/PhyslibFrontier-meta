@@ -43,7 +43,8 @@ TASK_SUBJECTS = {
 }
 TASK_GOAL_TYPES = {
     "open-problems": ("open problem", "open problems"),
-    "important-results": ("important result", "important results"),
+    "established-results": ("established result", "established results", "important result", "important results"),
+    "library-merging": ("library merging", "library merge"),
 }
 TASKS_URL = "https://physlib.io/api/tasks"
 API_MAP_URL = "https://physlib.io/api/api-map?view=articles"
@@ -98,7 +99,7 @@ def with_task_facets(task):
     subjects = (match_subjects(facet_labels(task, "subjects"))
                 or match_subjects(metadata) or match_subjects([facet_text(task["title"])]))
 
-    # Scientific status and significance require affirmative source metadata.
+    # Classify goal types from explicit labels supplied by the source.
     goal_labels = {re.sub(r"^(?:goal type|goal|type) ", "", label)
                    for label in (*labels, *facet_labels(task, "goal_types"))}
     goal_types = [slug for slug, labels in TASK_GOAL_TYPES.items() if goal_labels.intersection(labels)]

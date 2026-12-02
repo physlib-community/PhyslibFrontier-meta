@@ -433,6 +433,9 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                 offset = params.get("offset", ["0"])[0]
                 subjects = set(params.get("subjects", [""])[0].split(",")) - {""}
                 goal_types = set(params.get("goal_types", [""])[0].split(",")) - {""}
+                if "important-results" in goal_types:
+                    goal_types.remove("important-results")
+                    goal_types.add("established-results")
                 folders = set(params.get("folders", [""])[0].split(",")) - {""}
                 if (len(query) > 200 or (kind and kind not in TASK_KINDS) or not re.fullmatch(r"[0-9]{1,8}", offset)
                         or not subjects.issubset(TASK_SUBJECTS) or not goal_types.issubset(TASK_GOAL_TYPES)
@@ -638,7 +641,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
                     created = board.propose(voter, payload.get("title"), payload.get("category"),
                                             payload.get("description"), payload.get("evidence"), issue=issue,
                                             source=source, queued=payload.get("queued", False),
-                                            author_login=editor_login, roadmap=payload.get("roadmap", ""))
+                                            author_login=editor_login, roadmap=payload.get("roadmap", ""),
+                                            goal_type=payload.get("goal_type"))
                 elif path in {"/api/goals/edit", "/api/goals/queue"}:
                     with assignment_lock:
                         if path == "/api/goals/queue":

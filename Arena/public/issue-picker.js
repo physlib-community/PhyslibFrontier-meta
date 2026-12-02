@@ -1,4 +1,4 @@
-import { enhanceAgentChoice } from "./agent-choice.js?v=5";
+import { enhanceAgentChoice } from "./agent-choice.js?v=6";
 import { agentGuideURL, writePreparedBrief } from "./workers-ui.js?v=17";
 
 export function initIssuePicker({ request, announce }) {

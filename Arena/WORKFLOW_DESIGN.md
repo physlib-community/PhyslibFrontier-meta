@@ -36,7 +36,7 @@ requested change returns to the same brief with a new candidate revision.
 | Stage | What the checkout supports |
 | --- | --- |
 | Baseline at `ce8c7ab` | Ticket list and stable links, proposals, interest votes, individual comments under **Approaches & discussion**, and prompt revision history. A ticket can link to an existing source. Activity has a Physlib PR feed and timeline. |
-| Roadmap preview | Each native ticket groups the draft prompt, discussion and revision history together. Contributors can distinguish prompt edits from feasibility comments. The ticket links to the draft roadmap below that conversation. The roadmap opens as a separate article with section links and a return link to its ticket. Prompt and roadmap edits are saved together in the ticket revision. Activity reads native ticket revisions and current comments from the Board. Links open the exact saved revision or the current discussion entry inside its ticket. New comments in the native form record their starting prompt revision. The Goals view can sort all tickets by comment count and shows the existing Agent Queue. |
+| Roadmap preview | Selecting a native ticket expands its discussion in place on Goals. A single **Prompt and roadmap** link opens the document. The document contains the full prompt and roadmap, section links, edits, and revision history. Its **Discussion** tab returns to the expanded ticket. Prompt and roadmap edits are saved together in the ticket revision. Activity reads native ticket revisions and current comments from the Board. Links open the exact saved revision or the current discussion entry inside its ticket. New comments in the native form record their starting prompt revision. The Goals view can sort all tickets by comments, upvotes, or creation date in either direction and shows the existing Agent Queue. |
 | Preview walkthroughs | The cases below use published physics as source material. They show draft approaches and roadmaps with expected outputs and review criteria. Attempts and verdicts belong to the proposed workflow. |
 | Proposed workflow below | Structured approaches, scoped human decisions, dependency tracking for individual roadmap tasks, exact work briefs and leases, candidate and evidence intake, independent checks, result decisions, and publication. These require new records and authorization. |
 
@@ -52,11 +52,17 @@ or scientific review decision. The existing worker invitation and issue claim
 paths use different stores. [Board](backend/board.py) · [API](backend/server.py) ·
 [Worker reports](backend/workers.py) · [Issue claims](backend/issue_claims.py)
 
+The Goals filters use four ticket statuses. A native ticket starts as **draft**. The saved queue flag puts it in **queued**. An active assignment or a current-revision evidence submission puts it **in progress**. An expired agent report alone cannot advance a ticket. For linked GitHub work, a closed issue with a merged closing PR counts as **done**. Native tickets still need a saved completion decision before they can appear under **done**.
+
+### Proposed queue approval
+
+Anyone can propose a draft, discuss it, and vote. One Arena maintainer other than the proposer would approve a specific prompt and roadmap revision to queue it. Votes set priority among queued tickets. An edit to either document before a claim would send the ticket back to draft for approval. The beta still has author-controlled queueing. Maintainer approval requires a server-side role check and a saved approver and revision.
+
 ## Collaborate on the physics prompt
 
 1. **Open a ticket.** Provide the question, claim, or task, its model and domain,
    assumptions, sources where available, and what would count as an answer.
-   Let an interested reader see the prompt and discuss it immediately.
+   Readers open the document from the discussion and can link back to a particular comment.
    Interest votes help prioritize attention and leave all review decisions
    untouched. Existing issue links can supply context or track implementation.
 2. **Propose an approach.** A participant can turn a discussion contribution into
@@ -83,8 +89,8 @@ paths use different stores. [Board](backend/board.py) · [API](backend/server.py
    question and endorsed approach. Work enters the ready queue task by task as
    its prerequisites and exact handoff are approved.
 
-The native form shows **Comment on revision N** and keeps N fixed while the
-draft is open. The server validates that N belongs to the same Goal ID. Edits
+The native form shows **Comment**. It retains the starting ticket revision N while the
+comment is being written. The server validates that N belongs to the same Goal ID. Edits
 preserve the starting revision. Old comments and submissions from older clients can
 have an unknown starting revision. Comments have stable IDs while present
 and expose current text. The Board stores no historical comment bodies.

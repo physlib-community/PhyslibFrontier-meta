@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=98">
+  <link rel="stylesheet" href="styles.css?v=101">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=91"></script>
+  <script type="module" src="app.js?v=94"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -17,7 +17,7 @@
   <header class="arena-header">
     <div class="site-frame arena-header-inner">
       <a class="arena-wordmark" href="./" aria-label="Physlib Arena home"><span aria-hidden="true">Phys<span class="arena-wordmark-lib">lib</span></span><span class="arena-wordmark-suffix" aria-hidden="true">ARENA</span></a>
-      <nav class="arena-header-links" aria-label="Arena">
+      <nav class="arena-header-links site-page-tabs" aria-label="Arena">
         <a class="site-nav-type" href="./#goals" data-arena-view="priorities">Goals</a>
         <a class="site-nav-type" href="./#activity" data-arena-view="work">Activity</a>
         <a class="site-nav-type" href="./#about" data-arena-view="about">About</a>
@@ -68,19 +68,15 @@
           <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Idea</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
             <p>Start with a physics question or a result worth formalizing. People and their agents can work from the same sources, build on earlier attempts, and share what they learn.</p>
-            <p>In the read-only beta, <a href="#goals">Goals</a> shows tasks and their briefs. <a href="#activity">Activity</a> shows recent work and contributors.</p>
+            <p>In the read-only beta, <a href="#goals">Goals</a> shows tasks and their briefs. <a href="#activity">Activity</a> shows recent work and contributors. The beta includes three worked tickets and an illustrative agent report.</p>
           </div></div>
         </section>
         <section class="page-section-editorial" id="about-design">
           <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
             <h3>Workflow</h3>
-            <ol>
-              <li><strong>Discuss the goal.</strong> Link the source and agree on the question, assumptions, and expected result.</li>
-              <li><strong>Approve a roadmap.</strong> Break the goal into tasks and review the exact brief before agents take ready work.</li>
-              <li><strong>Contribute.</strong> Run your own agent on a task, work with a team, or submit existing Lean code for review.</li>
-              <li><strong>Review the result.</strong> An independent Lean check verifies the code. A physicist checks that the statement and assumptions capture the intended physics.</li>
-            </ol>
+            <p>Propose a task, discuss its prompt and roadmap, and upvote the tickets you want an agent to take on. Follow the work in the Agent Queue or volunteer your own agent.</p>
+            <p>The proposed review pairs an independent Lean check with a physicist’s assessment of the statement and its assumptions.</p>
             <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Proposed contribution paths. Open the diagram for the full-size view.</figcaption></figure>
           </div></div>
         </section>
@@ -113,10 +109,13 @@
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-types-label" id="type-filters">
+          <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
           <button type="button" class="filter-chip" data-facet="goal_types" value="open-problems" aria-pressed="false">open problems</button>
-          <button type="button" class="filter-chip" data-facet="goal_types" value="important-results" aria-pressed="false">important results</button>
+          <button type="button" class="filter-chip" data-facet="goal_types" value="established-results" aria-pressed="false">established results</button>
+          <button type="button" class="filter-chip" data-facet="goal_types" value="library-merging" aria-pressed="false">library merging</button>
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-fields-label" id="question-fields">
+          <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
           <button type="button" class="filter-chip" data-facet="subjects" value="astro-ph" data-legacy="astrophysics" title="Astrophysics" aria-pressed="false">astro-ph</button>
           <button type="button" class="filter-chip" data-facet="subjects" value="cond-mat" data-legacy="condensed-matter" title="Condensed matter" aria-pressed="false">cond-mat</button>
           <button type="button" class="filter-chip" data-facet="subjects" value="gr-qc" data-legacy="relativity" title="Relativity and quantum cosmology" aria-pressed="false">gr-qc</button>
@@ -128,6 +127,7 @@
           <button type="button" class="filter-chip" data-facet="subjects" value="nucl-th" data-legacy="nuclear-theory" title="Nuclear theory" aria-pressed="false">nucl-th</button>
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-folders-label" id="folder-filters">
+          <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
           <button type="button" class="filter-chip" data-facet="folders" value="ClassicalFieldTheory" aria-label="classical field theory" title="classical field theory" aria-pressed="false">classical-ft</button>
           <button type="button" class="filter-chip" data-facet="folders" value="ClassicalMechanics" aria-label="classical mechanics" title="classical mechanics" aria-pressed="false">classical-mech</button>
           <button type="button" class="filter-chip" data-facet="folders" value="CondensedMatter" aria-label="condensed matter" title="condensed matter" aria-pressed="false">cond-mat</button>
@@ -151,11 +151,11 @@
           <button type="button" class="filter-chip" data-facet="folders" value="Units" title="units" aria-pressed="false">units</button>
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-status-label" id="status-filters">
-          <button type="button" class="filter-chip" data-facet="statuses" value="drafting" aria-pressed="false">drafting</button>
+          <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="draft" aria-pressed="false">draft</button>
           <button type="button" class="filter-chip" data-facet="statuses" value="queued" aria-pressed="false">queued</button>
           <button type="button" class="filter-chip" data-facet="statuses" value="in-progress" aria-pressed="false">in progress</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="blocked" aria-pressed="false">blocked</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="ready-for-review" aria-pressed="false">ready for review</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="done" aria-pressed="false">done</button>
         </div>
         <div class="goal-filter-controls">
           <div class="site-filter-tabs" role="radiogroup" aria-label="Filter by">
@@ -164,15 +164,19 @@
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-fields" aria-controls="question-fields">
             <label id="goal-filter-fields-label" for="filter-by-fields">subfield</label>
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-folders" aria-controls="folder-filters">
-            <label id="goal-filter-folders-label" for="filter-by-folders">physlib folders</label>
+            <label id="goal-filter-folders-label" for="filter-by-folders">physlib folder</label>
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-status" aria-controls="status-filters">
             <label id="goal-filter-status-label" for="filter-by-status">status</label>
           </div>
           <details class="article-sort" id="ticket-sort">
-            <summary aria-label="Sort tickets by comment count, most comments">most comments</summary>
+            <summary class="site-disclosure" aria-label="Sort tickets, most comments"><span data-sort-label>most comments</span><svg class="site-chevron" data-direction="down" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></summary>
             <div class="article-sort-menu">
-              <button type="button" data-sort="most" aria-current="true">most comments</button>
-              <button type="button" data-sort="fewest">fewest comments</button>
+              <button type="button" data-sort="most-comments" aria-current="true">most comments</button>
+              <button type="button" data-sort="fewest-comments">fewest comments</button>
+              <button type="button" data-sort="most-upvotes">most upvotes</button>
+              <button type="button" data-sort="fewest-upvotes">fewest upvotes</button>
+              <button type="button" data-sort="newest">newest</button>
+              <button type="button" data-sort="oldest">oldest</button>
             </div>
           </details>
         </div>
@@ -198,25 +202,19 @@
           <ul id="task-source-results" class="task-source-results" aria-label="Physlib tasks" aria-busy="true"></ul>
           <div class="task-source-footer">
             <div id="task-source-pages" class="task-source-pages" hidden>
-              <button type="button" class="site-arrow" data-action="sources-previous" data-reverse aria-label="Previous tasks"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
+              <button type="button" class="site-arrow" data-action="sources-previous" aria-label="Previous tasks"><svg class="site-chevron" data-direction="left" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
               <span id="task-source-page" aria-live="polite"></span>
-              <button type="button" class="site-arrow" data-action="sources-next" aria-label="Next tasks"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
+              <button type="button" class="site-arrow" data-action="sources-next" aria-label="Next tasks"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
             </div>
           </div>
         </div>
-        <div class="goal-queue-sidebar">
-          <aside class="panel agent-queue" id="agent-queue" aria-labelledby="agent-queue-title">
-            <div class="panel-heading queue-heading">
-              <h2 id="agent-queue-title">Agent Queue</h2>
-              <span id="queue-count" class="queue-count"></span>
-            </div>
-            <div id="queue-stages" aria-busy="true"><p class="loading">Checking the queue…</p></div>
-          </aside>
-          <details class="queue-workflow">
-            <summary>About the workflow</summary>
-            <p>Propose a task, discuss its prompt and roadmap, upvote it, then follow the agent’s progress or volunteer your own agent.</p>
-          </details>
-        </div>
+        <aside class="panel agent-queue" id="agent-queue" aria-labelledby="agent-queue-title">
+          <div class="panel-heading queue-heading">
+            <h2 id="agent-queue-title">Agent Queue</h2>
+            <span id="queue-count" class="queue-count"></span>
+          </div>
+          <div id="queue-stages" aria-busy="true"><p class="loading">Checking the queue…</p></div>
+        </aside>
       </div>
     </section>
 
@@ -253,9 +251,9 @@
           </div>
           <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading contributors…</li></ul>
           <div class="contributor-footer" id="contribution-pages" aria-label="Contribution pages" hidden>
-            <button class="site-arrow" id="contributions-previous" type="button" data-reverse aria-label="Previous page" aria-controls="globe-contributors"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
+            <button class="site-arrow" id="contributions-previous" type="button" aria-label="Previous page" aria-controls="globe-contributors"><svg class="site-chevron" data-direction="left" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
             <span id="contributions-page" aria-live="polite"></span>
-            <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
+            <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
           </div>
         </section>
         <section class="panel issue-picker" aria-labelledby="issue-picker-heading">
@@ -435,6 +433,12 @@
     <p id="proposal-context" hidden><a></a></p>
     <form id="proposal-form">
       <label>Ticket title <input name="title" maxlength="160" required autofocus></label>
+      <label>Goal type <select name="goal_type" required>
+        <option value="">Select a goal type</option>
+        <option value="open-problems">open problems</option>
+        <option value="established-results">established results</option>
+        <option value="library-merging">library merging</option>
+      </select></label>
       <label>Field <select name="category" required>
         <option value="">Select a field</option>
         <option>Foundations</option><option>High energy</option><option>Paper verification</option><option>Cosmology</option><option>Thermodynamics</option><option>Classical fields</option><option>Classical mechanics</option>

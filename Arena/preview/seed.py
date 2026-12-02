@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from board import Board
+from board import ARENA_SEED_AUTHOR, Board
 from workers import Workers
 
 
@@ -15,7 +15,7 @@ def seed(directory, roadmaps):
     board = Board(directory / "board.sqlite3")
     workers = Workers(directory / "board-workers.sqlite3")
     for key, ticket in roadmaps.items():
-        owner = "preview-author"
+        owner = ARENA_SEED_AUTHOR
         with closing(board.connect()) as conn, conn:
             conn.execute("""
                 INSERT INTO goals (id, title, category, description, evidence, author_voter, source_label, source_url)

@@ -14,10 +14,11 @@ export function initGoalWorkflow(root, { escape, announce }) {
 
   const blockers = (task) => task.dependsOn.filter((id) => id !== reviewedTaskId);
   const state = (task) => task.id === reviewedTaskId ? "Reviewed" :
-    roadmap.approvedBy && !blockers(task).length ? "Ready" : "Blocked";
+    roadmap.approvedBy && !blockers(task).length ? "Ready" : "";
   const stateTag = (task) => {
     const label = state(task);
-    const tone = { Reviewed: "site-tag-success", Ready: "site-tag-accent", Blocked: "site-tag-warning" }[label];
+    if (!label) return "";
+    const tone = { Reviewed: "site-tag-success", Ready: "site-tag-accent" }[label];
     return `<span class="site-tag ${tone}">${label}</span>`;
   };
   const prerequisites = (ids) => ids.map((id) => tasksById.get(id).title).join(", ");
