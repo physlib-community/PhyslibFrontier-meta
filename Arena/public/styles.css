@@ -603,4 +603,3 @@ a.contributor-task { color: var(--accent); }
 .question-history li small, .question-history p { color: var(--muted); }
 .question-history li p { margin: 0; overflow-wrap: anywhere; }
 .prompt-history, .direction-comment { scroll-margin-top: 5rem; }
-[data-activity-target] { border-inline-start: 2px solid var(--accent); padding-inline-start: .75rem; }
