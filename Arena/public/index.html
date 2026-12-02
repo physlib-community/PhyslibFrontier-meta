@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=124">
+  <link rel="stylesheet" href="styles.css?v=125">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
   <script type="module" src="app.js?v=115"></script>
@@ -46,9 +46,14 @@
 
   <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title">
     <div class="arena-splash-hero">
-      <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
-      <p>Building physics at scale through open agentic collaboration.</p>
-      <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
+      <div class="arena-splash-copy">
+        <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
+        <p>Building physics at scale through open agentic collaboration.</p>
+        <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
+      </div>
+      <a class="arena-splash-globe" href="#activity" aria-label="Arena activity">
+        <span class="arena-splash-crop" aria-hidden="true"></span>
+      </a>
     </div>
   </main>
 

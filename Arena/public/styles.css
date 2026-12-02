@@ -58,43 +58,75 @@ html { scroll-padding-top: 66px; }
 [data-theme="dark"] .arena-theme:hover { background: #27272a; }
 .arena-theme svg { width: 20px; height: 20px; }
 .arena-main { padding-top: 43px; padding-bottom: 56px; min-height: 70vh; }
+#arena-splash { padding-block: 0; min-height: 0; }
 .arena-splash-hero {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  min-height: clamp(23rem, 55vh, 33rem);
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .97fr);
+  align-items: center;
+  min-height: clamp(29rem, 38vw, 35rem);
   overflow: hidden;
-  padding: clamp(2rem, 5.5vw, 4.5rem) clamp(1.25rem, 6vw, 5rem);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 1.25%, var(--surface));
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
 }
-
-.arena-splash-hero::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  content: "";
-  background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: linear-gradient(100deg, transparent 42%, #000 100%);
+.arena-splash-copy {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 1rem;
+  padding-block: 2.6rem;
 }
-
 .arena-splash-hero h1 {
-  max-width: 18ch;
+  max-width: 14ch;
+  margin: 0;
   color: var(--wordmark-accent);
   font: 620 clamp(2rem, 5.5vw, 4.5rem)/1.06 var(--mono);
   letter-spacing: -.045em;
   text-wrap: balance;
 }
-
-.arena-splash-hero p { max-width: 55ch; font-size: clamp(1rem, 1.85vw, 1.16rem); color: var(--muted); }
+.arena-splash-hero p {
+  max-width: 34ch;
+  margin: 0 0 .35rem;
+  font-size: clamp(1rem, 1.85vw, 1.16rem);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.arena-splash-globe {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  min-width: 0;
+  outline-offset: -3px;
+}
+.arena-splash-crop {
+  position: absolute;
+  inset: 0 -8% 3rem 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, #000 5%, #000 99%);
+}
+.arena-splash-crop::before {
+  content: "";
+  position: absolute;
+  top: -21%;
+  left: 0;
+  height: 142%;
+  aspect-ratio: 1;
+  background: url("roadmap-light.webp") center / contain no-repeat;
+}
+[data-theme="dark"] .arena-splash-crop::before { background-image: url("roadmap-dark.webp"); }
+@media (min-width: 681px) and (max-width: 850px) {
+  .arena-splash-hero { min-height: 25rem; }
+  .arena-splash-hero h1 { font-size: clamp(2.2rem, 5vw, 3rem); }
+}
+@media (max-width: 680px) {
+  .arena-splash-hero { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
+  .arena-splash-copy { gap: .8rem; padding: 3rem 0 0; }
+  .arena-splash-hero h1 { max-width: none; font-size: clamp(2.1rem, 8.5vw, 3.4rem); }
+  .arena-splash-hero p { max-width: 32ch; }
+  .arena-splash-globe { height: 17rem; margin-top: 1.2rem; }
+  .arena-splash-crop { inset: 0 0 3.2rem; mask-image: linear-gradient(to bottom, transparent, #000 7%); }
+  .arena-splash-crop::before { top: -40%; left: 50%; height: 240%; transform: translateX(-50%); }
+}
 
 .arena-intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; padding-bottom: 21px; border-bottom: 1px solid var(--border); }
 [data-view="priorities"] .arena-intro { display: grid; align-items: start; padding-bottom: 0; }

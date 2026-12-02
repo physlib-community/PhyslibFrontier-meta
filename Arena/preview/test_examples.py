@@ -200,6 +200,29 @@ class FixtureUpdateTest(unittest.TestCase):
             migration.update(self.board.database, self.roadmaps, apply=True)
         self.assertEqual(self.dump(), before)
 
+    def test_refresh_corrects_only_known_synthetic_commenter_on_revision_three(self):
+        comment_id = migration.WILSON_CONVENTIONS_ID
+        with patch.dict(migration.PUBLISHED, self.legacy_board(), clear=True):
+            migration.update(self.board.database, self.roadmaps, apply=True)
+            corrected = self.dump()
+            with closing(self.board.connect()) as conn, conn:
+                conn.execute("UPDATE directions SET author_voter = ? WHERE id = ?",
+                             (migration.sample_owner("bundle-sieve"), comment_id))
+            old = self.dump()
+            self.assertNotEqual(old, corrected)
+            migration.update(self.board.database, self.roadmaps)
+            self.assertEqual(self.dump(), old)
+            for _ in range(2):
+                migration.update(self.board.database, self.roadmaps, apply=True)
+                self.assertEqual(self.dump(), corrected)
+            with closing(self.board.connect()) as conn, conn:
+                conn.execute("UPDATE directions SET author_voter = ?, author_login = ? WHERE id = ?",
+                             (migration.sample_owner("bundle-sieve"), "real-contributor", comment_id))
+            protected = self.dump()
+            with self.assertRaisesRegex(ValueError, "refreshed comment .* changed"):
+                migration.update(self.board.database, self.roadmaps, apply=True)
+            self.assertEqual(self.dump(), protected)
+
     def test_pending_real_pairing_rolls_back_board_and_workers(self):
         published = self.legacy_board()
         self.workers.invite(EXAMPLE_GOAL, owner="Real claimant", revision=3, brief="Real prompt")

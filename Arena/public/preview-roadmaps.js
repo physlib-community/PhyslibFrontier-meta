@@ -74,7 +74,7 @@ export const previewRoadmaps = {
         "text": "Is the ticket asking us to derive the whole spectrum, or to check which states in the 10 survive the Wilson line? The second looks feasible with the tables in Eqs. (27) and (28). For the first, we’d also have to derive the cohomology."
       },
       {
-        "key": "conventions", "author": "bundle-sieve", "revision": 2, "kind": "feasibility",
+        "key": "conventions", "author": "trace-pencil", "revision": 2, "kind": "feasibility",
         "publishedId": "direction-de47630947154b75a360a946d0607c4a",
         "text": "I’d narrow the prompt to the projection. Could the roadmap spell out how the two tables label the generators of ℤ₃ × ℤ₃? We need that convention to tell which characters cancel."
       },

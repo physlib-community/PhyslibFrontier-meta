@@ -35,6 +35,7 @@ PUBLISHED = {
 }
 REVISION_FIELDS = ("title", "category", "description", "evidence", "roadmap", "source_label", "source_url", "queued")
 COMMENT_FIELDS = ("goal_id", "text", "author_voter", "author_login", "question_revision", "kind", "reply_to", "deleted")
+WILSON_CONVENTIONS_ID = "direction-de47630947154b75a360a946d0607c4a"
 
 
 def values(row, fields):
@@ -96,6 +97,7 @@ def update_ticket(conn, key, ticket):
             key, "fixture legacy comment list differs from the published seed")
     ids = {}
     added = 0
+    corrected_author = False
     for comment in ticket["discussion"]:
         comment_key = comment["key"]
         require(comment_key not in ids, key, f"duplicate fixture comment key {comment_key}")
@@ -113,8 +115,16 @@ def update_ticket(conn, key, ticket):
                     key, f"published comment {legacy_id} changed")
             conn.execute("UPDATE directions SET author_voter = ? WHERE id = ?", (comment_owner, legacy_id))
         elif already_updated:
-            require(row is not None and values(row, COMMENT_FIELDS) == expected and row["edited_at"] is None,
+            require(row is not None and row["edited_at"] is None,
                     key, f"refreshed comment {direction_id} changed")
+            saved = values(row, COMMENT_FIELDS)
+            if (key == EXAMPLE_GOAL and direction_id == WILSON_CONVENTIONS_ID
+                    and comment["author"] == "trace-pencil"
+                    and saved == (*expected[:2], sample_owner("bundle-sieve"), *expected[3:])):
+                conn.execute("UPDATE directions SET author_voter = ? WHERE id = ?", (comment_owner, direction_id))
+                corrected_author = True
+            else:
+                require(saved == expected, key, f"refreshed comment {direction_id} changed")
         else:
             require(row is None, key, f"reserved example reply ID {direction_id} already exists")
             conn.execute("""
@@ -123,6 +133,8 @@ def update_ticket(conn, key, ticket):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (direction_id, *expected, datetime.now(timezone.utc).isoformat()))
             added += 1
+    if corrected_author:
+        return f"{key}: corrected sample commenter"
     return f"{key}: already refreshed" if already_updated else f"{key}: revision 3, {added} new replies"
 
 

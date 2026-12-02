@@ -32,6 +32,8 @@ STATIC = {
     "/": ("index.html", "text/html"),
     "/about-arena-build.png": ("about-arena-build.png", "image/png"),
     "/about-ecosystem.png": ("about-ecosystem.png", "image/png"),
+    "/roadmap-light.webp": ("roadmap-light.webp", "image/webp"),
+    "/roadmap-dark.webp": ("roadmap-dark.webp", "image/webp"),
     "/preview-roadmaps.js": ("preview-roadmaps.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/agent-choice.js": ("agent-choice.js", "text/javascript"),
