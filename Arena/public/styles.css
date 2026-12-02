@@ -1,4 +1,4 @@
-@import url("physlib-theme.css?v=10");
+@import url("physlib-theme.css?v=11");
 
 :root {
   --library-core: var(--accent);
@@ -168,7 +168,7 @@ html { scroll-padding-top: 66px; }
 #goal-workspace .goal-details a { font-size: inherit; }
 #goal-workspace .goal-details > .directions { margin: 0; padding: 0; border: 0; }
 .discussion-heading { display: flex; align-items: baseline; gap: .75rem; }
-.discussion-heading a { color: var(--accent); }
+:is(#goal-workspace, #goal-reading) .discussion-heading a { font-size: .8125rem; }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
 #goal-reading { width: 100%; max-width: 76ch; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
@@ -250,11 +250,9 @@ a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 .direction-delete { flex-shrink: 0; padding-inline: 4px; color: var(--muted); }
 .direction-form { display: flex; align-items: flex-start; gap: 7px; margin-top: 7px; }
 .direction-form textarea { min-width: 0; flex: 1; }
-.direction-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-@media (max-width: 45rem) {
-  .direction-compose { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-  .direction-compose textarea { width: 100%; }
-}
+.direction-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.direction-compose textarea { width: 100%; }
+.direction-compose .button { justify-self: end; }
 .panel, .globe-evidence { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .queue-stage + .queue-stage { border-top: 1px solid var(--border); }
 .queue-heading { border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }

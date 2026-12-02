@@ -204,7 +204,7 @@ function questionMeta(item, source = false) {
   const linkedGoal = source && goals.find((goal) => goal.source_id === sourceId);
   const pipelineStatus = linkedGoal ? goalPipelineStatus(linkedGoal) : facets.statuses[0];
   const label = pipelineStatusLabels.get(pipelineStatus)?.short;
-  const stage = label ? `<span class="filter-chip status-chip status-chip--${pipelineStatus}">${label}</span>` : "";
+  const stage = label ? `<span class="filter-chip status-chip">${label}</span>` : "";
   const metadata = githubSources[sourceId];
   const count = isGithubIssue(sourceId) ? metadata?.comments : item.directions?.length;
   const tags = filterGroups.filter(({ name }) => name !== "statuses").flatMap(({ name, labels }) =>
@@ -948,7 +948,7 @@ function goalDetails(goal, { inline = false } = {}) {
     <section class="directions" aria-labelledby="discussion-${id}">
       <header class="discussion-heading">
         <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
-        <a href="#roadmap/${encodeURIComponent(goal.id)}">view full prompt and roadmap <span aria-hidden="true">→</span></a>
+        <a href="#roadmap/${encodeURIComponent(goal.id)}">view prompt and roadmap <span aria-hidden="true">→</span></a>
       </header>
       <ul class="direction-list">
         ${rank(goal.directions).map((direction) => `<li class="direction-row">

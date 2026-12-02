@@ -274,22 +274,10 @@ details[open] > .site-disclosure > .site-chevron { transform: rotate(90deg); }
 }
 button.filter-chip:hover { background: var(--filter-hover); }
 button.filter-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
-.status-chip--draft { --status-ink: color-mix(in srgb, var(--foreground) 63%, var(--surface)); }
-.status-chip--queued { --status-ink: var(--warning); }
-.status-chip--in-progress { --status-ink: color-mix(in srgb, var(--accent) 85%, var(--foreground)); }
-.status-chip--done { --status-ink: var(--success); }
 .status-chip {
-  color: var(--status-ink);
-  border-color: color-mix(in srgb, var(--status-ink) 40%, var(--surface));
-  background: color-mix(in srgb, var(--status-ink) 10%, var(--surface));
-}
-button.status-chip:hover { background: color-mix(in srgb, var(--status-ink) 16%, var(--surface)); }
-button.status-chip[aria-pressed="true"] {
-  color: var(--surface);
-  background: var(--status-ink);
-  border-color: var(--status-ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: white;
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
 }
 button.filter-clear-chip, button.filter-clear-chip:hover {
   padding-inline: 2px;
