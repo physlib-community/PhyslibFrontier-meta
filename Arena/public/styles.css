@@ -74,8 +74,8 @@ html { scroll-padding-top: 66px; }
 }
 @media print { .prototype-label { display: none; } }
 .arena-main { padding-top: 43px; padding-bottom: 56px; min-height: 70vh; }
-html:has(body[data-view="splash"]) { scrollbar-width: none; }
-html:has(body[data-view="splash"])::-webkit-scrollbar { display: none; }
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
 #arena-splash { padding-block: clamp(1.25rem, 4svh, 2.75rem); min-height: 0; }
 .arena-splash-hero {
   position: relative;

@@ -1,6 +1,6 @@
 const timeStep = 1000 / 120;
-const waveSpeed = 248;
-const wakeDuration = 2700;
+const waveSpeed = 155;
+const wakeDuration = 3400;
 
 function smoothstep(start, end, value) {
   const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
@@ -89,7 +89,6 @@ function createGrid(width, height) {
   const regular = [];
   const major = [];
   const step = 27;
-  const onset = width * (width < 610 ? .14 : .33);
 
   function addLine(x1, y1, x2, y2, index) {
     const segments = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 5);
@@ -98,13 +97,9 @@ function createGrid(width, height) {
       const p = segment / segments;
       const x = x1 + (x2 - x1) * p;
       const y = y1 + (y2 - y1) * p;
-      const ramp = smoothstep(onset, width * .8, x);
-      const vertical = Math.sin(Math.PI * Math.max(0, Math.min(1, y / height)));
-      const phase = (x - onset) / (width - onset);
-      const u = x + 12 * ramp * Math.sin(y / height * 6.25 + phase * 5);
-      vertices[segment * 3] = u;
-      vertices[segment * 3 + 1] = y + 64 * ramp * vertical * Math.sin(phase * 10.8 - y / height * 4.4);
-      vertices[segment * 3 + 2] = 39 * (.39 + .61 * smoothstep(width * .25, width * .57, u));
+      vertices[segment * 3] = x;
+      vertices[segment * 3 + 1] = y;
+      vertices[segment * 3 + 2] = 36 * (.39 + .61 * smoothstep(width * .25, width * .57, x));
     }
     (index % 4 === 0 ? major : regular).push(vertices);
   }
@@ -158,8 +153,8 @@ export function initSplashRipple(canvas) {
       const muted = styles.getPropertyValue("--muted").trim() || "#758fab";
       const dark = document.documentElement.dataset.theme === "dark";
       const gradient = ctx.createLinearGradient(0, 0, width, 0);
-      gradient.addColorStop(0, `color-mix(in srgb, ${muted} 16%, transparent)`);
-      gradient.addColorStop(.33, `color-mix(in srgb, ${muted} 20%, transparent)`);
+      gradient.addColorStop(0, `color-mix(in srgb, ${muted} 4%, transparent)`);
+      gradient.addColorStop(.33, `color-mix(in srgb, ${muted} 10%, transparent)`);
       gradient.addColorStop(.58, `color-mix(in srgb, ${accent} ${dark ? 38 : 23}%, transparent)`);
       gradient.addColorStop(1, `color-mix(in srgb, ${accent} ${dark ? 54 : 39}%, transparent)`);
       surface.gradient = gradient;
@@ -181,7 +176,7 @@ export function initSplashRipple(canvas) {
         const visibility = smoothstep(.012, .47, wake) * emphasis * strength;
         if (visibility < .018) continue;
         const hash = Math.imul(x + 97, 0x45d9f3b) ^ Math.imul(y + 41, 0x119de1f3);
-        ctx.globalAlpha = .86 * visibility;
+        ctx.globalAlpha = .73 * visibility;
         ctx.fillText((hash >>> 15) & 1 ? "1" : "0", x, y);
       }
     }
@@ -247,7 +242,7 @@ export function initSplashRipple(canvas) {
     field ??= new WaveField(surface.width, surface.height, time);
 
     if (!lastImpulse || event.pointerId !== lastImpulse.id || time - lastImpulse.time > 250) {
-      field.impulses.push({ x, y, strength: .41, time });
+      field.impulses.push({ x, y, strength: .35, time });
     } else {
       const dx = x - lastImpulse.x;
       const dy = y - lastImpulse.y;
@@ -255,7 +250,7 @@ export function initSplashRipple(canvas) {
       if (distance < 12) return;
       const speed = distance / Math.max(10, time - lastImpulse.time);
       const count = Math.min(12, Math.ceil(distance / 18));
-      const strength = (.25 + .46 * smoothstep(.03, .5, speed)) / Math.sqrt(count);
+      const strength = (.20 + .38 * smoothstep(.03, .5, speed)) / Math.sqrt(count);
       for (let i = 1; i <= count; i++) {
         const fraction = i / count;
         field.impulses.push({ x: lastImpulse.x + dx * fraction, y: lastImpulse.y + dy * fraction, strength, time });
