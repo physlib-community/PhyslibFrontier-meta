@@ -167,7 +167,7 @@ html { scroll-padding-top: 66px; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--goal-body-size); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
 #goal-workspace .goal-details > .directions { margin: 0; padding: 0; border: 0; }
-.discussion-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; }
+.discussion-heading { display: flex; align-items: baseline; gap: .75rem; }
 .discussion-heading a { color: var(--accent); }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
 #goal-reading { width: 100%; max-width: 76ch; margin-inline: auto; overflow-wrap: anywhere; }
