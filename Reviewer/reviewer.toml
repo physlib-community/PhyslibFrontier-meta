@@ -1,0 +1,88 @@
+# Settings shared by every reviewer server. Keep them identical across
+# servers, so that every server reviews a change the same way.
+#
+# A server's own settings (the Gerrit address and account it uses) are in
+# Reviewer/.env, and its secrets are in Reviewer/secrets/. Both are written
+# by ./Reviewer/initial-setup. Re-run that script after editing this file
+# or the prompts, to restart the reviewer with them.
+
+[gerrit]
+project = "PhyslibFrontier"
+branch = "main"
+poll_seconds = 60           # how often to look for new patch sets
+submit = true               # submit a change once its votes allow it
+max_attempts = 3            # give up on a patch set after this many crashed reviews
+
+# The votes this reviewer casts. Each label runs from -1 to +1
+# (Core/project.config). A change merges only when every label has a +1
+# and no -1, so a single -1 from any reviewer blocks it.
+[votes]
+verified_pass = 1
+verified_fail = -1
+code_review_approve = 1
+code_review_changes = -1
+security_pass = 1
+security_block = -1
+
+# Downloading the toolchain and packages, before the build. This step has
+# network access, so it never sees the change's Lean code: only its
+# lean-toolchain, lakefile.toml and lake-manifest.json, and only when every
+# source they name is allowed below. The result is reused by every change
+# with the same three files.
+[dependencies]
+# Download Mathlib's prebuilt files, then build Physlib once here, so that
+# each review only builds PhyslibFrontier itself.
+command = ["sh", "-c", "lake exe cache get && lake build Physlib"]
+timeout_minutes = 180
+toolchains = ["leanprover/lean4:"]
+package_urls = [
+  "https://github.com/leanprover-community/",
+  "https://github.com/leanprover/",
+]
+scopes = ["leanprover-community", "leanprover"]   # Reservoir scopes in lakefile.toml
+keep = 3                    # how many dependency sets to keep on disk
+
+# CI. Every step runs in its own sandbox container: gVisor, no network,
+# no secrets. The build runs first. If it passes, every executable file in
+# Reviewer/CI-scripts runs, in name order, with the built project in /work,
+# and all of them run even if one fails. See Reviewer/CI-scripts/README.md.
+[ci]
+# As in Physlib's CI: --iofail fails the build on any warning, including
+# `sorry`, and on any other output, such as a leftover `#check`.
+# LEAN_ABORT_ON_PANIC stops Lean when it panics instead of carrying on.
+build_command = ["env", "LEAN_ABORT_ON_PANIC=1", "lake", "build", "--iofail"]
+build_timeout_minutes = 60
+script_timeout_minutes = 30
+cpus = 4
+memory = "8g"
+pids = 512
+log_lines = 60              # lines of a failing step's output posted as feedback
+
+# The AI reviews run only once CI passes. The model reads the change as
+# text and has no tools.
+[ai]
+model = "claude-opus-5-5"
+max_tokens = 32000
+max_diff_characters = 300000    # larger changes get no AI vote; a person must review them
+diff_context_lines = 20
+max_reviews_per_day = 100       # stops a flood of changes from using up the API key
+
+# The code review checks the change against each handbook page separately,
+# with one AI reviewer per page, and fails if any page fails. The pages are
+# Physlib's contribution handbook (a sparse checkout of handbook_path),
+# with the pages in handbook_overrides laid over them: a local page with the
+# same file name replaces Physlib's, an empty one removes it, and any other
+# is added.
+[code_review]
+prompt = "Code-Review/Prompt.md"            # instructions every page's reviewer gets
+handbook_overrides = "Code-Review/handbook"
+effort = "high"
+max_parallel = 4                            # page reviewers running at once
+tasks = "/writer/tasks.toml"    # Writer/tasks.toml; the commit names its task with a "Task: <id>" line
+handbook_repo = "https://github.com/leanprover-community/physlib.git"
+handbook_path = "docs/ContributionHandbook"
+handbook_refresh_hours = 24
+
+[security_review]
+prompt = "Security-Checks/Prompt.md"
+effort = "high"

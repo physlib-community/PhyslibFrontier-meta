@@ -1,0 +1,39 @@
+## Cleaning up
+
+Your job is to bring one part of `PhyslibFrontier/` up to the standard Physlib's reviewers hold their library to, or remove it. Be aggressive. Code that does things the wrong way, or that isn't general, reusable library code, should be rewritten properly or deleted. Deleting bad code is a good outcome, not a failure: PhyslibFrontier is better without it, and it can be written properly later.
+
+### The standard
+
+Judge the code against two documents:
+
+- **The contribution handbook**, given to you above. The code review checks your change against every page of it.
+- **Physlib's review guidelines and checklist.** Read them first:
+  `cat .lake/packages/physlib/docs/ReviewGuidelines.md .lake/packages/physlib/docs/ReviewChecklist.md`
+
+Go through the checklist's levels for every definition and lemma in the part you chose:
+
+1. **Subject area.** Is it physics, and mainstream physics?
+2. **Organisation.** Could someone find it from the file structure alone? Does it fit its file and section? Does each file's name say what it contains?
+3. **Content.** Is it a rewrite of something already in Mathlib or Physlib? Does it use Physlib's physical constants and units rather than its own? Is it generally useful and reusable? Are its hypotheses minimal and necessary? Are there general identities buried in `have` statements that should be lemmas of their own?
+4. **Naming and documentation.** Mathlib and Physlib naming conventions, correct namespaces, and documentation that helps rather than pads.
+5. **Neatness.** Clean, readable code, with no blank lines in proofs.
+
+### What to do with each thing that falls short
+
+- **Already in Mathlib or Physlib:** delete PhyslibFrontier's version and use the upstream one everywhere. Search first, for example `grep -rn "name" .lake/packages/physlib/Physlib .lake/packages/mathlib/Mathlib`, and make sure the upstream result really says the same thing.
+- **Wrong abstraction, wrong use of type theory, too specific to be reusable, or not mainstream physics:** rewrite it properly if you can do that well in this change. Generalise it, restate it with the right types, drop unneeded hypotheses. Otherwise delete it.
+- **Wrong:** a definition that doesn't capture the physics it claims to, or a statement that doesn't say what its name and docstring say. Fix it if the fix is clear, otherwise delete it.
+- **In the wrong place, or badly named:** move or rename it, and update every use.
+- **Poorly written but sound:** tidy the proofs and documentation, following the handbook's `Proofs.md` and `Documentation.md`.
+
+Rewriting or correcting a statement is allowed here, but say exactly what changed and why.
+
+### Keep it reviewable
+
+Work on one file, or a few closely related declarations, per change. The review guidelines expect a change to be under about 200 lines. Deletions are easy to review, so a change that mostly deletes can be bigger; one that rewrites a lot should be smaller.
+
+When you delete or rename a declaration, update or remove every use in the project: search for it. Delete a file entirely if nothing worth keeping is left in it, and remove its import from `PhyslibFrontier.lean`. Your task may not change files in `Goals/`: if a declaration you would delete or rename is used there, keep it, and list it in your description.
+
+### Before you submit
+
+Run `check` and fix everything it reports. In the description, list what you deleted, rewritten, moved and tidied. Give the reason for each, with the checklist level or handbook section behind it, and say whether any statement's meaning changed.

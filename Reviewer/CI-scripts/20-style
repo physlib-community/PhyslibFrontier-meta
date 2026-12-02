@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Style linter for the changed Lean files.
+
+Adapted from Physlib's `scripts/lint/required/lint-style.py` and
+`lint-style.sh`, which Physlib in turn took from Mathlib. The checks are the
+same as Physlib's, with three differences:
+
+- Only the files the change adds or modifies are checked.
+- The copyright header is checked by `10-copyright` instead (Physlib's
+  ERR_COP and ERR_AUT).
+- There is no exceptions file: PhyslibFrontier starts clean.
+
+The checks:
+
+- ERR_LIN: a line longer than 100 characters (lines with a URL are allowed).
+- ERR_MOD: the module docstring `/-! ... -/` doesn't come straight after the imports.
+- ERR_OPT: a `set_option` for `pp`, `profiler` or `trace` left in.
+- ERR_TAC: importing the whole of `Mathlib.Tactic`.
+- ERR_IBY: a line that is only `by` (put it at the end of the previous line).
+- ERR_DOT: `.` used as a focusing dot instead of `·`, or a dot on its own line.
+- ERR_SEM: a space before a semicolon.
+- ERR_WIN: Windows line endings.
+- ERR_TWS: trailing whitespace.
+- ERR_CLN: a line starting with `:` (put `:` and `:=` before line breaks).
+- ERR_IND: the second line of a multi-line statement not indented by 4 spaces (2 for `|`).
+- ERR_ARR: no space after `←`.
+- ERR_NSP: a non-terminal `simp` (use `simp only [...]`; `simp?` suggests the list).
+- ERR_NUM_LIN: a file longer than 1500 lines.
+- ERR_EXE: a Lean file with the executable bit set.
+- ERR_CAS: two files whose names differ only in upper and lower case.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from common import SOURCE, changed_files, changed_lean_files, finish  # noqa: E402
+
+MESSAGES = {
+    "ERR_MOD": "Module docstring missing, or too late",
+    "ERR_LIN": "Line has more than 100 characters",
+    "ERR_OPT": "Forbidden set_option command",
+    "ERR_TAC": "Files cannot import the whole Mathlib.Tactic folder",
+    "ERR_IBY": "Line is an isolated 'by'",
+    "ERR_DOT": "Line is an isolated focusing dot or uses . instead of ·",
+    "ERR_SEM": "Line contains a space before a semicolon",
+    "ERR_WIN": "Windows line endings (\\r\\n) detected",
+    "ERR_TWS": "Trailing whitespace detected on line",
+    "ERR_CLN": "Put : and := before line breaks, not after",
+    "ERR_IND": "If the theorem/def statement requires multiple lines, indent it correctly "
+               "(4 spaces or 2 for `|`)",
+    "ERR_ARR": "Missing space after '←'",
+    "ERR_NSP": "Non-terminal simp. Replace with `simp?` and use the suggested output",
+    "ERR_NUM_LIN": "File contains more than 1500 lines, try to split it up",
+    "ERR_EXE": "Lean file has the executable bit set",
+    "ERR_CAS": "Another file has the same name apart from upper and lower case",
+}
+
+
+# ---------------------------------------------------------------- from Physlib's lint-style.py
+
+def annotate_comments(enumerate_lines):
+    """
+    Take a list of tuples of enumerated lines of the form
+    (line_number, line, ...)
+    and return a list of
+    (line_number, line, ..., True/False)
+    where lines have True attached when they are in comments.
+    """
+    nesting_depth = 0  # We're in a comment when `nesting_depth > 0`.
+    starts_in_comment = False  # Whether we're in a comment when starting the line.
+    for line_nr, line, *rem in enumerate_lines:
+        # We assume multiline comments do not begin or end within single-line comments.
+        if line == "\n" or line.lstrip().startswith("--"):
+            yield line_nr, line, *rem, True
+            continue
+        # We assume that "/-/" and "-/-" never occur outside of "--" comments.
+        # We assume that we do not encounter "... -/ <term> /- ...".
+        # We also don't account for "/-" and "-/" appearing in strings.
+        starts_in_comment = (nesting_depth > 0)
+        nesting_depth = nesting_depth + line.count("/-") - line.count("-/")
+        in_comment = (starts_in_comment or line.lstrip().startswith("/-")) and \
+            (nesting_depth > 0 or line.rstrip().endswith("-/"))
+        yield line_nr, line, *rem, in_comment
+
+
+def annotate_strings(enumerate_lines):
+    """
+    Take a list of tuples of enumerated lines of the form
+    (line_number, line, ...)
+    and return a list of
+    (line_number, line, ..., True/False)
+    where lines have True attached when they are in strings.
+    """
+    in_string = False
+    in_comment = False
+    for line_nr, line, *rem in enumerate_lines:
+        # ignore comment markers inside string literals
+        if not in_string:
+            if "/-" in line:
+                in_comment = True
+            if "-/" in line:
+                in_comment = False
+        # ignore quotes inside comments
+        if not in_comment:
+            # crude heuristic: if the number of non-escaped quote signs is odd,
+            # we're starting / ending a string literal
+            if line.count("\"") - line.count("\\\"") % 2 == 1:
+                in_string = not in_string
+            # if there are quote signs in this line,
+            # a string literal probably begins and / or ends here,
+            # so we skip this line
+            if line.count("\"") > 0:
+                yield line_nr, line, *rem, True
+                continue
+            if in_string:
+                yield line_nr, line, *rem, True
+                continue
+        yield line_nr, line, *rem, False
+
+
+def set_option_check(lines):
+    errors = []
+    for line_nr, line, in_comment, in_string in annotate_strings(annotate_comments(lines)):
+        if line.strip().startswith('set_option') and not in_comment and not in_string:
+            option_prefix = line.strip().split(' ', 2)[1].split('.', 1)[0]
+            # forbidden options: pp, profiler, trace
+            if option_prefix in {'pp', 'profiler', 'trace'}:
+                errors.append(("ERR_OPT", line_nr))
+    return errors
+
+
+def line_endings_check(lines):
+    errors = []
+    for line_nr, line in lines:
+        if "\r\n" in line:
+            errors.append(("ERR_WIN", line_nr))
+            line = line.replace("\r\n", "\n")
+        if line.endswith(" \n"):
+            errors.append(("ERR_TWS", line_nr))
+    return errors
+
+
+def four_spaces_in_second_line(lines):
+    errors = []
+    annotated_lines = list(annotate_comments(lines))
+    for (_, line, is_comment), (next_line_nr, next_line, _) in zip(annotated_lines,
+                                                                   annotated_lines[1:]):
+        # Check if the current line matches "(lemma|theorem) .* :"
+        if (not is_comment) and re.search(r"^(protected )?(def|lemma|theorem) (?!.*:=).*(where)?$",
+                                          line):
+            # Calculate the number of spaces before the first non-space character in the next line
+            stripped_next_line = next_line.lstrip()
+            if not (next_line == '\n' or next_line.startswith("#") or stripped_next_line.startswith("--")):
+                num_spaces = len(next_line) - len(stripped_next_line)
+                # The match with "| " could potentially match with a different usage of the same
+                # symbol, e.g. some sort of norm. In that case a space is not necessary, so
+                # looking for "| " should be enough.
+                if stripped_next_line.startswith("| ") or line.endswith("where\n"):
+                    # Check the number of leading spaces is 2
+                    if num_spaces != 2:
+                        errors.append(("ERR_IND", next_line_nr))
+                # Check the number of leading spaces is 4
+                elif num_spaces != 4:
+                    errors.append(("ERR_IND", next_line_nr))
+    return errors
+
+
+def nonterminal_simp_check(lines):
+    errors = []
+    annotated_lines = list(annotate_comments(lines))
+    for (line_nr, line, is_comment), (_, next_line, _) in zip(annotated_lines,
+                                                              annotated_lines[1:]):
+        # Check if the current line matches whitespace followed by "simp"
+        if (not is_comment) and re.search(r"^\s*simp$", line):
+            # Calculate the number of spaces before the first non-space character in the line
+            num_spaces = len(line) - len(line.lstrip())
+            # Calculate the number of spaces before the first non-space character in the next line
+            stripped_next_line = next_line.lstrip()
+            if not (next_line == '\n' or next_line.startswith("#") or stripped_next_line.startswith("--") or "rfl" in next_line):
+                num_next_spaces = len(next_line) - len(stripped_next_line)
+                # Check if the number of leading spaces is the same
+                if num_spaces == num_next_spaces:
+                    # If so, the simp is nonterminal
+                    errors.append(("ERR_NSP", line_nr))
+    return errors
+
+
+def long_lines_check(lines):
+    errors = []
+    for line_nr, line in lines:
+        if "http" in line or "#align" in line or line.startswith("public import"):
+            continue
+        if len(line) > 101:
+            errors.append(("ERR_LIN", line_nr))
+    return errors
+
+
+def import_only_check(lines):
+    for _, line, is_comment in annotate_comments(lines):
+        if is_comment:
+            continue
+        imports = line.split()
+        if not imports:
+            continue
+        if imports[0] == "#align_import":
+            continue
+        if imports[0] != "import":
+            return False
+    return True
+
+
+def module_doc_position_check(lines):
+    """Physlib's `regular_check`, without the copyright checks, which `10-copyright` does.
+
+    After the copyright header, only `module`, imports and comments may come
+    before the module docstring `/-!`.
+    """
+    errors = []
+    in_header = False
+    header_done = False
+    for line_nr, line in lines:
+        if not header_done:
+            if line_nr == 1 and line == "/-\n":
+                in_header = True
+                continue
+            if in_header:
+                if line == "-/\n":
+                    header_done = True
+                continue
+            header_done = True
+        words = line.split()
+        if not words:
+            continue
+        if words[0] not in ("module", "public", "meta", "import", "--", "/-!", "#align_import"):
+            errors.append(("ERR_MOD", line_nr))
+            break
+        if words[0] == "/-!":
+            break
+    return errors
+
+
+def banned_import_check(lines):
+    errors = []
+    for line_nr, line, is_comment in annotate_comments(lines):
+        if is_comment:
+            continue
+        imports = line.split()
+        if not imports or imports[0] != "import":
+            break
+        if imports[1] in ["Mathlib.Tactic"]:
+            errors.append(("ERR_TAC", line_nr))
+    return errors
+
+
+def isolated_by_dot_semicolon_check(lines):
+    errors = []
+    for line_nr, line in lines:
+        if line.strip() == "by":
+            # We excuse those "by"s following a comma or ", fun ... =>", since generally hanging "by"s
+            # should not be used in the second or later arguments of a tuple/anonymous constructor
+            # See https://github.com/leanprover-community/mathlib4/pull/3825#discussion_r1186702599
+            prev_line = lines[line_nr - 2][1].rstrip()
+            if not prev_line.endswith(",") and not re.search(", fun [^,]* (=>|↦)$", prev_line):
+                errors.append(("ERR_IBY", line_nr))
+        if line.lstrip().startswith(". "):
+            errors.append(("ERR_DOT", line_nr))
+        if line.strip() in (".", "·"):
+            errors.append(("ERR_DOT", line_nr))
+        if " ;" in line:
+            errors.append(("ERR_SEM", line_nr))
+        if line.lstrip().startswith(":"):
+            errors.append(("ERR_CLN", line_nr))
+    return errors
+
+
+def left_arrow_check(lines):
+    errors = []
+    for line_nr, line, is_comment, in_string in annotate_strings(annotate_comments(lines)):
+        if is_comment or in_string:
+            continue
+        # Allow "←" to be followed by "%" or "`", but not by "`(" or "``(" (since "`()" and "``()"
+        # are used for syntax quotations). Otherwise, a space is needed after "←".
+        if re.sub(r'←(?:(?=``?\()|(?![%`]))(\S)', r'← \1', line) != line:
+            errors.append(("ERR_ARR", line_nr))
+    return errors
+
+
+# ---------------------------------------------------------------- running the checks
+
+def lint(path: str) -> list[tuple[str, int]]:
+    with (SOURCE / path).open(encoding="utf-8", newline="") as f:
+        lines = list(enumerate(f.readlines(), 1))
+    if not lines:
+        return []
+    errors = []
+    for check in (line_endings_check, four_spaces_in_second_line, long_lines_check,
+                  isolated_by_dot_semicolon_check, set_option_check, left_arrow_check,
+                  nonterminal_simp_check):
+        errors += check(lines)
+    if not import_only_check(lines):
+        if len(lines) > 1500:
+            errors.append(("ERR_NUM_LIN", 1))
+        errors += module_doc_position_check(lines)
+        errors += banned_import_check(lines)
+    if os.stat(SOURCE / path).st_mode & 0o111:
+        errors.append(("ERR_EXE", 1))
+    return errors
+
+
+def case_clashes(changed: list[str]) -> list[tuple[str, int, str]]:
+    """Files whose names differ only in case from a changed file."""
+    by_lower: dict[str, list[str]] = {}
+    for file in SOURCE.rglob("*"):
+        if file.is_file():
+            relative = file.relative_to(SOURCE).as_posix()
+            by_lower.setdefault(relative.lower(), []).append(relative)
+    errors = []
+    for path in changed:
+        others = [other for other in by_lower.get(path.lower(), []) if other != path]
+        if others:
+            errors.append((path, 1, f"ERR_CAS: {MESSAGES['ERR_CAS']}: {', '.join(others)}"))
+    return errors
+
+
+def main() -> int:
+    errors = []
+    for path in changed_lean_files():
+        for code, line in sorted(lint(path), key=lambda error: error[1]):
+            errors.append((path, line, f"{code}: {MESSAGES[code]}"))
+    errors += case_clashes(changed_files())
+    return finish("Style", errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

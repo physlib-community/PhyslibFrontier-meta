@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Check that the library's root file imports every changed library file, in order.
+
+Adapted from Physlib's `scripts/lint/required/check_file_imports.lean`, which
+checks that `Physlib.lean` imports every file under `Physlib/` and that its
+imports are sorted. Here:
+
+- every Lean file under `PhyslibFrontier/` that the change adds or modifies
+  must be imported by `PhyslibFrontier.lean`;
+- if the change modifies `PhyslibFrontier.lean`, its imports must be sorted.
+
+This reads the source files, so it doesn't depend on the build.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from common import ROOT_FILE, SOURCE, changed_files, changed_library_files, finish  # noqa: E402
+
+
+def root_imports() -> list[tuple[int, str]]:
+    """The modules `PhyslibFrontier.lean` imports, with their line numbers."""
+    imports = []
+    root = SOURCE / ROOT_FILE
+    if not root.is_file():
+        return imports
+    for number, line in enumerate(root.read_text(encoding="utf-8").splitlines(), start=1):
+        words = line.split()
+        if words[:1] == ["import"] and len(words) == 2:
+            imports.append((number, words[1]))
+        elif words[:2] == ["public", "import"] and len(words) == 3:
+            imports.append((number, words[2]))
+    return imports
+
+
+def module_name(path: str) -> str:
+    return path.removesuffix(".lean").replace("/", ".")
+
+
+def main() -> int:
+    errors = []
+    imports = root_imports()
+    imported = {module for _, module in imports}
+    for path in changed_library_files():
+        if module_name(path) not in imported:
+            errors.append((path, 1, f"Not imported by {ROOT_FILE}: add `import {module_name(path)}`."))
+    if ROOT_FILE in changed_files():
+        modules = [module for _, module in imports if module != "Init"]
+        for (number, module), expected in zip([i for i in imports if i[1] != "Init"], sorted(modules)):
+            if module != expected:
+                errors.append((ROOT_FILE, number, f"Imports are not sorted: expected `{expected}` here, "
+                                                  f"found `{module}`."))
+                break
+    return finish("Root file imports", errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

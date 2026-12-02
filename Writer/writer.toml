@@ -1,0 +1,32 @@
+# Settings for ./Writer/write.
+#
+# The writer also reads, so that it works to the same rules the reviewers check:
+# - Reviewer/reviewer.toml: the build command, the allowed dependency sources,
+#   and where the contribution handbook comes from;
+# - Reviewer/CI-scripts: the checks the change must pass;
+# - Reviewer/Code-Review/handbook: PhyslibFrontier's own handbook pages;
+# - Writer/tasks.toml: the tasks.
+# Your account and secrets are in Writer/.env and Writer/secrets/, written by ./Writer/setup.
+
+[core]
+url = "https://gerrit.physlib-arena.com/"
+project = "PhyslibFrontier"
+branch = "main"
+
+[agent]
+model = "claude-opus-5-5"
+effort = "high"
+max_tokens = 64000
+max_turns = 150                 # model turns before the writer gives up
+compact_after_tokens = 150000   # summarise older turns once the conversation is this long
+output_characters = 20000       # longest command output shown to the agent (the end is kept)
+
+# Every command the agent runs, such as `lake build`, runs in a container:
+# no network, no secrets, a read-only system, and only the project folder
+# mounted. It uses gVisor when Docker has it.
+[sandbox]
+image = "physlib-writer-sandbox:latest"
+cpus = 4
+memory = "8g"
+pids = 512
+command_timeout_minutes = 60

@@ -1,11 +1,16 @@
+# The sandbox that builds and tests untrusted changes. The reviewer runs it
+# under gVisor, with no network (except to download dependencies), no
+# secrets and a read-only root file system.
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y curl git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates python3 \
  && rm -rf /var/lib/apt/lists/*
-RUN useradd -m -u 1000 runner
-USER runner
-WORKDIR /home/runner
+# elan lives in the image. The toolchains it installs go in the /elan volume,
+# which only the dependency download can write to.
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-    | sh -s -- -y --default-toolchain none
-ENV PATH="/home/runner/.elan/bin:${PATH}"
-COPY --chown=runner lean-toolchain lakefile.* lake-manifest.json ./
-RUN lake exe cache get || true
+    | ELAN_HOME=/opt/elan sh -s -- -y --no-modify-path --default-toolchain none \
+ && chmod -R a+rX /opt/elan
+RUN useradd -m -u 1000 runner \
+ && mkdir -p /work /prep /elan /deps \
+ && chown runner:runner /work /prep /elan /deps
+ENV PATH="/opt/elan/bin:${PATH}" ELAN_HOME=/elan
+USER runner
