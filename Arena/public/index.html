@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=103">
+  <link rel="stylesheet" href="styles.css?v=104">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=95"></script>
+  <script type="module" src="app.js?v=96"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -104,7 +104,10 @@
   <main class="site-frame arena-main" id="arena-workspace" hidden>
     <section class="arena-intro" id="goals">
       <div>
-        <h1 id="arena-workspace-title">Goals</h1>
+        <div class="goals-heading">
+          <h1 id="arena-workspace-title">Goals</h1>
+          <button type="button" class="button button--blue-dark" id="add-goal" data-action="propose">Propose a task</button>
+        </div>
         <p id="arena-description">Propose a task. Compare approaches, clarify assumptions, and build evidence together.</p>
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
@@ -152,10 +155,10 @@
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-status-label" id="status-filters">
           <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="draft" aria-pressed="false">draft</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="queued" aria-pressed="false">queued</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="in-progress" aria-pressed="false">in progress</button>
-          <button type="button" class="filter-chip" data-facet="statuses" value="done" aria-pressed="false">done</button>
+          <button type="button" class="filter-chip status-chip status-chip--draft" data-facet="statuses" value="draft" aria-pressed="false">draft</button>
+          <button type="button" class="filter-chip status-chip status-chip--queued" data-facet="statuses" value="queued" aria-pressed="false">queued</button>
+          <button type="button" class="filter-chip status-chip status-chip--in-progress" data-facet="statuses" value="in-progress" aria-pressed="false">in progress</button>
+          <button type="button" class="filter-chip status-chip status-chip--done" data-facet="statuses" value="done" aria-pressed="false">done</button>
         </div>
         <div class="goal-filter-controls">
           <div class="site-filter-tabs" role="radiogroup" aria-label="Filter by">
@@ -186,16 +189,11 @@
     </section>
 
     <section class="workspace" id="goal-workspace" aria-label="Goals">
-      <div class="workspace-columns goal-tools">
-        <form id="task-source-filter" class="task-source-filter" role="search" aria-label="Search tickets">
-          <input name="q" type="search" maxlength="200" aria-label="Search tickets and comments" placeholder="Search tickets and comments">
-        </form>
-        <div class="arena-actions">
-          <button type="button" class="button button--secondary" id="add-goal" data-action="propose">Propose a task</button>
-        </div>
-      </div>
       <div class="workspace-columns">
         <div class="goal-board" id="task-sources">
+          <form id="task-source-filter" class="task-source-filter" role="search" aria-label="Search tickets">
+            <input name="q" type="search" maxlength="200" aria-label="Search tickets and comments" placeholder="Search tickets and comments">
+          </form>
           <p id="task-source-status" class="task-source-status" role="status">Loading tickets…</p>
           <p id="goal-queue-empty" class="goal-list-empty" hidden>No goals are queued yet. Open a goal to discuss its approach and prepare it for an agent.</p>
           <section id="goal-list" aria-label="Goal list" aria-busy="true">

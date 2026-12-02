@@ -1,5 +1,5 @@
 import { initGlobe } from "./globe.js?v=11";
-import { previewRoadmaps } from "./preview-roadmaps.js";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=2";
 import { agentGuideURL, initWorkers, workerAge, writePreparedBrief } from "./workers-ui.js?v=18";
 
 const goalList = document.querySelector("#goal-list");
@@ -202,7 +202,7 @@ function questionMeta(item, source = false) {
   const linkedGoal = source && goals.find((goal) => goal.source_id === sourceId);
   const pipelineStatus = linkedGoal ? goalPipelineStatus(linkedGoal) : facets.statuses[0];
   const label = pipelineStatusLabels.get(pipelineStatus)?.short;
-  const stage = label ? `<span class="question-state question-state--${pipelineStatus}">${label}</span>` : "";
+  const stage = label ? `<span class="filter-chip status-chip status-chip--${pipelineStatus}">${label}</span>` : "";
   const metadata = githubSources[sourceId];
   const count = isGithubIssue(sourceId) ? metadata?.comments : item.directions?.length;
   const tags = filterGroups.filter(({ name }) => name !== "statuses").flatMap(({ name, labels }) =>
@@ -936,16 +936,18 @@ function goalDetails(goal, { inline = false } = {}) {
   if (isGithubIssue(goal.source_id)) return `<div class="goal-details" id="details-${id}">
     ${taskByline(goal)}
     ${issueBody(goal.source_id, goal.description)}
-    ${goal.queued ? `<div class="goal-brief-action"><button class="button button--secondary" type="button" data-action="copy-goal" data-id="${id}">Copy for your agent</button><a href="#workers">View claims and progress</a></div>` : ""}
+    ${goal.queued ? `<div class="goal-brief-action"><button class="button button--blue-dark" type="button" data-action="copy-goal" data-id="${id}">Copy for your agent</button><a href="#workers">View claims and progress</a></div>` : ""}
     ${issuePanel(goal.source_id)}
   </div>`;
   const draft = directionDrafts.get(goal.id);
   const commentRevision = draft?.revision ?? goal.revision;
   const heading = inline ? "h4" : "h2";
   return `<div class="goal-details" id="details-${id}">
-    ${inline ? `<p class="inline-ticket-reader"><a class="button button--blue-dark" href="#roadmap/${encodeURIComponent(goal.id)}">Prompt and roadmap</a></p>` : ""}
     <section class="directions" aria-labelledby="discussion-${id}">
-      <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
+      <header class="discussion-heading">
+        <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
+        <a href="#roadmap/${encodeURIComponent(goal.id)}">view full prompt and roadmap <span aria-hidden="true">→</span></a>
+      </header>
       <ul class="direction-list">
         ${rank(goal.directions).map((direction) => `<li class="direction-row">
           ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
@@ -964,7 +966,7 @@ function goalDetails(goal, { inline = false } = {}) {
       </ul>
       <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
         <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…">${escape(draft?.text)}</textarea>
-        <button class="button" type="submit">Comment</button>
+        <button class="button button--blue-dark" type="submit">Comment</button>
       </form>
     </section>
   </div>`;
@@ -1132,7 +1134,7 @@ function renderQueue(groups = queueGroups()) {
     <section class="issue-picker queue-copy" aria-label="Add your agent">
       <h3>Add your agent</h3>
       <div class="issue-copy"><p>${chosen ? "Paste the prompt to get started. " : ""}<a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
-      <button type="button" class="button button--secondary" data-action="copy-goal" data-queue-focus="copy"
+      <button type="button" class="button button--blue-dark" data-action="copy-goal" data-queue-focus="copy"
         ${chosen ? `data-id="${escape(chosen.id)}" aria-label="Copy ${escape(chosen.title)} for your agent"` : "disabled"}>Copy for your agent</button></div>
     </section>`;
   queueStages.setAttribute("aria-busy", String(loading));
@@ -1191,8 +1193,7 @@ function renderGoalReading() {
       <p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>
       <header class="ticket-page-header">
         <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
-        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` :
-          `<a class="button button--blue-dark ticket-reader-link" href="${roadmapLink}">Prompt and roadmap</a>`}
+        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ""}
       </header>
       ${goalDetails(goal)}
     </article>`;

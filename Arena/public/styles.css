@@ -1,4 +1,4 @@
-@import url("physlib-theme.css?v=9");
+@import url("physlib-theme.css?v=10");
 
 :root {
   --library-core: var(--accent);
@@ -131,9 +131,7 @@ html { scroll-padding-top: 66px; }
 .goal-brief-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }
 #workflow-example-brief { display: block; width: 100%; margin-top: 10px; }
 .workspace-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%); gap: 28px; align-items: start; }
-.goal-tools { align-items: center; margin-bottom: 9px; }
-.goal-tools .task-source-filter { margin: 0; }
-.goal-tools .arena-actions { justify-content: flex-end; }
+.goals-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .goal-board { min-width: 0; }
 /* Goals workspace: question list, interest voting, and approach discussion.
    Shared colors and controls come from physlib-theme.css in both themes. */
@@ -164,14 +162,13 @@ html { scroll-padding-top: 66px; }
 :is(#goal-workspace, #goal-reading) .question-activity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4375rem .75rem; color: var(--muted); font-size: var(--goal-meta-size); }
 :is(#goal-workspace, #goal-reading) .question-activity a { font-size: inherit; }
 :is(#goal-workspace, #goal-reading) .question-activity img { display: none; }
-:is(#goal-workspace, #goal-reading) .question-state { font-weight: 550; }
-:is(#goal-workspace, #goal-reading) :is(.question-state--queued, .question-state--in-progress) { color: var(--accent); }
-:is(#goal-workspace, #goal-reading) .question-state--done { color: var(--success); }
 #goal-workspace .goal-details { margin: 0 1rem 1.5rem calc(var(--goal-vote-width) + var(--goal-column-gap)); padding-top: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 #goal-workspace .goal-details p { font-size: var(--goal-body-size); line-height: 1.65; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--goal-body-size); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
-#goal-workspace .inline-ticket-reader { margin: .25rem 0 1rem; }
+#goal-workspace .goal-details > .directions { margin: 0; padding: 0; border: 0; }
+.discussion-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; }
+.discussion-heading a { color: var(--accent); }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
 #goal-reading { width: 100%; max-width: 76ch; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
@@ -179,7 +176,6 @@ html { scroll-padding-top: 66px; }
 #goal-reading .reading-back { margin-bottom: 1rem; font-size: var(--goal-body-size); }
 .ticket-page-header { display: grid; justify-items: start; gap: .625rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
 .ticket-page-header .question-footer { margin-top: 0; }
-.ticket-reader-link { margin-top: .375rem; }
 .ticket-page .goal-details { margin-top: 1.5rem; }
 .ticket-page .goal-details p { font-size: .9375rem; line-height: 1.65; }
 .ticket-page .directions { margin-top: 0; padding-top: 0; border: 0; }
@@ -241,7 +237,8 @@ html { scroll-padding-top: 66px; }
 .directions { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .directions > summary { width: fit-content; font-size: 13px; font-weight: 580; cursor: pointer; }
 .direction-list, .activity-list { list-style: none; padding: 0; margin: 0; }
-:is(#goal-workspace, #goal-reading) .direction-row { display: flex; align-items: start; gap: .75rem; padding: .875rem 0; margin: 0; border-bottom: 1px solid var(--border); background: transparent; font-size: var(--goal-body-size); }
+:is(#goal-workspace, #goal-reading) .direction-row { display: flex; align-items: start; gap: .75rem; padding: .875rem 0; margin: 0; background: transparent; font-size: var(--goal-body-size); }
+.direction-list > .direction-row + .direction-row { border-top: 1px solid var(--border); }
 .direction-row .vote-controls { flex: 0 0 auto; }
 .direction-comment { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .comment-byline { display: flex; flex-wrap: wrap; gap: 3px 7px; color: var(--muted); font-size: 12px; }

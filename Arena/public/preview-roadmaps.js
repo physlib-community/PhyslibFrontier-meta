@@ -7,7 +7,7 @@ export const previewRoadmaps = {
     "broad": "Do old black holes have firewalls?",
     "approach": "Isolate the finite-dimensional entropy step in AMPS §2. Factor the global state across A and BC when the BC marginal is pure, then apply strong subadditivity.",
     "alternative": "Use strong subadditivity and Araki–Lieb to bound S(A) − S(AB) + S(B) by 2 S(BC), then specialize the bound to a pure BC marginal.",
-    "comment": "Rev. 1 asks about what an infaller experiences. The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?",
+    "comment": "The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?",
     "tasks": [
       {
         "title": "Represent the joint state and marginals",
@@ -44,7 +44,7 @@ export const previewRoadmaps = {
     "broad": "Can we derive the exact MSSM spectrum from heterotic string compactification?",
     "approach": "Treat the published cohomology and Wilson-line character tables as inputs. Encode each character by two exponents modulo 3 and retain tensor-product pairs whose sum is (0, 0).",
     "alternative": "Compute each multiplet's invariant multiplicity by averaging its tensor-product character over the nine group elements.",
-    "comment": "Rev. 1 asks for the whole compactification, including geometric inputs that a character calculation would assume. Can we start by checking just the invariant projection for the 10, with the two input tables cited explicitly?",
+    "comment": "A character calculation assumes the geometric inputs from the compactification. Can we start by checking just the invariant projection for the 10, with the two input tables cited explicitly?",
     "tasks": [
       {
         "title": "Transcribe the cohomology characters",
@@ -76,7 +76,7 @@ export const previewRoadmaps = {
     "broad": "Can we formalize the null-cone quantization and its finite-dimensional causal-diamond claim?",
     "approach": "Work with the classical focusing constraint in §3.2. Use v = ρ/ρ_S on the expanding segment, integrate the shear equation for the affine slope, and compare the resulting clock integral with the shear-free case.",
     "alternative": "Work directly in the affine parameter u. Establish when ρ is increasing from the initial data, then compare fixed-area crossing times on that regular interval.",
-    "comment": "Rev. 1 skips the domain of the area coordinate. The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?",
+    "comment": "The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?",
     "tasks": [
       {
         "title": "State the expanding-segment assumptions",
