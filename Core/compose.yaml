@@ -1,0 +1,77 @@
+# The Core server: Gerrit, plus a one-shot setup job.
+# Don't run this file directly; use ./Core/initial-setup, which adds
+# compose.production.yaml or compose.local.yaml and sets the variables.
+
+services:
+  gerrit:
+    image: gerritcodereview/gerrit:3.15.0
+    restart: unless-stopped
+    environment:
+      # The image's entrypoint writes these into gerrit.config on every start.
+      CANONICAL_WEB_URL: ${CANONICAL_WEB_URL:-}
+      HTTPD_LISTEN_URL: ${HTTPD_LISTEN_URL:-}
+    volumes:
+      - git:/var/gerrit/git
+      - index:/var/gerrit/index
+      - cache:/var/gerrit/cache
+      - db:/var/gerrit/db
+      - etc:/var/gerrit/etc
+      - data:/var/gerrit/data
+      - plugins:/var/gerrit/plugins
+      - logs:/var/gerrit/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/config/server/version"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  # Public status page at /status. Reads Gerrit as an anonymous visitor;
+  # the data volume is mounted read-only, only to measure free disk space.
+  status:
+    build: status
+    restart: unless-stopped
+    environment:
+      GERRIT_URL: http://gerrit:8080
+      PUBLIC_URL: ${CANONICAL_WEB_URL:-}
+      PROJECT_NAME: ${PROJECT_NAME:-}
+      MIRROR_URL: ${MIRROR_URL:-}
+      MIRROR_ENABLED: ${MIRROR_ENABLED:-}
+      TLS_HOST: ${TLS_HOST:-}
+      TLS_CONNECT: caddy:${HTTPS_PORT:-443}
+      DISK_PATH: /data
+    volumes:
+      - git:/data:ro
+
+  # Configures Gerrit through its REST API and git, and writes the site
+  # config files. Only run by initial-setup.
+  setup:
+    build: setup
+    profiles: [setup]
+    environment:
+      MODE: ${SETUP_MODE:-}
+      GERRIT_URL: http://gerrit:8080
+      PROJECT_NAME: ${PROJECT_NAME:-}
+      MIRROR_URL: ${MIRROR_URL:-}
+      SOURCE_URL: ${SOURCE_URL:-}
+      SOURCE_GERRIT_USER: ${SOURCE_GERRIT_USER:-}
+      SOURCE_GERRIT_HTTP_PASSWORD: ${SOURCE_GERRIT_HTTP_PASSWORD:-}
+      MIRROR_PUSH_TOKEN: ${MIRROR_PUSH_TOKEN:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+    volumes:
+      - etc:/site/etc
+      - plugins:/site/plugins
+      - setup-state:/state
+      - ./gerrit.config:/config/gerrit.config:ro
+      - ./project.config:/config/project.config:ro
+
+volumes:
+  git:
+  index:
+  cache:
+  db:
+  etc:
+  data:
+  plugins:
+  logs:
+  setup-state:

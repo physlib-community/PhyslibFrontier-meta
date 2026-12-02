@@ -1,0 +1,10 @@
+# Local trial on your own machine: plain HTTP on localhost only.
+services:
+  gerrit:
+    ports:
+      - "127.0.0.1:${LOCAL_HTTP_PORT:-8090}:8080"
+      - "127.0.0.1:${LOCAL_SSH_PORT:-29418}:29418"
+
+  status:
+    ports:
+      - "127.0.0.1:${LOCAL_STATUS_PORT:-8091}:8000"

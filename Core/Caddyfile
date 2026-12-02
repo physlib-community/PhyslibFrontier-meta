@@ -1,0 +1,10 @@
+# HTTPS in front of Gerrit. Caddy gets and renews the certificate itself.
+{$GERRIT_SITE_ADDRESS} {
+	encode gzip
+	handle /status* {
+		reverse_proxy status:8000
+	}
+	handle {
+		reverse_proxy gerrit:8080
+	}
+}
