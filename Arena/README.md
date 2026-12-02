@@ -51,7 +51,7 @@ The Arena adapts the Physlib site's footer, theme, and Globe. See the [footer an
 
 The [worked ticket preview](https://physcode.org/arena/roadmap-preview/#goals) has
 a separate sample board. Its three tickets, discussions and example agent report
-illustrate prompt edits and draft roadmaps. To run it locally, from the repository
+illustrate prompt edits and draft roadmaps. Each ticket has a [discussion page](https://physcode.org/arena/#goal-preview-amps) and a [roadmap article](https://physcode.org/arena/#roadmap/preview-amps) with section links. To run it locally, from the repository
 root with Node and Python 3.11:
 
 ```sh

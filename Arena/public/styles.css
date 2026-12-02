@@ -138,7 +138,7 @@ html { scroll-padding-top: 66px; }
 .goal-board { min-width: 0; }
 /* Goals workspace: question list, interest voting, and approach discussion.
    Shared colors and controls come from physlib-theme.css in both themes. */
-#goal-workspace {
+:is(#goal-workspace, #goal-reading) {
   --goal-vote-width: 3rem;
   --goal-column-gap: 1.25rem;
   --goal-body-size: .875rem;
@@ -159,32 +159,42 @@ html { scroll-padding-top: 66px; }
 #goal-workspace .goal-vote .vote-controls { display: flex; flex-direction: column; border: 0; background: transparent; }
 #goal-workspace .goal-vote .vote-button { width: 2.5rem; min-height: 2.5rem; border-radius: var(--radius); font-size: var(--goal-meta-size); }
 #goal-workspace .goal-vote .vote-score { min-height: 1.5625rem; color: var(--foreground); font-size: 1.1875rem; line-height: 1.5625rem; font-weight: 500; }
-#goal-workspace .question-footer { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .625rem 1rem; margin-top: .8125rem; }
-#goal-workspace .question-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-#goal-workspace .question-tag-full { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#goal-workspace .question-activity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4375rem .75rem; color: var(--muted); font-size: var(--goal-meta-size); }
-#goal-workspace .question-activity a { font-size: inherit; }
-#goal-workspace .question-activity img { display: none; }
-#goal-workspace .question-state { font-weight: 550; }
-#goal-workspace :is(.question-state--queued, .question-state--active, .question-state--review, .question-state--in-progress, .question-state--ready-for-review) { color: var(--accent); }
-#goal-workspace .question-state--blocked { color: var(--warning); }
-#goal-workspace .question-state--resolved { color: var(--success); }
+:is(#goal-workspace, #goal-reading) .question-footer { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .625rem 1rem; margin-top: .8125rem; }
+:is(#goal-workspace, #goal-reading) .question-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+:is(#goal-workspace, #goal-reading) .question-tag-full { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(#goal-workspace, #goal-reading) .question-activity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4375rem .75rem; color: var(--muted); font-size: var(--goal-meta-size); }
+:is(#goal-workspace, #goal-reading) .question-activity a { font-size: inherit; }
+:is(#goal-workspace, #goal-reading) .question-activity img { display: none; }
+:is(#goal-workspace, #goal-reading) .question-state { font-weight: 550; }
+:is(#goal-workspace, #goal-reading) :is(.question-state--queued, .question-state--active, .question-state--review, .question-state--in-progress, .question-state--ready-for-review) { color: var(--accent); }
+:is(#goal-workspace, #goal-reading) .question-state--blocked { color: var(--warning); }
+:is(#goal-workspace, #goal-reading) .question-state--resolved { color: var(--success); }
 #goal-workspace .goal-details { margin: 0 1rem 1.5rem calc(var(--goal-vote-width) + var(--goal-column-gap)); padding-top: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 #goal-workspace .goal-details p { font-size: var(--goal-body-size); line-height: 1.65; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--goal-body-size); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
-.prompt-body .prompt-tools { font-size: var(--goal-meta-size); }
-.goal-roadmap { width: 100%; max-width: 76ch; margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
-.goal-roadmap:focus, .roadmap-prose :is(h5, h6):focus, .prompt-body h4:focus { outline: none; }
-.roadmap-parent { position: sticky; top: 55px; z-index: 1; padding-block: .375rem; background: color-mix(in srgb, var(--surface-secondary) 65%, var(--background)); font-size: var(--goal-meta-size); }
+#goal-reading { width: 100%; max-width: 76ch; margin-inline: auto; overflow-wrap: anywhere; }
+#goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
+#goal-reading h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.012em; }
+#goal-reading .reading-back { margin-bottom: 1rem; font-size: var(--goal-body-size); }
+#goal-reading .reading-kicker { margin-block: 1rem .375rem; color: var(--muted); font-size: var(--goal-meta-size); }
+.ticket-page-header { display: grid; justify-items: start; gap: .625rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+.ticket-page-header .question-footer { margin-top: 0; }
+.ticket-page .goal-details { margin-top: 1.5rem; }
+.ticket-page .goal-details p { font-size: .9375rem; line-height: 1.65; }
+.ticket-page .prompt-body h2, .ticket-page .directions h2 { margin-bottom: .5rem; }
+.ticket-roadmap-preview { display: grid; gap: .375rem; margin-top: 1.75rem; padding-top: 1.125rem; border-top: 1px solid var(--border); }
+.ticket-roadmap-preview a { width: fit-content; }
+.goal-roadmap:focus, .roadmap-prose :is(h2, h3):focus, .ticket-page :is(h1, h2):focus { outline: none; }
+.roadmap-parent { position: sticky; top: 55px; z-index: 1; padding-block: .375rem; background: var(--background); font-size: var(--goal-body-size); }
 .roadmap-parent a { display: block; width: fit-content; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#goal-workspace .goal-roadmap h4 { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.02em; }
-.roadmap-prose :is(h5, h6) { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.45; scroll-margin-top: 2rem; }
-.roadmap-prose h6 { font-size: .9375rem; }
+.goal-roadmap .draft-heading { margin-bottom: 1rem; }
+.roadmap-prose :is(h2, h3) { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.45; scroll-margin-top: 2rem; }
+.roadmap-prose h3 { font-size: .9375rem; }
 .roadmap-prose section { margin-top: 1.25rem; padding-top: .75rem; border-top: 1px solid var(--border); }
-.roadmap-prose section:has(> h6) { margin-top: .875rem; padding-top: 0; border: 0; }
-#goal-workspace .roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; white-space: pre-wrap; }
+.roadmap-prose section:has(> h3) { margin-top: .875rem; padding-top: 0; border: 0; }
+.roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; white-space: pre-wrap; }
 .roadmap-prose pre { overflow-x: auto; margin-block: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-secondary); }
 .goal-details .draft-empty, .roadmap-dependencies { color: var(--muted); }
 .roadmap-contents { width: fit-content; max-width: 100%; margin-block: .625rem 1rem; font-size: var(--goal-body-size); }
@@ -196,7 +206,7 @@ html { scroll-padding-top: 66px; }
 .goal-roadmap textarea { width: 100%; min-width: 0; }
 .revision-roadmap { margin-top: .5rem; }
 .revision-roadmap p { margin-top: .375rem; }
-#goal-workspace .revision-change { margin-bottom: .5rem; color: var(--muted); font-size: var(--goal-meta-size); }
+:is(#goal-workspace, #goal-reading) .revision-change { margin-bottom: .5rem; color: var(--muted); font-size: var(--goal-meta-size); }
 @media (max-width: 38rem) {
   .roadmap-parent { top: 93px; }
 }
@@ -234,7 +244,7 @@ html { scroll-padding-top: 66px; }
 .directions { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .directions > summary { width: fit-content; font-size: 13px; font-weight: 580; cursor: pointer; }
 .direction-list, .activity-list { list-style: none; padding: 0; margin: 0; }
-#goal-workspace .direction-row { display: flex; align-items: start; gap: .75rem; padding: .875rem 0; margin: 0; border-bottom: 1px solid var(--border); background: transparent; font-size: var(--goal-body-size); }
+:is(#goal-workspace, #goal-reading) .direction-row { display: flex; align-items: start; gap: .75rem; padding: .875rem 0; margin: 0; border-bottom: 1px solid var(--border); background: transparent; font-size: var(--goal-body-size); }
 .direction-row .vote-controls { flex: 0 0 auto; }
 .direction-comment { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .comment-byline { display: flex; flex-wrap: wrap; gap: 3px 7px; color: var(--muted); font-size: 12px; }
@@ -447,7 +457,7 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 }
 @media (max-width: 420px) {
   .arena-intro p { font-size: 14px; }
-  #goal-workspace .direction-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+  :is(#goal-workspace, #goal-reading) .direction-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
   .direction-row > .text-button { justify-self: start; }
   .direction-form { flex-direction: column; }
   .direction-form textarea { align-self: stretch; }

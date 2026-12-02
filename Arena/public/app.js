@@ -3,6 +3,8 @@ import { previewRoadmaps } from "./preview-roadmaps.js";
 import { agentGuideURL, initWorkers, workerAge, writePreparedBrief } from "./workers-ui.js?v=18";
 
 const goalList = document.querySelector("#goal-list");
+const goalReading = document.querySelector("#goal-reading");
+const arenaWorkspace = document.querySelector("#arena-workspace");
 const queueStages = document.querySelector("#queue-stages");
 const queueCount = document.querySelector("#queue-count");
 const proposal = document.querySelector("#proposal-dialog");
@@ -329,6 +331,12 @@ function scrollToRoadmap({ goal, section }) {
   target?.scrollIntoView();
 }
 
+function focusTicket(id, prompt = false) {
+  const target = (prompt && document.getElementById(`prompt-${id}`)) || document.getElementById(`ticket-title-${id}`);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView();
+}
+
 async function loadQuestionActivity() {
   const container = document.getElementById("question-activity-records");
   try {
@@ -371,9 +379,10 @@ function scrollToActivityRecord() {
 }
 
 function viewForHash(hash) {
-  if (activityTarget(hash) || roadmapTarget(hash)) return "priorities";
+  if (roadmapTarget(hash)) return "roadmap";
+  if (activityTarget(hash) || hash.startsWith("#goal-")) return "ticket";
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
-  if (["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash) || hash.startsWith("#goal-")) return "priorities";
+  if (["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash)) return "priorities";
   if (["#activity", "#globe"].includes(hash)) return "work";
   return null;
 }
@@ -562,8 +571,12 @@ function issueRevisions(issue, id) {
   </div>`;
 }
 
+function issueSurface() {
+  return view === "ticket" ? goalReading : taskSourceSection;
+}
+
 function paintIssue(id) {
-  const panel = taskSourceSection.querySelector(`[data-issue-panel="${CSS.escape(id)}"]`);
+  const panel = issueSurface().querySelector(`[data-issue-panel="${CSS.escape(id)}"]`);
   if (!panel) return;
   const state = issueState(id);
   const { payload, error } = state;
@@ -699,7 +712,7 @@ async function loadIssue(id, page = 1, force = false) {
 }
 
 function loadOpenIssue() {
-  const panel = taskSourceSection.querySelector("[data-issue-panel]");
+  const panel = issueSurface().querySelector("[data-issue-panel]");
   if (!panel) return;
   const id = panel.dataset.issuePanel;
   const state = issueState(id);
@@ -708,7 +721,7 @@ function loadOpenIssue() {
 }
 
 function renderSourceAuthors() {
-  for (const byline of taskSourceSection.querySelectorAll("[data-source-reporter]")) {
+  for (const byline of issueSurface().querySelectorAll("[data-source-reporter]")) {
     const source = githubSources[byline.dataset.sourceReporter];
     if (!source?.reporter) continue;
     if (byline.dataset.author === source.reporter) continue;
@@ -799,22 +812,25 @@ function roadmapArticle(goal, edit, id, href) {
   let number = 0;
   const rendered = parts.map(({ title, level, body: text }) => {
     if (!title) return text;
-    const heading = level > contentsLevel ? "h6" : "h5";
+    const heading = level > contentsLevel ? "h3" : "h2";
     return `<section><${heading} id="roadmap-${id}-part-${++number}" tabindex="-1">${escape(title)}</${heading}>${text}</section>`;
   });
   let leadEnd = parts.length && !parts[0].title ? 1 : 0;
   if (singleTitle && sections[0].level === 1) leadEnd += 1;
   const lead = rendered.slice(0, leadEnd).join("");
   const body = rendered.slice(leadEnd).join("");
-  return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" tabindex="-1">
-    <div class="roadmap-parent"><a href="#goal-${id}" data-back-to-prompt aria-label="Back to prompt: ${escape(goal.title)}" title="${escape(goal.title)}">← ${escape(goal.title)}</a></div>
-    <header class="draft-heading"><h4 id="roadmap-title-${id}">Draft roadmap</h4>
+  return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" tabindex="-1">
+    <div class="roadmap-parent"><a href="#goal-${id}" data-back-to-prompt aria-label="Back to ticket: ${escape(goal.title)}" title="${escape(goal.title)}">← Back to ticket</a></div>
+    <p class="reading-kicker">Draft roadmap</p>
+    <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1>
       ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap" ${editable(goal) ? "" : "hidden"}>Edit roadmap</button>`}
     </header>
-    ${edit ? `<textarea id="roadmap-editor-${id}" form="edit-ticket-${id}" name="roadmap" maxlength="1000000" rows="12" aria-labelledby="roadmap-title-${id}" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(edit.roadmap)}</textarea>
-      <p class="form-note" role="status">${edit.field === "roadmap" ? escape(edit.error) : ""}</p>
-      <div class="prompt-tools"><button class="button primary" type="submit" form="edit-ticket-${id}">Save changes</button>
-        <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>` : `
+    ${edit ? `<form class="goal-edit-form" data-goal="${id}">
+      <label>Draft roadmap <textarea id="roadmap-editor-${id}" name="roadmap" maxlength="1000000" rows="18" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(edit.roadmap)}</textarea></label>
+      <p class="form-note" role="status">${escape(edit.error)}</p>
+      <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
+        <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
+      </form>` : `
       ${lead ? `<div class="roadmap-prose">${lead}</div>` : ""}
       ${contents.length > 1 ? `<details class="roadmap-contents" ${contents.length <= 6 ? "open" : ""}><summary>Contents</summary>
         <nav aria-label="Roadmap contents"><ul>${contents.join("")}</ul></nav></details>` : ""}
@@ -822,19 +838,17 @@ function roadmapArticle(goal, edit, id, href) {
   </article>`;
 }
 
-function ticketPrompt(goal, edit, id, roadmapLink) {
+function ticketPrompt(goal, edit, id) {
   const source = sourceURL(goal.source?.url);
   return `<div class="prompt-body">
-    <div class="draft-heading"><h4 id="prompt-${id}" tabindex="-1">Draft prompt</h4>
-      <div class="prompt-tools"><a href="${roadmapLink}">Jump to roadmap ↓</a>
-        ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
-      </div>
+    <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Draft prompt</h2>
+      ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description" ${editable(goal) ? "" : "hidden"}>Edit ticket</button>`}
     </div>
     ${edit ? `<form class="goal-edit-form" id="edit-ticket-${id}" data-goal="${id}">
     <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
     <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
     <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
-    <p class="form-note" role="status">${edit.field === "roadmap" ? "" : escape(edit.error)}</p>
+    <p class="form-note" role="status">${escape(edit.error)}</p>
     <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
       <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
   </form>` : `
@@ -854,7 +868,7 @@ function goalDetails(goal) {
     ${goal.queued ? `<div class="goal-brief-action"><button class="button button--secondary" type="button" data-action="copy-goal" data-id="${id}">Copy for your agent</button><a href="#workers">View claims and progress</a></div>` : ""}
     ${issuePanel(goal.source_id)}
   </div>`;
-  const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
+  const edit = inlineEdit?.id === goal.id && inlineEdit.field === "description" ? inlineEdit : null;
   const record = activityTarget();
   const linkedRevision = record?.goal === goal.id && record.kind === "revision";
   const draft = directionDrafts.get(goal.id);
@@ -862,9 +876,9 @@ function goalDetails(goal) {
   const roadmapLink = `#roadmap/${encodeURIComponent(goal.id)}`;
   return `<div class="goal-details" id="details-${id}">
     <section class="ticket-prompt" aria-labelledby="prompt-${id}">
-    ${ticketPrompt(goal, edit, id, roadmapLink)}
+    ${ticketPrompt(goal, edit, id)}
     <section class="directions" aria-labelledby="discussion-${id}">
-      <h4 id="discussion-${id}">Discussion</h4>
+      <h2 id="discussion-${id}">Discussion</h2>
       <ul class="direction-list">
         ${rank(goal.directions).map((direction) => `<li class="direction-row">
           ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
@@ -898,8 +912,19 @@ function goalDetails(goal) {
     </details>` : ""}
     ${taskByline(goal)}
     </section>
-    ${roadmapArticle(goal, edit, id, roadmapLink)}
+    <section class="ticket-roadmap-preview" aria-labelledby="roadmap-preview-${id}">
+      <h2 id="roadmap-preview-${id}">Draft roadmap</h2>
+      ${goal.roadmap ? `<p>${escape(roadmapLead(goal))}</p>` : '<p class="draft-empty">No roadmap yet.</p>'}
+      <a href="${roadmapLink}">Read draft roadmap →</a>
+    </section>
   </div>`;
+}
+
+function roadmapLead(goal) {
+  if (seededRoadmap(goal)) return previewRoadmaps[goal.id].approach;
+  const opening = goal.roadmap.trim().slice(0, 360).replace(/^(?:#{1,3}[^\n]*\n\s*)+/, "").split(/\n\s*\n/, 1)[0].trim();
+  if (opening.length <= 220) return opening;
+  return opening.slice(0, 220).replace(/\s+\S*$/, "") + "…";
 }
 
 async function loadRevisionHistory(details) {
@@ -1087,7 +1112,7 @@ function renderQueue(groups = queueGroups()) {
       days >= 30 ? `${Math.floor(days / 30)}mo` : workerAge(time.dateTime, now).replace(/ ago$/, "");
     if (time.textContent !== age) time.textContent = age;
   }
-  for (const edit of goalList.querySelectorAll('[data-action="edit-goal"]')) {
+  for (const edit of goalReading.querySelectorAll('[data-action="edit-goal"]')) {
     const goal = goals.find((item) => item.id === edit.dataset.id);
     if (goal) edit.hidden = !editable(goal);
   }
@@ -1099,6 +1124,38 @@ function refreshGoalPipeline() {
       inlineEdit || editingDirection || directionDrafts.has(openGoal) || goalList.contains(document.activeElement)) return false;
   renderGoals();
   return true;
+}
+
+function readingView(mode = view) {
+  return mode === "ticket" || mode === "roadmap";
+}
+
+function renderGoalReading() {
+  const goal = goals.find(({ id }) => id === openGoal);
+  goalReading.setAttribute("aria-label", view === "roadmap" ? "Draft roadmap" : "Ticket");
+  goalReading.setAttribute("aria-busy", String(goalFeedState === "loading"));
+  if (!goal) {
+    const notice = goalFeedState === "error"
+      ? 'This ticket could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button>'
+      : goalFeedState === "loading" ? "Loading ticket…" : "This ticket is unavailable.";
+    goalReading.innerHTML = `<p class="reading-back"><a href="#goals" data-back-to-goals>← Goals</a></p><p>${notice}</p>`;
+    return;
+  }
+  const id = escape(goal.id);
+  const roadmap = view === "roadmap" && !isGithubIssue(goal.source_id);
+  document.title = `${goal.title}${roadmap ? " · Draft roadmap" : ""} · Physlib Arena`;
+  const edit = inlineEdit?.id === goal.id && inlineEdit.field === "roadmap" ? inlineEdit : null;
+  goalReading.innerHTML = roadmap ? roadmapArticle(goal, edit, id, `#roadmap/${encodeURIComponent(goal.id)}`) : `
+    <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
+      <p class="reading-back"><a href="#goals" data-back-to-goals>← Goals</a></p>
+      <header class="ticket-page-header">
+        <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
+        ${questionMeta(goal)}
+        ${voteControls(goal, "goal")}
+      </header>
+      ${goalDetails(goal)}
+    </article>`;
+  if (!roadmap && isGithubIssue(goal.source_id)) loadOpenIssue();
 }
 
 function updateGoalWorkers(workers, { error = false, githubAssigned: assignments, githubSources: sources, githubAssignmentState: upstreamState } = {}) {
@@ -1130,38 +1187,40 @@ function updateGoalWorkers(workers, { error = false, githubAssigned: assignments
 
 function renderGoals() {
   goalPipelineDirty = false;
+  if (readingView()) {
+    goalList.replaceChildren();
+    renderGoalReading();
+    renderQueue();
+    return;
+  }
+  goalReading.replaceChildren();
   const query = taskSourceFilter.elements.namedItem("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const native = goals.filter((goal) => !goal.source_id);
-  const relatedTask = goals.find((goal) => goal.id === openGoal && goal.source_id);
-  const published = relatedTask ? [relatedTask] : rank(native).filter((goal) => {
+  const published = rank(native).filter((goal) => {
     const text = [goal.title, goal.category, goal.description, goal.evidence, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
     return matchesGoalFilters(goal) && query.every((term) => text.includes(term));
   });
   published.sort((a, b) => (ticketSortOrder === "fewest" ? 1 : -1) * (a.directions.length - b.directions.length));
   visibleSourceIds = new Set();
   goalList.setAttribute("aria-busy", "false");
-  taskSourceStatus.textContent = relatedTask ? "Linked implementation task · related work" : `${published.length} ${published.length === 1 ? "ticket" : "tickets"}${published.length !== native.length ? ` of ${native.length}` : ""}`;
+  taskSourceStatus.textContent = `${published.length} ${published.length === 1 ? "ticket" : "tickets"}${published.length !== native.length ? ` of ${native.length}` : ""}`;
   function card(goal) {
     const id = escape(goal.id);
-    const showDetails = goal.id === openGoal;
-    return `<article class="goal${showDetails ? " goal-open" : ""}" id="goal-${id}">
+    return `<article class="goal">
       <div class="goal-row" data-open-goal="${id}">
         <div class="goal-vote">${voteControls(goal, "goal")}</div>
         <div class="goal-copy">
-          <h3><button type="button" class="goal-title" id="title-${id}" data-action="expand" data-id="${id}"
-            aria-expanded="${showDetails}" aria-controls="details-${id}">${escape(goal.title)}</button></h3>
-          ${goal.description && !showDetails ? `<p class="goal-summary">${escape(issuePanels.get(goal.source_id)?.payload?.issue.agent_prompt ?? goal.description)}</p>` : ""}
+          <h3><a class="goal-title" id="title-${id}" href="#goal-${id}">${escape(goal.title)}</a></h3>
+          ${goal.description ? `<p class="goal-summary">${escape(goal.description)}</p>` : ""}
           ${questionMeta(goal)}
         </div>
       </div>
-      ${showDetails ? goalDetails(goal) : `<div id="details-${id}" hidden></div>`}
     </article>`;
   }
   goalList.innerHTML = published.length ? `<div class="prompt-list">${published.map(card).join("")}</div>` : `<p class="goal-list-empty">${native.length ? "No tickets match these filters." : "No tickets yet."}</p>`;
   taskSourceResults.replaceChildren();
   updateGoalListView();
   renderQueue();
-  if (relatedTask) loadOpenIssue();
   globeUI.refreshPeople();
 }
 
@@ -1171,7 +1230,7 @@ function formatDate(value) {
 }
 
 function editInPlace(goal, suggestion = "", error = "", field = "description") {
-  const saved = inlineEdit?.id === goal.id ? inlineEdit : { ...goal };
+  const saved = inlineEdit?.id === goal.id && inlineEdit.field === field ? inlineEdit : { ...goal };
   const description = [saved.description, suggestion].filter(Boolean).join("\n\n");
   inlineEdit = { ...saved, field, description: description.length <= 2500 ? description : saved.description,
     error: description.length > 2500 ? "Shorten the goal before adding this suggestion." : error };
@@ -1184,7 +1243,7 @@ function editInPlace(goal, suggestion = "", error = "", field = "description") {
 }
 
 function focusTicketEdit(id, field) {
-  document.getElementById(`details-${id}`)?.querySelector(`[data-edit-field="${field}"]`)?.focus();
+  goalReading.querySelector(`[data-edit-field="${field}"][data-id="${CSS.escape(id)}"]`)?.focus();
 }
 
 function setView(mode) {
@@ -1193,12 +1252,14 @@ function setView(mode) {
   const splash = view === "splash";
   const about = view === "about";
   const working = view === "work";
+  const reading = readingView();
   document.body.dataset.view = view;
+  if (!reading) document.title = "Physlib Arena";
   document.querySelector("#arena-splash").hidden = !splash;
-  document.querySelector("#arena-workspace").hidden = splash || about;
+  arenaWorkspace.hidden = splash || about;
   document.querySelector("#about").hidden = !about;
   for (const link of document.querySelectorAll("[data-arena-view]")) {
-    if (link.dataset.arenaView === view) link.setAttribute("aria-current", "location");
+    if (link.dataset.arenaView === (reading ? "priorities" : view)) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
   }
   if (splash) {
@@ -1209,10 +1270,12 @@ function setView(mode) {
     if (previous && location.hash === "#about") document.getElementById("arena-about-title").focus({ preventScroll: true });
     return;
   }
-  document.querySelector("#goal-workspace").hidden = working;
-  goalFilters.hidden = working;
+  document.querySelector("#goals").hidden = reading;
+  document.querySelector("#goal-workspace").hidden = working || reading;
+  goalReading.hidden = !reading;
+  goalFilters.hidden = working || reading;
   document.querySelector("#activity").hidden = !working;
-  document.querySelector("#add-goal").hidden = working;
+  document.querySelector("#add-goal").hidden = working || reading;
   document.querySelector("#arena-workspace-title").textContent = working ? "Activity" : "Goals";
   if (!workerUI) {
     workerUI = initWorkers({ request, formatDate, announce, onUpdate: updateGoalWorkers });
@@ -1244,8 +1307,8 @@ function askForAccess() {
   accessLink.hidden = !configured;
   if (configured) {
     const url = new URL(access.sign_in, location.href);
-    const goalId = document.activeElement?.closest(".goal")?.id;
-    url.searchParams.set("return", goalId ? `#${goalId}` : (view === "about" ? "#goals" : (location.hash || "#goals")));
+    const goalId = document.activeElement?.closest("[data-ticket-id]")?.dataset.ticketId ?? (readingView() ? openGoal : null);
+    url.searchParams.set("return", goalId ? `#goal-${goalId}` : (view === "about" ? "#goals" : (location.hash || "#goals")));
     accessLink.href = url;
   } else accessLink.removeAttribute("href");
   if (!accessDialog.open) accessDialog.showModal();
@@ -1291,16 +1354,24 @@ async function loadGoals() {
     const board = await request("api/board");
     goals = board.goals;
     goalFeedState = "ready";
-    if (location.hash === "#demo-goal") openFormerDemo();
+    if (location.hash === "#demo-goal") {
+      openFormerDemo();
+      setView(viewFromLocation());
+    }
+    const focusedListId = goalList.contains(document.activeElement) ? document.activeElement.id : null;
     renderGoals();
+    if (focusedListId) document.getElementById(focusedListId)?.focus({ preventScroll: true });
     const roadmap = roadmapTarget();
     if (activityTarget()) scrollToActivityRecord();
     else if (roadmap) scrollToRoadmap(roadmap);
-    else if (location.hash.startsWith("#goal-")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    else if (view === "ticket") focusTicket(openGoal);
   } catch {
     goalFeedState = "error";
-    goalList.setAttribute("aria-busy", "false");
-    goalList.innerHTML = '<p class="loading">Goals could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
+    if (readingView()) renderGoalReading();
+    else {
+      goalList.setAttribute("aria-busy", "false");
+      goalList.innerHTML = '<p class="loading">Goals could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
+    }
     renderQueue();
   }
 }
@@ -1311,30 +1382,16 @@ document.addEventListener("click", async (event) => {
     row.querySelector(".goal-title")?.click();
     return;
   }
-  const anchor = event.target.closest('a[href^="#goal"]');
-  if (anchor) {
-    if (anchor.hash === "#goals") return;
-    const id = anchor.hash.startsWith("#goal-") ? anchor.hash.slice(6) : null;
-    const backToPrompt = anchor.hasAttribute("data-back-to-prompt");
-    const jumpsToGoal = id && (backToPrompt || anchor.matches(".worker-goal, .task-source-goal, .queue-card-link"));
-    if (jumpsToGoal) event.preventDefault();
-    if (id) {
-      openGoal = id;
-      openSource = null;
-      renderGoals();
-    }
-    setView("priorities");
-    if (jumpsToGoal) {
-      if (proposal.open) proposal.close();
-      const destination = new URL(location.href);
-      destination.hash = anchor.hash;
-      destination.searchParams.delete("view");
-      if (destination.href !== location.href) history.pushState(null, "", destination);
-      const prompt = backToPrompt && document.getElementById("prompt-" + id);
-      (prompt || document.getElementById("title-" + id))?.focus({ preventScroll: true });
-      (prompt || document.getElementById("goal-" + id))?.scrollIntoView();
-      return;
-    }
+  const anchor = event.target.closest('a[href^="#goal-"], a[data-back-to-goals]');
+  if (anchor && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    if (proposal.open) proposal.close();
+    const destination = new URL(location.href);
+    destination.hash = anchor.hash;
+    destination.searchParams.delete("view");
+    if (destination.href !== location.href) history.pushState(null, "", destination);
+    applyLocation({ focusPrompt: anchor.hasAttribute("data-back-to-prompt") });
+    return;
   }
   const button = event.target.closest("button");
   if (!button) return;
@@ -1461,7 +1518,7 @@ document.addEventListener("click", async (event) => {
       const board = await request("api/directions/delete", { id });
       goals = board.goals;
       renderGoals();
-      goalList.querySelector(`.direction-form[data-goal="${CSS.escape(button.dataset.goal)}"] textarea`)?.focus();
+      goalReading.querySelector(`.direction-compose[data-goal="${CSS.escape(button.dataset.goal)}"] textarea`)?.focus();
       announce("Comment deleted.");
     } catch (error) {
       announce(error.message);
@@ -1547,15 +1604,6 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "expand") {
-    openGoal = openGoal === id ? null : id;
-    openSource = null;
-    const url = new URL(location.href);
-    url.hash = openGoal ? `#goal-${openGoal}` : "#goals";
-    history.pushState(null, "", url);
-    renderGoals();
-    return document.getElementById(button.id)?.focus({ preventScroll: true });
-  }
   if (action !== "vote" || mutating || !canWrite()) return;
   mutating = true;
   button.disabled = true;
@@ -1581,7 +1629,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-goalList.addEventListener("input", (event) => {
+goalReading.addEventListener("input", (event) => {
   if (event.target.form?.matches(".goal-edit-form") && inlineEdit) {
     inlineEdit[event.target.name] = event.target.value;
     return;
@@ -1605,9 +1653,9 @@ goalList.addEventListener("input", (event) => {
   }
 });
 
-goalList.addEventListener("focusout", () => queueMicrotask(refreshGoalPipeline));
+goalList.addEventListener("focusout", () => setTimeout(refreshGoalPipeline, 0));
 
-goalList.addEventListener("toggle", (event) => {
+goalReading.addEventListener("toggle", (event) => {
   const brief = event.target;
   if (brief.matches(".prompt-history")) {
     if (brief.open) {
@@ -1641,7 +1689,7 @@ taskSourceFilter.elements.namedItem("q").addEventListener("input", () => {
   sourceSearchTimer = setTimeout(searchTaskSources, 200);
 });
 
-taskSourceSection.addEventListener("input", (event) => {
+arenaWorkspace.addEventListener("input", (event) => {
   const editor = event.target.closest(".issue-editor");
   if (editor && event.target.name === "body") {
     const state = issueState(editor.dataset.issue);
@@ -1742,16 +1790,13 @@ document.addEventListener("submit", async (event) => {
     try {
       const board = await request("api/goals", { ...data, queued: false });
       goals = board.goals;
-      openGoal = board.created;
-      openSource = null;
       clearGoalFilters();
       taskSourceFilter.reset();
       proposal.close();
       const url = new URL(location.href);
       url.hash = `#goal-${board.created}`;
       history.pushState(null, "", url);
-      renderGoals();
-      document.getElementById(`title-${board.created}`)?.focus();
+      applyLocation();
       announce("Ticket created for discussion.");
     } catch (error) {
       proposalStatus.hidden = false;
@@ -1771,7 +1816,8 @@ document.addEventListener("submit", async (event) => {
       openSource = null;
     }
     const board = isGoalEdit
-      ? await request("api/goals/edit", { ...data, id: goalId, category: inlineEdit.category, revision: inlineEdit.revision, queued: inlineEdit.queued })
+      ? await request("api/goals/edit", { title: inlineEdit.title, description: inlineEdit.description, evidence: inlineEdit.evidence,
+        ...data, id: goalId, category: inlineEdit.category, revision: inlineEdit.revision, queued: inlineEdit.queued })
       : directionId ? await request("api/directions/edit", { id: directionId, text: data.text })
         : await request("api/directions", { ...data, goal_id: goalId, question_revision: Number(form.dataset.revision) });
     if (isGoalEdit) inlineEdit = null;
@@ -1830,35 +1876,36 @@ function openFormerDemo() {
   history.replaceState(null, "", url);
 }
 
-function applyLocation() {
+function applyLocation({ focusPrompt = false } = {}) {
+  const previousView = view;
+  const previousGoal = openGoal;
   if (location.hash === "#demo-goal" && goals.length) openFormerDemo();
   const fragment = location.hash;
   const record = activityTarget(fragment);
   const roadmap = roadmapTarget(fragment);
   const boardAlreadyStarted = Boolean(workerUI);
-  if (record || (roadmap && roadmap.goal !== openGoal) || fragment.startsWith("#goal-")) {
-    openGoal = record?.goal ?? roadmap?.goal ?? fragment.slice(6);
-    openSource = null;
-    clearGoalFilters();
-    taskSourceFilter.reset();
-    if (!record) renderGoals();
-  } else if (fragment === "#goals" && openGoal) {
-    openGoal = null;
+  const requested = viewFromLocation();
+  openGoal = record?.goal ?? roadmap?.goal ?? (fragment.startsWith("#goal-") ? fragment.slice(6) : null);
+  if (openGoal) openSource = null;
+  if (view !== requested) setView(requested);
+  if ((requested === "priorities" || readingView()) && (previousView !== requested || previousGoal !== openGoal || record)) {
     renderGoals();
   }
-  const requested = viewFromLocation();
-  if (view !== requested) setView(requested);
   if (requested === "about") {
     const targetId = fragment === "#arena-workflow" ? "about-design" : fragment.slice(1);
     setAboutSection(aboutLinks.has(targetId) ? targetId : "about-idea");
   }
   // Activity and shared roadmap links can name records newer than this tab's board.
   // The initial setView already starts this request on a direct visit.
-  if (record || (roadmap && !goals.some((goal) => goal.id === roadmap.goal))) {
-    if (boardAlreadyStarted) loadGoals();
+  if (record || (openGoal && !goals.some((goal) => goal.id === openGoal))) {
+    if (boardAlreadyStarted && goalFeedState !== "loading") loadGoals();
     return;
   }
   if (roadmap) scrollToRoadmap(roadmap);
+  else if (view === "ticket") focusTicket(openGoal, focusPrompt);
+  else if (fragment === "#goals" && readingView(previousView)) {
+    (document.getElementById(`title-${previousGoal}`) ?? goalFilters).focus();
+  }
   else if (fragment === "#workers" && document.querySelector("#workers")?.hidden) goalList.scrollIntoView();
   else if (fragment) document.getElementById(fragment === "#arena-workflow" ? "about-design" : fragment.slice(1))?.scrollIntoView();
 }
@@ -1868,11 +1915,12 @@ const accessReady = request("api/access").then(setAccess).catch(() => {});
 window.addEventListener("hashchange", applyLocation);
 window.addEventListener("popstate", applyLocation);
 setInterval(async () => {
-  if (view === "splash" || view === "about" || document.hidden || mutating || goalList.contains(document.activeElement)) return;
+  if (view === "splash" || view === "about" || document.hidden || mutating ||
+      goalList.contains(document.activeElement) || goalReading.contains(document.activeElement)) return;
   const current = goals;
   try {
     const board = await request("api/board");
-    if (mutating || current !== goals || goalList.contains(document.activeElement) ||
+    if (mutating || current !== goals || goalList.contains(document.activeElement) || goalReading.contains(document.activeElement) ||
         (goalFeedState === "ready" && JSON.stringify(current) === JSON.stringify(board.goals))) return;
     goals = board.goals;
     goalFeedState = "ready";
