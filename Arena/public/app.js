@@ -1110,10 +1110,9 @@ function setView(mode) {
   document.querySelector("#goal-workspace").hidden = working || reading;
   goalReading.hidden = !reading;
   goalFilters.hidden = working || reading;
-  document.querySelector("#activity").hidden = !working;
+  document.querySelector("#activity-content").hidden = !working;
   document.querySelector("#add-goal").hidden = working || reading;
   const title = document.querySelector("#arena-workspace-title");
-  title.classList.toggle("page-title-editorial", working);
   title.textContent = working ? "Activity" : "Goals";
   updateArenaDescription();
   if (!workerUI) {
@@ -1249,7 +1248,7 @@ document.addEventListener("click", async (event) => {
     row.querySelector(".goal-title")?.click();
     return;
   }
-  const anchor = event.target.closest('a[href^="#goal-"], a[data-back-to-goals]');
+  const anchor = event.target.closest('a[href^="#goal-"], a[data-back-to-goals], a[data-arena-view="work"]');
   if (anchor && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (proposal.open) proposal.close();
@@ -1814,7 +1813,7 @@ function applyLocation({ focusDiscussion = false } = {}) {
   if (view !== requested) setView(requested);
   if (requested === "work") {
     const activityLocation = location.href;
-    // Run after fragment scrolling and history restoration so Activity starts at its heading.
+    // Reset after browser history restoration so Activity starts at its heading.
     requestAnimationFrame(() => {
       if (location.href === activityLocation) window.scrollTo(0, 0);
     });

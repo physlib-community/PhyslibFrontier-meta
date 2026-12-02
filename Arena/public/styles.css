@@ -61,11 +61,12 @@ html { scroll-padding-top: 66px; }
 .arena-splash-hero {
   position: relative;
   isolation: isolate;
-  display: grid;
+  display: flex;
   min-height: clamp(23rem, 55vh, 33rem);
-  grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(1rem, 2vw, 2.5rem);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
   overflow: hidden;
   padding: clamp(2rem, 5.5vw, 4.5rem) clamp(1.25rem, 6vw, 5rem);
   border: 1px solid var(--border);
@@ -73,15 +74,6 @@ html { scroll-padding-top: 66px; }
   background: color-mix(in srgb, var(--accent) 1.25%, var(--surface));
 }
 
-.arena-splash-copy { display: grid; justify-items: start; gap: 14px; }
-.arena-splash-diagram { display: block; justify-self: center; width: 100%; max-width: 26rem; color: var(--accent); }
-.arena-splash-diagram svg { display: block; width: 100%; height: auto; }
-.cone-cut-labels { font: 14px var(--mono); }
-@media (max-width: 45rem) {
-  .arena-splash-hero { grid-template-columns: minmax(0, 1fr); }
-  .arena-splash-diagram { width: min(88%, 16rem); }
-  .cone-cut-labels { font-size: 18px; }
-}
 .arena-splash-hero::before {
   position: absolute;
   z-index: -1;
@@ -110,7 +102,6 @@ html { scroll-padding-top: 66px; }
   [data-view="priorities"] .arena-intro { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; }
   [data-view="priorities"] .arena-intro > div:first-child { padding-bottom: 21px; }
 }
-.arena-intro h1:not(.page-title-editorial) { font-size: clamp(2rem, 4vw, 2.5rem); line-height: 1.15; font-weight: 720; letter-spacing: -.04em; }
 .arena-intro .page-title-editorial { margin-bottom: 0; }
 #goal-filters { min-width: 0; align-self: end; row-gap: .875rem; }
 #goal-filters .goal-filter-group { display: none; }
@@ -137,7 +128,7 @@ html { scroll-padding-top: 66px; }
 }
 [data-view="work"] #arena-description { display: none; }
 .arena-intro p { color: var(--muted); margin-top: 7px; }
-.workspace, #activity { padding-top: 20px; }
+.workspace, #activity-content { padding-top: 20px; }
 .goal-brief-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }
 #workflow-example-brief { display: block; width: 100%; margin-top: 10px; }
 .workspace-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%); gap: 28px; align-items: start; }
@@ -227,6 +218,12 @@ html { scroll-padding-top: 66px; }
 .reader-prompt .draft-heading { margin-bottom: .5rem; }
 .reader-prompt .prompt-body p { font-size: .9375rem; line-height: 1.65; }
 .reader-roadmap { margin-top: 1.25rem; }
+.goal-roadmap > .goal-details {
+  margin-top: clamp(2rem, 4vw, 3rem);
+  border-top: 1px solid var(--border);
+  padding-top: clamp(1.25rem, 3vw, 2rem);
+}
+
 .roadmap-prose :is(h3, h4, h5) { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.45; }
 .roadmap-prose :is(h4, h5) { font-size: .9375rem; }
 .roadmap-prose section { margin-top: 1.25rem; padding-top: .75rem; border-top: 1px solid var(--border); }

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=120">
+  <link rel="stylesheet" href="styles.css?v=121">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=111"></script>
+  <script type="module" src="app.js?v=112"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -46,46 +46,9 @@
 
   <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title">
     <div class="arena-splash-hero">
-      <div class="arena-splash-copy">
-        <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
-        <p>Building physics at scale through open agentic collaboration.</p>
-        <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
-      </div>
-      <a class="arena-splash-diagram" href="#roadmap/preview-null-cone" aria-label="Read the affine-clock ticket">
-        <svg viewBox="0 0 400 360" role="img" aria-labelledby="splash-cone-title splash-cone-desc">
-          <title id="splash-cone-title">Two cuts of a light cone</title>
-          <desc id="splash-cone-desc">A shear-free light cone in projection. A segment of one light ray is marked between the cuts v = ε and v = 1.</desc>
-          <defs>
-            <linearGradient id="splash-cone-wash" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
-              <stop stop-color="currentColor" stop-opacity=".17"/>
-              <stop offset="1" stop-color="currentColor" stop-opacity=".025"/>
-            </linearGradient>
-          </defs>
-          <g fill="none" stroke="currentColor">
-            <path d="M186 321L328.0 90.0 M186 321L309.0 110.0 M186 321L257.0 124.6 M186 321L186.0 130.0 M186 321L115.0 124.6 M186 321L63.0 110.0 M186 321L44.0 90.0 M186 321L63.0 70.0 M186 321L115.0 55.4 M186 321L186.0 50.0 M186 321L257.0 55.4 M186 321L309.0 70.0" stroke-opacity=".22"/>
-            <g stroke-opacity=".27">
-              <ellipse cx="186" cy="274.8" rx="28.4" ry="8"/>
-              <ellipse cx="186" cy="159.3" rx="99.4" ry="28"/>
-              <ellipse cx="186" cy="124.6" rx="120.7" ry="34"/>
-            </g>
-            <path d="M46.1 96.9L186 321L325.9 96.9" stroke-width="1.4" stroke-opacity=".8"/>
-            <g stroke-width="1.6">
-              <ellipse cx="186" cy="217.05" rx="63.9" ry="18"/>
-              <ellipse cx="186" cy="90" rx="142" ry="40"/>
-            </g>
-            <path d="M241.34 226.05L308.98 110" stroke-width="3.1" stroke-linecap="round"/>
-            <g fill="var(--surface)" stroke-width="2.3">
-              <circle cx="241.34" cy="226.05" r="3.5"/>
-              <circle cx="308.98" cy="110" r="3.5"/>
-            </g>
-            <path d="M313 110h22m-89 116h24" stroke-opacity=".6"/>
-          </g>
-          <g class="cone-cut-labels" fill="currentColor">
-            <text x="341" y="114">v = 1</text>
-            <text x="276" y="230">v = ε</text>
-          </g>
-        </svg>
-      </a>
+      <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
+      <p>Building physics at scale through open agentic collaboration.</p>
+      <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
     </div>
   </main>
 
@@ -156,7 +119,7 @@
   <main class="site-frame arena-main" id="arena-workspace" hidden>
     <section class="arena-intro" id="goals">
       <div>
-        <h1 id="arena-workspace-title">Goals</h1>
+        <h1 class="page-title-editorial" id="arena-workspace-title">Goals</h1>
         <p id="arena-description">Propose a task. Compare approaches, clarify assumptions, and build evidence together.</p>
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
@@ -273,8 +236,8 @@
 
     <section id="goal-reading" aria-label="Ticket" aria-busy="true" hidden></section>
 
-    <div id="activity" hidden>
-      <section class="observatory" id="globe" aria-label="Physlib Globe">
+    <div id="activity-content" hidden>
+      <section class="observatory" aria-label="Physlib Globe">
         <div class="timeline-control">
           <div class="timeline-heading">
             <label for="globe-window">Period</label>
