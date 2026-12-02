@@ -71,6 +71,7 @@ class FixtureUpdateTest(unittest.TestCase):
         sample = candidates[0]
         self.assertEqual({key: sample[key] for key in EXAMPLE_REPORT}, EXAMPLE_REPORT)
         self.assertEqual(sample["owner"], EXAMPLE_OWNER)
+        self.assertEqual(sample["sample_owner"], EXAMPLE_OWNER)
         self.assertFalse(sample["online"])
         self.assertIsNone(sample["owner_github"])
         self.assertEqual([e["status"] for e in snapshot["events"] if e["worker_id"] == sample["id"]], ["evidence-ready"])

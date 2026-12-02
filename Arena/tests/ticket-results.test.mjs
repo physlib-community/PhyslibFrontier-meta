@@ -9,9 +9,13 @@ const submitted = {
   summary: "Four projected multiplicities.", updated_at: "2026-12-01T12:00:00Z",
   can_review: true, reviews: [],
 };
-function render(workers, { history = false, ticket = goal } = {}) {
-  const region = { dataset: { resultSubmissions: history ? "history" : "" }, querySelectorAll: () => [] };
-  const root = { querySelector: () => region, addEventListener() {} };
+function render(workers, { ticket = goal } = {}) {
+  const region = { querySelectorAll: () => [] };
+  const navItem = { hidden: true };
+  const root = {
+    querySelector: selector => selector === "[data-result-submissions]" ? region : { parentElement: navItem },
+    addEventListener() {},
+  };
   const ui = createTicketResults(root, {
     escape: value => String(value ?? ""), sourceURL: value => value,
     githubProfile: login => login, formatDate: String,
@@ -19,6 +23,7 @@ function render(workers, { history = false, ticket = goal } = {}) {
   globalThis.document = { activeElement: null };
   try { ui.refresh(ticket, workers, false); }
   finally { delete globalThis.document; }
+  assert.equal(navItem.hidden, region.hidden, "A visible Submitted work link has a matching article section");
   return region.innerHTML;
 }
 function review(decision) {
@@ -35,23 +40,24 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(accepted, /Result accepted/);
   assert.match(accepted, /value="reopen"/);
 });
-test("requested changes, reopened submissions, and past versions remain in history", () => {
+test("earlier submissions retain review feedback and link to their saved ticket", () => {
   for (const worker of [
     { ...submitted, reviews: [review("request-changes")] },
     { ...submitted, reviews: [review("accept"), review("reopen")] },
     { ...submitted, revision: 2 },
   ]) {
-    assert.equal(render([worker]), "");
-    const html = render([worker], { history: true });
-    assert.match(html, /Submission history/);
+    const html = render([worker]);
+    assert.match(html, /Submitted work/);
+    assert.match(html, /Earlier submissions/);
     assert.match(html, /Wilson line\.lean/);
     assert(html.includes("Ticket version " + worker.revision));
     if (worker.reviews.length) assert.match(html, /Recorded reason/);
     assert.doesNotMatch(html, /result-review-form|Awaiting review/);
   }
 });
-test("the section stays hidden on a draft or an agent still working", () => {
-  assert.equal(render([submitted], { ticket: { ...goal, queued: false } }), "");
+test("an unfinished task has no Submitted work link and a paused submission stays accessible", () => {
+  assert.equal(render([], { ticket: { ...goal, queued: false } }), "");
+  assert.match(render([submitted], { ticket: { ...goal, queued: false } }), /Earlier submissions/);
   assert.equal(render([{ ...submitted, status: "working" }]), "");
 });
 test("a text-only submission leads with the report, and a repository uses its address", () => {

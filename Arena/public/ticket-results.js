@@ -35,24 +35,24 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     return url.hostname + path;
   }
 
-  function submission(goal, worker, readOnly, history) {
+  function submission(goal, worker, readOnly, earlier) {
     const previous = worker.reviews?.at(-1);
     const evidence = sourceURL(worker.evidence_url);
     const decisionsList = (worker.reviews || []).map(review => `<li>
       <strong>${escape(decisions[review.decision])}</strong> · ${githubProfile(review.reviewer_login, { chip: true })}
       <time datetime="${escape(review.reviewed_at)}">${escape(formatDate(review.reviewed_at))}</time>
       <p>${escape(review.reason)}</p></li>`).join("");
-    const current = goal.revision === worker.revision && goal.queued;
-    const canReview = !readOnly && !history && worker.can_review && current && goal.approval?.revision === worker.revision;
+    const canReview = !readOnly && !earlier && worker.can_review && goal.approval?.revision === worker.revision;
     const byline = [
       escape(worker.name),
       worker.owner_github ? githubProfile(worker.owner_github, { chip: true }) : "",
       worker.updated_at ? `<time datetime="${escape(worker.updated_at)}">${escape(formatDate(worker.updated_at))}</time>` : "",
-      history ? `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>` : "",
-      current && !previous ? "Awaiting review" : "",
+      earlier ? `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>` : "",
+      !earlier && !previous ? "Awaiting review" : "",
     ].filter(Boolean).join(" · ");
+    const heading = earlier ? "h4" : "h3";
     return `<section class="result-submission">
-      ${evidence ? `<h3><a href="${escape(evidence)}" rel="noreferrer">${escape(artifactTitle(evidence))}</a></h3>` : ""}
+      ${evidence ? `<${heading}><a href="${escape(evidence)}" rel="noreferrer">${escape(artifactTitle(evidence))}</a></${heading}>` : ""}
       ${worker.summary && !evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
       <p class="result-byline">${byline}</p>
       ${worker.summary && evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
@@ -64,15 +64,26 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
   function refresh(goal, workers, readOnly) {
     const region = root.querySelector("[data-result-submissions]");
     if (!region || !goal) return;
-    const history = region.dataset.resultSubmissions === "history";
-    const submissions = workers.filter(worker => {
-      if (worker.status !== "evidence-ready" || worker.revision == null) return false;
-      if (history) return true;
+    const current = [];
+    const earlier = [];
+    for (const worker of workers) {
+      if (worker.status !== "evidence-ready" || worker.revision == null) continue;
       const decision = latestDecision(worker);
-      return goal.queued && worker.revision === goal.revision && (!decision || decision === "accept");
-    });
-    const html = submissions.length ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">${history ? "Submission history" : "Submitted work"}</h2>
-      ${submissions.map(worker => submission(goal, worker, readOnly, history)).join("")}` : "";
+      if (goal.queued && worker.revision === goal.revision && (!decision || decision === "accept")) current.push(worker);
+      else earlier.push(worker);
+    }
+    const hasSubmissions = Boolean(current.length || earlier.length);
+    const link = root.querySelector('[data-roadmap-section="results"]');
+    if (link) {
+      const removed = !link.parentElement.hidden && !hasSubmissions;
+      link.parentElement.hidden = !hasSubmissions;
+      if (removed && location.hash === link.hash) {
+        location.replace(root.querySelector('[data-roadmap-section="steps"]').hash);
+      }
+    }
+    const html = hasSubmissions ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">Submitted work</h2>
+      ${current.map(worker => submission(goal, worker, readOnly, false)).join("")}
+      ${earlier.length ? `<h3>Earlier submissions</h3>${earlier.map(worker => submission(goal, worker, readOnly, true)).join("")}` : ""}` : "";
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const focusedWorker = focused?.matches(".result-review-form textarea") && focused.form.dataset.worker;

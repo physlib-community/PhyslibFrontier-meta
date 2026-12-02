@@ -165,6 +165,8 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
         'goal_id': worker['goal_id'],
         'owner': worker['owner'],
         'owner_github': worker['owner_github'],
+        # Only the preview seeder can write this marker. Real worker token digests are hexadecimal.
+        'sample_owner': worker['owner'] if worker['token_hash'].startswith('arena-example:') else None,
         'revision': worker['revision'],
         **{field: worker[field] for field in REPORT_FIELDS},
         'claimed_at': _timestamp(claimed_at) if claimed_at is not None else None,

@@ -1,8 +1,8 @@
 import { initActivityTickets } from "./issue-picker.js?v=12";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=2";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=3";
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=6";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=7";
 import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");
@@ -325,7 +325,7 @@ async function loadTaskSources(offset = 0, back = []) {
 function openDraft(sourceId, comment) {
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
-  proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "Propose a task";
+  proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "propose a ticket";
   for (const field of [proposalForm.elements.goal_type, proposalForm.elements.roadmap]) {
     field.disabled = Boolean(followUp);
     field.closest("label").hidden = Boolean(followUp);
@@ -335,7 +335,7 @@ function openDraft(sourceId, comment) {
   proposalStatus.hidden = true;
   proposalStatus.replaceChildren();
   const submit = proposalForm.querySelector('[type="submit"]');
-  submit.textContent = !followUp ? "Post task" :
+  submit.textContent = !followUp ? "Post ticket" :
     access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
   submit.disabled = Boolean(followUp && !access.issue_writes);
   if (followUp) {
@@ -408,7 +408,7 @@ function viewForHash(hash) {
   if (record) return "ticket";
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
   if (hash.startsWith("#goal-") || ["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash)) return "priorities";
-  if (["#activity", "#globe", "#activity-contributions", "#activity-ticket"].includes(hash)) return "work";
+  if (["#activity", "#globe"].includes(hash)) return "work";
   return null;
 }
 
@@ -433,6 +433,20 @@ function githubProfile(login, { avatarOnly = false, chip = false } = {}) {
   const key = encodeURIComponent(login);
   const avatarLabel = avatarOnly ? ` class="arena-avatar" aria-label="${escape(login)}" title="${escape(login)}"` : ` class="arena-profile contributor-name${chip ? " site-tag" : ""}"`;
   return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : escape(login)}</a>`;
+}
+
+function sampleAvatar(login, labelled = false) {
+  let pattern = 2166136261;
+  for (const letter of login) pattern = Math.imul(pattern ^ letter.charCodeAt(0), 16777619);
+  const pixels = [];
+  // Mirror a stable five-by-five identicon so the same illustrative person is recognizable everywhere.
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      if (pattern & (1 << (row * 3 + Math.min(col, 4 - col)))) pixels.push(`M${col + 1} ${row + 1}h1v1h-1z`);
+    }
+  }
+  const label = labelled ? `role="img" aria-label="${escape(login)}"` : 'aria-hidden="true"';
+  return `<svg class="sample-avatar" viewBox="0 0 7 7" ${label} focusable="false"><path fill="currentColor" d="${pixels.join("")}"/></svg>`;
 }
 
 function githubIssueURL(id) {
@@ -857,14 +871,14 @@ function renderQueue(groups = queueGroups()) {
     const worker = workers.find(entry => entry.online) ?? workers[0];
     const upstream = upstreamAssignment(goal);
     const assignees = upstream?.assignees ?? issuePanels.get(goal.source_id)?.payload?.issue.assignees ?? [];
-    const owner = pr?.author || worker?.owner_github || assignees[0];
+    const owner = worker ? worker.owner_github : assignees[0] || pr?.author;
     const status = pr ? (pr.draft ? "Draft PR" : "In review")
       : worker ? workerStatus[worker.status] ?? worker.status : "Assigned on GitHub";
     const description = [worker?.name || owner, status].filter(Boolean).join(" · ");
     const title = `<span class="queue-title">${escape(goal.title)}</span>`;
     const href = sourceURL(pr?.url) || (worker?.status === "evidence-ready" && !isGithubIssue(goal.source_id)
       ? `#roadmap/${encodeURIComponent(goal.id)}/results` : `#goal-${goal.id}`);
-    return { title, href, owner, description, time: pr?.created_at ?? worker?.claimed_at ?? upstream?.claimed_at };
+    return { title, href, owner, sampleOwner: worker?.sample_owner, description, time: pr?.created_at ?? worker?.claimed_at ?? upstream?.claimed_at };
   };
   const claims = groups.claimed.map(claimFromGoal);
   claims.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
@@ -884,10 +898,10 @@ function renderQueue(groups = queueGroups()) {
   const claimed = `<section class="queue-stage" id="workers" aria-labelledby="queue-claims-title">
     <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready && upstreamReady ? claims.length : ""}</span></div>
     ${claimMessage && !loading ? `<p role="status">${claimMessage}</p>` : ""}
-    ${claims.length ? `<ul>${claims.map(({ title, href, owner, description, time }) => `<li>
+    ${claims.length ? `<ul>${claims.map(({ title, href, owner, sampleOwner, description, time }) => `<li>
       <a class="queue-card-link queue-claim-line" href="${escape(href)}" title="${escape(description)}">
         ${owner ? `<img class="queue-owner" alt="${escape(owner)}" src="https://avatars.githubusercontent.com/${encodeURIComponent(owner)}?s=40">` :
-          '<span class="queue-position queue-agent-icon" aria-hidden="true">›_</span>'}
+          sampleOwner ? sampleAvatar(sampleOwner, true) : '<span aria-hidden="true"></span>'}
         ${title}
         <span class="sr-only">${escape(description)}</span>
         ${time ? `<time datetime="${escape(time)}" title="${escape(formatDate(time))}"></time>` : ""}
@@ -942,7 +956,7 @@ function readingView(mode = view) {
 }
 
 const ticketReader = createTicketReader(goalReading, {
-  escape, sourceURL, formatDate, githubProfile, siteChevron, request,
+  escape, sourceURL, formatDate, githubProfile, sampleAvatar, siteChevron, request,
   pipelineStatusLabels, goalPipelineStatus, available, editable,
 });
 
@@ -1073,7 +1087,6 @@ function setView(mode) {
   const splash = view === "splash";
   const about = view === "about";
   const working = view === "work";
-  history.scrollRestoration = working ? "manual" : "auto";
   const reading = readingView();
   document.body.dataset.view = view;
   if (!reading) document.title = "Physlib Arena";
@@ -1096,7 +1109,6 @@ function setView(mode) {
   document.querySelector("#goal-workspace").hidden = working || reading;
   goalReading.hidden = !reading;
   goalFilters.hidden = working || reading;
-  document.querySelector("#activity-sections").hidden = !working;
   document.querySelector("#activity-content").hidden = !working;
   document.querySelector("#add-goal").hidden = working || reading;
   const title = document.querySelector("#arena-workspace-title");
@@ -1134,6 +1146,9 @@ function setAccess(next) {
   if (account.hidden) account.open = false;
   document.querySelector("#account-login").innerHTML = access.user ? githubProfile(access.user.login) : "";
   const preview = readOnly();
+  for (const paragraph of document.querySelectorAll("[data-about-access]")) {
+    paragraph.hidden = paragraph.dataset.aboutAccess !== (preview ? "preview" : "writable");
+  }
   updateArenaDescription();
   if (preview) accessButton.title = "This Arena preview is read-only.";
   else accessButton.removeAttribute("title");
@@ -1483,7 +1498,7 @@ document.addEventListener("click", async (event) => {
         if (!response.ok) throw new Error("This ticket is no longer available for dispatch.");
         if (isGithubIssue(goal.source_id)) text = await response.text();
       }
-      workerUI.showCopyDialog(text, "You can try this prompt with your own agent. Claims are closed on the public beta.");
+      workerUI.showCopyDialog(text, "You can try this prompt with your own agent. Claims are closed in this preview.");
     } catch (error) {
       announce(error.message);
     }
@@ -1744,38 +1759,22 @@ function goalTitle(id) {
 }
 
 const globeUI = initGlobe({ request, escape, goalTitle });
-// About and Activity share the editorial rail and its current-section behavior.
-function sectionNavigation(selector, scope) {
-  const links = new Map(Array.from(document.querySelectorAll(selector), link => [link.hash.slice(1), link]));
-  function select(id) {
-    for (const [section, link] of links) {
-      if (section === id) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    }
+const aboutLinks = new Map(Array.from(document.querySelectorAll("#about .page-editorial-sidebar a"), (link) => [link.hash.slice(1), link]));
+
+function setAboutSection(id) {
+  for (const [section, link] of aboutLinks) {
+    if (section === id) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
   }
-  const observer = new IntersectionObserver(entries => {
-    if (view !== scope) return;
-    const anchoredId = location.hash.slice(1);
-    if (links.has(anchoredId)) {
-      const top = document.getElementById(anchoredId).getBoundingClientRect().top;
-      if (top >= 0 && top < innerHeight * .6) {
-        select(anchoredId);
-        return;
-      }
-    }
-    const first = entries.filter(entry => entry.isIntersecting)
-      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-    if (first) select(first.target.closest("[id]").id);
-  }, { rootMargin: "-72px 0px -60% 0px" });
-  for (const id of links.keys()) {
-    const section = document.getElementById(id);
-    observer.observe(section.querySelector(":scope > header") ?? section);
-  }
-  return { select, links };
 }
 
-const aboutSections = sectionNavigation("#about .page-editorial-sidebar a", "about");
-const activitySections = sectionNavigation("#activity-sections a", "work");
+const aboutObserver = new IntersectionObserver((entries) => {
+  if (view !== "about") return;
+  const top = entries.filter((entry) => entry.isIntersecting)
+    .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+  if (top) setAboutSection(top.target.parentElement.id);
+}, { rootMargin: "-72px 0px -60% 0px" });
+for (const id of aboutLinks.keys()) aboutObserver.observe(document.getElementById(id).querySelector("header"));
 
 function openFormerDemo() {
   const actual = goals.find((goal) => goal.source_id === "issue-738");
@@ -1801,13 +1800,9 @@ function applyLocation({ focusDiscussion = false } = {}) {
   if (view !== requested) setView(requested);
   if (requested === "work") {
     const activityLocation = location.href;
-    const target = activitySections.links.has(fragment.slice(1)) ? document.getElementById(fragment.slice(1)) : null;
-    activitySections.select(target?.id ?? "globe");
-    // Hash navigation and browser history can unhide this layout after native scrolling.
+    // Reset after browser history restoration so Activity starts at its heading.
     requestAnimationFrame(() => {
-      if (location.href !== activityLocation) return;
-      if (target) target.scrollIntoView();
-      else window.scrollTo(0, 0);
+      if (location.href === activityLocation) window.scrollTo(0, 0);
     });
     return;
   }
@@ -1816,7 +1811,7 @@ function applyLocation({ focusDiscussion = false } = {}) {
   }
   if (requested === "about") {
     const targetId = fragment === "#arena-workflow" ? "about-design" : fragment.slice(1);
-    aboutSections.select(aboutSections.links.has(targetId) ? targetId : "about-idea");
+    setAboutSection(aboutLinks.has(targetId) ? targetId : "about-idea");
   }
   // Activity and shared roadmap links can name records newer than this tab's board.
   // The initial setView already starts this request on a direct visit.
