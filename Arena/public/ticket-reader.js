@@ -126,7 +126,7 @@ export function createTicketReader(root, {
     const stages = [...pipelineStatusLabels.keys()];
     const activeIndex = stages.indexOf(stage);
     return `<div class="ticket-progress" tabindex="-1">
-      ${activeIndex < 0 ? "" : `<ol class="ticket-stages" aria-label="Ticket progress">${stages.map((key, index) =>
+      ${activeIndex < 0 ? "" : `<ol class="ticket-stages" aria-label="Ticket progress">${stages.filter(key => key !== "done").map((key, index) =>
         `<li${index === activeIndex ? ' aria-current="step"' : index < activeIndex ? ' class="stage-passed"' : ""}>${escape(pipelineStatusLabels.get(key).short)}</li>`).join("")}</ol>`}
       ${steps ? `<div class="ticket-work"><span>${escape(steps)}</span></div>` : ""}
     </div>`;

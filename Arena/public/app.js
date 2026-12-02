@@ -1,10 +1,10 @@
 import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=1";
 import { createTicketPickers } from "./issue-picker.js?v=18";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=8";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=9";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=17";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=18";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -1116,7 +1116,8 @@ function renderGoals() {
   const query = taskSourceFilter.elements.namedItem("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const native = goals.filter(isFrontierGoal);
   const published = native.filter((goal) => {
-    const text = [goal.title, goal.category, goal.description, goal.evidence, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
+    const statusLabel = pipelineStatusLabels.get(goalPipelineStatus(goal))?.short;
+    const text = [goal.title, goal.category, goal.description, goal.evidence, statusLabel, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
     return matchesGoalFilters(goal) && query.every((term) => text.includes(term));
   });
   published.sort(compareTickets);

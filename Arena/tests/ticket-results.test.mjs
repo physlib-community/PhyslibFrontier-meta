@@ -83,6 +83,7 @@ test("records count-only reports, sample attribution and terminal progress on th
     completed_steps: 2, total_steps: 3, reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }],
     { ticket: { ...goal, approval: null }, stage: "done", events });
   assert.match(done, /Result accepted<\/strong><span>review-notes/);
+  assert.equal(done.match(/site-tag-success">Complete<\/span>/g)?.length, 1);
   assert.match(done, /Submitted by orbit-enumerator</);
   assert.doesNotMatch(done, /\(example\)|class="site-tag">Done/);
   assert.match(done, /2 of 3 roadmap steps complete/);

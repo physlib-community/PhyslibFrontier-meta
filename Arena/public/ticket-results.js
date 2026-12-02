@@ -5,7 +5,7 @@ const decisions = {
 };
 
 const submissionStates = {
-  accept: ["Accepted", "success"],
+  accept: ["Complete", "success"],
   "request-changes": ["Changes requested", "warning"],
   reopen: ["Reopened", "warning"],
 };
@@ -180,7 +180,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       .concat(earlier.map(worker => submission(goal, worker, true, mixed)));
     const forms = current.filter(worker => !readOnly && worker.can_review && approval?.revision === worker.revision)
       .map(worker => reviewForm(goal, worker, worker.reviews?.at(-1)));
-    const state = { draft: "Draft", queued: "Queued", "in-progress": "In progress", done: "Done" }[stage];
+    const state = { draft: "Draft", queued: "Queued", "in-progress": "In progress", done: "Complete" }[stage];
     let summary = "";
     if (stage === "draft" && goal.approval_required) summary = "Awaiting maintainer approval.";
     if (stage === "queued") summary = "Available for an agent to claim.";
