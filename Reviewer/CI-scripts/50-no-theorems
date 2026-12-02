@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Check that no changed Lean file uses the `theorem` keyword.
+
+PhyslibFrontier writes every result with `lemma`. Physlib keeps `theorem` for
+a short list of significant, named results, and a result only joins that
+list when a person moves it upstream, so `theorem` has no place here.
+
+The word `theorem` in comments, doc-strings and strings is fine, as are
+names that contain it, such as `my_theorem`.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from common import SOURCE, changed_lean_files, finish  # noqa: E402
+
+# `theorem` as a whole word: not part of a longer name, or of a qualified name like `Foo.theorem`.
+KEYWORD = re.compile(r"(?<![\w.'!?])theorem(?![\w'!?])")
+
+
+def code_only(text: str) -> str:
+    """The text with comments and strings replaced by spaces, keeping line breaks.
+
+    Handles `--` line comments, nested `/- ... -/` block comments (including
+    doc-strings) and `"..."` strings with escapes.
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("--", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            out.append(" " * (end - i))
+            i = end
+        elif text.startswith("/-", i):
+            depth, j = 0, i
+            while j < n:
+                if text.startswith("/-", j):
+                    depth += 1
+                    j += 2
+                elif text.startswith("-/", j):
+                    depth -= 1
+                    j += 2
+                    if depth == 0:
+                        break
+                else:
+                    j += 1
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif text[i] == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def main() -> int:
+    errors = []
+    for path in changed_lean_files():
+        code = code_only((SOURCE / path).read_text(encoding="utf-8"))
+        for number, line in enumerate(code.split("\n"), start=1):
+            if KEYWORD.search(line):
+                errors.append((path, number, "Uses `theorem`: write this result with `lemma` instead."))
+    return finish("No theorems", errors,
+                  "PhyslibFrontier writes every result with `lemma`, never `theorem`.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

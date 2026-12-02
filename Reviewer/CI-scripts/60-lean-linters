@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run Lean's environment linters (`#lint`) on the declarations in the changed files.
+# Runs lib/lean_linters.lean with the project's Lean environment; see that file.
+set -e
+exec lake env lean --run "$(dirname "$0")/lib/lean_linters.lean"

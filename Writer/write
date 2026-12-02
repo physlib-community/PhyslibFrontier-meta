@@ -1,0 +1,8 @@
+#!/bin/sh
+# Write a change to PhyslibFrontier with an AI agent. See ./Writer/write --help.
+WRITER_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -x "$WRITER_DIR/.venv/bin/python" ]; then
+  echo "The writer isn't set up yet. Run ./Writer/setup first." >&2
+  exit 1
+fi
+exec "$WRITER_DIR/.venv/bin/python" "$WRITER_DIR/writer/main.py" "$@"

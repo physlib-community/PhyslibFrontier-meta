@@ -1,0 +1,58 @@
+# CI scripts
+
+The reviewer runs every executable file in this folder, in name order, after the change builds. The build itself fails on any warning, including `sorry`, and on any other output, such as a leftover `#check` (`lake build --iofail`, as in Physlib's CI). All of them run, even after one fails, so the author sees every problem at once. Each one checks **only the files the change adds or modifies**.
+
+Most are adapted from [Physlib's required linters](https://github.com/leanprover-community/physlib/tree/master/scripts/lint/required), so a change that passes here should also pass Physlib's checks when its results move upstream.
+
+| Script | Checks | Adapted from |
+| --- | --- | --- |
+| `10-copyright` | Every Lean file starts with the PhyslibFrontier copyright header (below). | New |
+| `20-style` | Line length, isolated `by`, `.` instead of `·`, trailing whitespace, indentation of multi-line statements, non-terminal `simp`, a space after `←`, forbidden `set_option`s, importing all of `Mathlib.Tactic`, the module docstring's position, files over 1500 lines, executable Lean files, and file names that differ only in case. | `lint-style.py`, `lint-style.sh` |
+| `30-module-docs` | The module documentation's layout: title, `## i. Overview`, `## ii. Key results`, `## iii. Table of contents`, `## iv. References`, sections tagged `## A.`, `### A.1.` and so on, a table of contents that matches them, and no headings ending in a full stop. | `module_doc_lint.lean` |
+| `40-root-imports` | `PhyslibFrontier.lean` imports every changed library file, and its imports are sorted. | `check_file_imports.lean` |
+| `50-no-theorems` | No `theorem` keyword anywhere: every result is a `lemma`. The word in comments, doc-strings, strings and names is fine. | Replaces `theorem_lint.lean` |
+| `60-lean-linters` | Lean's environment linters (`#lint`), such as missing doc-strings, unused arguments, and `simp` lemmas that can't fire. | `runPhyslibLinters.lean` |
+| `70-todo-tags` | No TODO, informal or semiformal tag in a changed file is used anywhere else in PhyslibFrontier or Physlib. | `check_dup_tags.lean` |
+
+## The copyright header
+
+Every Lean file must start with exactly this header, where `YYYY` is the year the file was created:
+
+```lean
+/-
+Copyright (c) YYYY Physlib Frontier Contributors. All rights reserved.
+Released under Apache 2.0 license.
+Authors: Physlib Frontier Contributors
+-/
+```
+
+Both the copyright and the authors are always "Physlib Frontier Contributors", never a person or an AI model. Who contributed what is recorded in the project's history.
+
+## Physlib linters not copied
+
+- **`theorem_lint`**, which allows `theorem` for results listed in Physlib's `Theorems.txt`. PhyslibFrontier doesn't allow `theorem` at all, which `50-no-theorems` checks.
+- **`pseudo_lint`**, which checks that results relying on `Lean.ofReduceBool` (for example through `native_decide`) are marked `@[pseudo]`. The security check blocks any change that uses `native_decide` or `Lean.ofReduceBool`, so PhyslibFrontier has no such results.
+- **`forMathlib_lint`**, **`api_map_lint`**, **`auxillary_script_test`** and the PhyslibAlpha linters, which check parts of Physlib's layout and website that PhyslibFrontier doesn't have.
+- **`redundant_imports`**, and the optional linters (`style_lint`, `spelling`, `type_former_lint`), which Physlib doesn't require.
+
+## Writing a CI script
+
+A CI script is an executable file with a `#!` line. It runs in a sandbox with no network, with `lake`, `git` and `python3` available. Exit 0 to pass. If it fails, the last lines of its output are posted on the change, so print what the author needs to fix.
+
+The reviewer gives each script, read-only:
+
+- `/ci-input/changed-files.txt`: the files the change adds or modifies, one per line.
+- `/ci-input/source/`: the change's code, exactly as committed.
+
+The working folder, `/work`, holds the built project. Read source files from `/ci-input/source/`, not from `/work`, because the build runs the change's code and could have modified `/work`.
+
+Files in `lib/` are helpers and don't run on their own: `lib/common.py` for the Python scripts, and the Lean files that `60-lean-linters` and `70-todo-tags` run with `lake env lean --run`.
+
+To run a Python script on your own checkout of PhyslibFrontier:
+
+```sh
+git diff --name-only --diff-filter=d main > /tmp/changed.txt
+CI_SOURCE=. CI_CHANGED_FILES=/tmp/changed.txt path/to/CI-scripts/20-style
+```
+
+The Lean scripts also read `CI_SOURCE` and `CI_CHANGED_FILES`. Run them from a built checkout with `lake env lean --run path/to/CI-scripts/lib/lean_linters.lean`.

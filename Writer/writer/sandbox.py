@@ -1,0 +1,214 @@
+"""Run commands for the agent in a container on this computer.
+
+The agent's commands, and the Lean code they build, run in Docker with no
+network, no secrets, a read-only root file system, all capabilities
+dropped, and only the project folder mounted. With gVisor installed (Linux
+only), they also run under it. On macOS and Windows, Docker runs every
+container inside a virtual machine, which adds another wall.
+
+Downloading the toolchain and packages needs the network. That step only
+ever sees `lean-toolchain`, `lakefile.toml` and `lake-manifest.json`, after
+checking they name only allowed sources, never the project's Lean code.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+WRITER = Path(__file__).resolve().parent.parent
+
+# The reviewer's dependency check, so the writer allows exactly what the reviewers allow.
+_spec = importlib.util.spec_from_file_location("reviewer_sandbox", WRITER.parent / "Reviewer" / "server" / "sandbox.py")
+reviewer_sandbox = importlib.util.module_from_spec(_spec)
+sys.modules["reviewer_sandbox"] = reviewer_sandbox
+_spec.loader.exec_module(reviewer_sandbox)
+DEPENDENCY_FILES = reviewer_sandbox.DEPENDENCY_FILES
+DependencyError = reviewer_sandbox.DependencyError
+check_dependency_files = reviewer_sandbox.check_dependency_files
+dependency_key = reviewer_sandbox.dependency_key
+
+PREFIX = "physlib-writer"
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+@dataclass
+class Result:
+    code: int
+    output: str
+
+    @property
+    def passed(self) -> bool:
+        return self.code == 0
+
+
+def docker(*args: str) -> str:
+    return subprocess.run(["docker", *args], check=True, capture_output=True, text=True).stdout
+
+
+class Sandbox:
+    def __init__(self, cfg: dict, deps_cfg: dict, workspace: Path, state: Path):
+        self.cfg = cfg["sandbox"]
+        self.deps = deps_cfg
+        self.workspace = workspace
+        self.state = state
+        self.user = f"{os.getuid()}:{os.getgid()}"
+        self.elan = f"{PREFIX}_elan"
+        self.runtime = "runsc" if '"runsc"' in docker("info", "--format", "{{json .Runtimes}}") else None
+        self.deps_volume: str | None = None
+
+    # ------------------------------------------------------------ running commands
+
+    def _run(self, command: list[str], *, mounts: list[str], network: str, workdir: str,
+             timeout_minutes: int) -> Result:
+        name = f"{PREFIX}-{uuid.uuid4().hex[:12]}"
+        args = ["docker", "run", "--rm", "--name", name, "--user", self.user,
+                "--read-only", "--tmpfs", "/tmp:size=2g,exec", "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges:true", "--cpus", str(self.cfg["cpus"]),
+                "--memory", self.cfg["memory"], "--pids-limit", str(self.cfg["pids"]),
+                "--network", network, "-e", "HOME=/tmp", "-e", "ELAN_HOME=/elan",
+                "-e", "MATHLIB_NO_CACHE_ON_UPDATE=1", "-w", workdir]
+        if self.runtime:
+            args += ["--runtime", self.runtime]
+        for mount in mounts:
+            args += ["--mount", mount]
+        args += [self.cfg["image"], "timeout", f"{timeout_minutes}m", *command]
+        try:
+            proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=timeout_minutes * 60 + 120)
+            code, output = proc.returncode, proc.stdout
+        except subprocess.TimeoutExpired as error:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            code, output = 124, error.stdout or b""
+        return Result(code, ANSI_CODES.sub("", output.decode(errors="replace")))
+
+    def _work_mounts(self, ci_input: Path | None = None) -> list[str]:
+        mounts = [f"type=bind,src={self.workspace},dst=/work",
+                  f"type=volume,src={self.deps_volume},dst=/work/.lake/packages",
+                  f"type=volume,src={self.elan},dst=/elan,readonly"]
+        if ci_input:
+            mounts += [f"type=bind,src={ci_input / 'source'},dst=/ci-input/source,readonly",
+                       f"type=bind,src={ci_input / 'changed-files.txt'},dst=/ci-input/changed-files.txt,readonly",
+                       f"type=bind,src={WRITER.parent / 'Reviewer' / 'CI-scripts'},dst=/ci-scripts,readonly"]
+        return mounts
+
+    def _ensure_dependencies(self) -> Result | None:
+        """Download the dependencies again if the agent changed them. Returns an error, if any."""
+        try:
+            self.prepare_dependencies()
+        except (DependencyError, RuntimeError) as error:
+            return Result(1, f"The dependencies aren't ready: {error}")
+        return None
+
+    def run(self, command: str) -> Result:
+        """Run a shell command in /work, the project, with no network."""
+        if error := self._ensure_dependencies():
+            return error
+        return self._run(["sh", "-c", command], mounts=self._work_mounts(), network="none",
+                         workdir="/work", timeout_minutes=self.cfg["command_timeout_minutes"])
+
+    def run_ci(self, build_command: list[str], ci_input: Path) -> list[tuple[str, Result]]:
+        """The build, then every CI script the reviewers run, as the reviewers run them."""
+        if error := self._ensure_dependencies():
+            return [("dependencies", error)]
+        results = [("build", self._run(build_command, mounts=self._work_mounts(), network="none",
+                                       workdir="/work", timeout_minutes=self.cfg["command_timeout_minutes"]))]
+        if not results[0][1].passed:
+            return results
+        scripts = WRITER.parent / "Reviewer" / "CI-scripts"
+        for script in sorted(p.name for p in scripts.iterdir() if p.is_file() and os.access(p, os.X_OK)):
+            results.append((script, self._run([f"/ci-scripts/{script}"], mounts=self._work_mounts(ci_input),
+                                              network="none", workdir="/work",
+                                              timeout_minutes=self.cfg["command_timeout_minutes"])))
+        return results
+
+    # ------------------------------------------------------------ dependencies
+
+    def _volume_for_user(self, volume: str) -> None:
+        docker("volume", "create", volume)
+        docker("run", "--rm", "--user", "0", "--network", "none", "--mount", f"type=volume,src={volume},dst=/v",
+               self.cfg["image"], "chown", self.user, "/v")
+
+    def _dependency_files(self) -> dict[str, str]:
+        files = {}
+        for name in DEPENDENCY_FILES:
+            path = self.workspace / name
+            if path.is_symlink() or not path.is_file():
+                raise DependencyError(f"`{name}` is missing, or isn't a regular file.")
+            files[name] = path.read_text()
+        if (self.workspace / "lakefile.lean").exists():
+            raise DependencyError("`lakefile.lean` isn't allowed: use `lakefile.toml`, which can't run code.")
+        check_dependency_files(files, self.deps)
+        return files
+
+    def _with_dependency_files(self, files: dict[str, str], command: list[str], volume: str | None,
+                               timeout_minutes: int) -> tuple[Result, dict[str, str]]:
+        """Run a command with network access in a folder holding only the three dependency files."""
+        with tempfile.TemporaryDirectory(prefix="deps-", dir=self.state) as tmp:
+            folder = Path(tmp)
+            for name, content in files.items():
+                (folder / name).write_text(content)
+            (folder / ".lake" / "packages").mkdir(parents=True)
+            mounts = [f"type=bind,src={folder},dst=/prep", f"type=volume,src={self.elan},dst=/elan"]
+            if volume:
+                mounts.append(f"type=volume,src={volume},dst=/prep/.lake/packages")
+            result = self._run(command, mounts=mounts, network="bridge", workdir="/prep",
+                               timeout_minutes=timeout_minutes)
+            after = {name: (folder / name).read_text() for name in DEPENDENCY_FILES}
+            # The toolchain each package asks for, so a bump can match Physlib's.
+            for toolchain in sorted((folder / ".lake" / "packages").glob("*/lean-toolchain")):
+                after[f"toolchain of {toolchain.parent.name}"] = toolchain.read_text().strip()
+        return result, after
+
+    def prepare_dependencies(self, log=print) -> None:
+        """Download the toolchain and packages for the workspace's dependency files, once per version."""
+        files = self._dependency_files()
+        volume = f"{PREFIX}-deps-{dependency_key(files)}"
+        self._volume_for_user(self.elan)
+        ready = self.state / f"{volume}.ready"
+        if not ready.exists():
+            log("Downloading the toolchain and dependencies, and building Physlib. "
+                "This happens once for each version and can take a long time.")
+            subprocess.run(["docker", "volume", "rm", "-f", volume], capture_output=True)
+            self._volume_for_user(volume)
+            result, _ = self._with_dependency_files(files, self.deps["command"], volume,
+                                                    self.deps["timeout_minutes"])
+            if not result.passed:
+                raise RuntimeError(f"Downloading the dependencies failed:\n{result.output[-5000:]}")
+            ready.parent.mkdir(parents=True, exist_ok=True)
+            ready.touch()
+        self.deps_volume = volume
+
+    def update_dependencies(self, package: str) -> Result:
+        """Run `lake update` on the dependency files, with network, and copy the new manifest back.
+
+        Only the manifest comes back, and only if it names allowed sources.
+        """
+        files = self._dependency_files()
+        command = ["lake", "update"] + ([package] if package else [])
+        result, after = self._with_dependency_files(files, command, None, self.deps["timeout_minutes"])
+        if not result.passed:
+            return result
+        try:
+            check_dependency_files({**files, "lake-manifest.json": after["lake-manifest.json"]}, self.deps)
+        except DependencyError as error:
+            return Result(1, f"{result.output}\nThe updated manifest was refused: {error}")
+        (self.workspace / "lake-manifest.json").write_text(after["lake-manifest.json"])
+        toolchains = "\n".join(f"{key}: {value}" for key, value in after.items() if key.startswith("toolchain of"))
+        return Result(0, f"{result.output}\nUpdated lake-manifest.json.\n"
+                         f"Toolchains the packages ask for:\n{toolchains or 'none found'}")
+
+
+def check_docker() -> None:
+    if shutil.which("docker") is None:
+        raise SystemExit("Docker isn't installed. Install Docker Desktop (or Docker Engine on Linux) first.")
+    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        raise SystemExit("Docker isn't running, or this user can't use it. Start Docker and try again.")

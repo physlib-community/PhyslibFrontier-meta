@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Check the layout of the module documentation of the changed library files.
+
+A Python port of Physlib's `scripts/lint/required/module_doc_lint.lean`,
+with the same checks and messages, run only on the files under
+`PhyslibFrontier/` that the change adds or modifies. Physlib exempts old
+files listed in `module_doc_no_lint.txt`; PhyslibFrontier has no such list.
+
+Only headings in module documentation (`/-! ... -/` blocks), outside code
+fences, are read. The headings of a file must be:
+
+- a title `# ...`, usually followed by a one-line summary of the file;
+- `## i. Overview`, `## ii. Key results`, `## iii. Table of contents` and
+  `## iv. References`, in that order, straight after the title;
+- sections and subsections tagged `## A.`, `### A.1.`, `#### A.1.2.` and so on,
+  listed in the table of contents as `- A. ...`, `  - A.1. ...`, `    - A.1.2. ...`.
+
+No heading may end in a full stop.
+"""
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from common import BOLD, RED, RESET, SOURCE, YELLOW, changed_library_files  # noqa: E402
+
+# (kind, name, hint), in the order errors are reported.
+KINDS = [
+    ("noModuleDoc", "No module documentation headings",
+     "Add module documentation `/-! … -/` with the standard headings."),
+    ("titleHead", "Missing or malformed title",
+     "Add a title heading starting with '# ' for the whole module, as the first heading."),
+    ("extraTitle", "Extra title headings",
+     "Only the module title should use '# '; use '## A.', '### A.1.' etc. for sections."),
+    ("overviewHead", "Missing or malformed overview section",
+     "Add an overview section '## i. Overview' after the title heading."),
+    ("keyResultsHead", "Missing or malformed key results section",
+     "Add a key results section '## ii. Key results' after the overview section."),
+    ("tableOfContentsHead", "Missing or malformed table of contents section",
+     "Add a table of contents section '## iii. Table of contents' after the key results section."),
+    ("referencesHead", "Missing or malformed references section",
+     "Add a references section '## iv. References' after the table of contents section."),
+    ("sectionOrder", "Standard sections out of order",
+     "The headings should start: title, '## i. Overview', '## ii. Key results', "
+     "'## iii. Table of contents', '## iv. References'."),
+    ("noSections", "No section headings",
+     "Add other headings for sections and subsections using e.g. '## A.', '### A.1.', "
+     "'#### A.1.2' etc."),
+    ("sectionTag", "Malformed section tags",
+     "Section tags end in a dot and have one dot fewer than the heading has '#'s, e.g. '## A.', "
+     "'### A.1.', '#### A.1.2.'."),
+    ("duplicateTag", "Duplicate section tags", "Each section tag should be used only once."),
+    ("headingFullStop", "Headings ending in a full stop", "Ensure all headings do not end in a full stop."),
+    ("tableOfContentsCorrect", "Table of contents does not match headings",
+     "Fix the table of contents to match the headings in the file."),
+]
+
+STANDARD_SECTIONS = [
+    ("overviewHead", "## i. Overview", "overview"),
+    ("keyResultsHead", "## ii. Key results", "key results"),
+    ("tableOfContentsHead", "## iii. Table of contents", "table of contents"),
+    ("referencesHead", "## iv. References", "references"),
+]
+
+
+@dataclass
+class Heading:
+    line: int
+    level: int
+    text: str
+    raw: str
+    spaced: bool
+
+    @property
+    def key(self) -> str:
+        """The heading with a leading roman numeral, case and a trailing dot ignored."""
+        words = [w for w in self.text.split(" ") if w]
+        if words and words[0].lower() in ("i.", "ii.", "iii.", "iv."):
+            words = words[1:]
+        key = " ".join(words).lower()
+        return key[:-1] if key.endswith(".") else key
+
+
+def module_doc_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """The lines of module documentation, with their line numbers, leaving out code fences."""
+    out = []
+    in_doc = False
+    in_fence = False
+    for n, line in enumerate(lines, start=1):
+        content = None
+        if in_doc:
+            content = line
+        else:
+            t = line.strip()
+            if t.startswith("/-!"):
+                content = "/-!".join(t.split("/-!")[1:])
+        if content is None:
+            continue
+        if not in_doc:
+            in_doc = True
+            in_fence = False
+        parts = content.split("-/")
+        closes = len(parts) >= 2
+        if closes:
+            content = parts[0]
+        if content.strip().startswith("```"):
+            in_fence = not in_fence
+        elif not in_fence:
+            out.append((n, content))
+        if closes:
+            in_doc = False
+    return out
+
+
+def parse_heading(n: int, line: str) -> Heading | None:
+    raw = line.strip()
+    if not raw.startswith("#"):
+        return None
+    level = len(raw) - len(raw.lstrip("#"))
+    rest = raw[level:]
+    return Heading(n, level, rest.strip(), raw, rest == "" or rest[0] == " ")
+
+
+def toc_mismatch(given: list[tuple[int, str]], expected: list[str]) -> tuple[int | None, str] | None:
+    for i, (n, x) in enumerate(given):
+        if i >= len(expected):
+            more = len(given) - i - 1
+            return n, f"Unexpected entry '{x}'" + (f" (and {more} more)" if more else "")
+        if x != expected[i]:
+            return n, f"Entry '{x}' should be '{expected[i]}'"
+    if len(expected) > len(given):
+        more = len(expected) - len(given) - 1
+        return None, f"Missing entry '{expected[len(given)]}'" + (f" (and {more} more)" if more else "")
+    return None
+
+
+def check_headings(path: str) -> list[tuple[str, str, int, str]]:
+    lines = (SOURCE / path).read_text(encoding="utf-8").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    doc_lines = module_doc_lines(lines)
+    headings = [h for n, c in doc_lines if (h := parse_heading(n, c))]
+    errs: list[tuple[str, str, int, str]] = []
+
+    def err(kind: str, line: int, msg: str) -> None:
+        errs.append((kind, path, line, msg))
+
+    if not headings:
+        err("noModuleDoc", 1, "No module documentation `/-! … -/` found" if not doc_lines
+            else "The module documentation has no headings")
+        return errs
+    first = headings[0]
+
+    # Title.
+    has_title = first.level == 1
+    title_line = first.line
+    if not has_title:
+        err("titleHead", first.line, f"The first heading '{first.raw}' should be a title starting with '# '")
+    elif not first.spaced:
+        err("titleHead", first.line, f"The title '{first.raw}' should start with '# '")
+    for h in headings[1:]:
+        if h.level == 1:
+            err("extraTitle", h.line, f"'{h.raw}' uses '# ', which is for the title")
+
+    # Standard sections, found by name rather than by position.
+    standard_idx: list[int | None] = []
+    for kind, expected, key in STANDARD_SECTIONS:
+        exact = next((i for i, h in enumerate(headings) if h.raw == expected), None)
+        if exact is not None:
+            standard_idx.append(exact)
+            continue
+        near = next((i for i, h in enumerate(headings) if h.key == key), None)
+        if near is not None:
+            err(kind, headings[near].line, f"Heading '{headings[near].raw}' should be exactly '{expected}'")
+            standard_idx.append(near)
+        else:
+            err(kind, title_line, f"Missing '{expected}'")
+            standard_idx.append(None)
+    prev = 0 if has_title else None
+    for i in standard_idx:
+        if i is None:
+            continue
+        if prev is not None and i != prev + 1:
+            err("sectionOrder", headings[i].line,
+                f"'{headings[i].raw}' should come directly after '{headings[prev].raw}'")
+        prev = i
+
+    def body(k: int) -> list[tuple[int, str]]:
+        """The module documentation between heading k and the next heading."""
+        start = headings[k].line
+        stop = headings[k + 1].line if k + 1 < len(headings) else len(lines) + 1
+        return [(n, c.rstrip()) for n, c in doc_lines if start < n < stop and c.strip()]
+
+    # Section headings: everything other than the title and the standard sections.
+    claimed = [i for i in standard_idx if i is not None]
+    sections = [h for i, h in enumerate(headings)
+                if not ((i == 0 and has_title) or i in claimed or h.level == 1)]
+    if not sections:
+        err("noSections", title_line, "No section headings found")
+    seen: dict[str, int] = {}
+    for h in sections:
+        if not h.spaced:
+            err("sectionTag", h.line, f"'{h.raw}' needs a space after the '#'s")
+            continue
+        tag = h.text.split(" ")[0] if h.text else ""
+        if not tag:
+            err("sectionTag", h.line, f"'{h.raw}' has no section tag")
+            continue
+        if not tag.endswith("."):
+            err("sectionTag", h.line, f"Section tag '{tag}' should end in a dot")
+        else:
+            depth = tag.count(".")
+            if depth + 1 != h.level:
+                err("sectionTag", h.line, f"Section tag '{tag}' should have heading level "
+                                          f"'{'#' * (depth + 1)}', not '{'#' * h.level}'")
+        if tag in seen:
+            err("duplicateTag", h.line, f"Section tag '{tag}' is already used on line {seen[tag]}")
+        else:
+            seen[tag] = h.line
+
+    # Full stops.
+    for h in headings:
+        if h.raw.endswith("."):
+            err("headingFullStop", h.line, f"'{h.raw}' ends in a full stop")
+
+    # Table of contents.
+    toc = standard_idx[2]
+    if toc is not None:
+        expected = [" " * (2 * (h.level - 2)) + "- " + h.text for h in sections if 2 <= h.level <= 4]
+        mismatch = toc_mismatch(body(toc), expected)
+        if mismatch:
+            line, msg = mismatch
+            err("tableOfContentsCorrect", line if line is not None else headings[toc].line, msg)
+    return errs
+
+
+def main() -> int:
+    files = changed_library_files()
+    errors = [e for path in files for e in check_headings(path)]
+    if not errors:
+        print("\x1b[32mModule documentation: no problems found in the changed files.\x1b[0m")
+        return 0
+    for kind, name, hint in KINDS:
+        es = [e for e in errors if e[0] == kind]
+        if not es:
+            continue
+        print(f"{BOLD}{RED}{name}{RESET} ({len(es)} in {len({e[1] for e in es})} files)")
+        print(f"{YELLOW}  {hint}{RESET}")
+        for _, path, line, msg in es:
+            print(f"  {path}:{line}: {msg}")
+        print()
+    print(f"{BOLD}{RED}error:{RESET} {len(errors)} module documentation problems in "
+          f"{len({e[1] for e in errors})} files.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

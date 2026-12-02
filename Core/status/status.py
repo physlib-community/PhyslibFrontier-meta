@@ -1,0 +1,333 @@
+"""Public status page for the Core server.
+
+Served at /status (through Caddy in production, on its own port in a
+local trial). Every minute it checks:
+
+- Gerrit answers;
+- free disk space on the volume that holds Gerrit's data;
+- days until the HTTPS certificate expires (production only);
+- whether the GitHub mirror has the same `main` as Gerrit;
+- changes waiting for a reviewer server, and how long the oldest has waited;
+- when each reviewer server last voted;
+- recently merged changes.
+
+It reads Gerrit only as an anonymous visitor and never sees Gerrit's
+config files or secrets.
+
+    /status          the page
+    /status/health   200 if every check passes, 503 otherwise (for an uptime monitor)
+    /status/json     the same data as JSON
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import html
+import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+GERRIT = os.environ.get("GERRIT_URL", "http://gerrit:8080").rstrip("/")
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
+PROJECT = os.environ.get("PROJECT_NAME", "PhyslibFrontier")
+MIRROR_URL = os.environ.get("MIRROR_URL", "")
+MIRROR_ENABLED = os.environ.get("MIRROR_ENABLED") == "yes"
+TLS_HOST = os.environ.get("TLS_HOST", "")          # e.g. gerrit.physlib-arena.com; empty = no HTTPS check
+TLS_CONNECT = os.environ.get("TLS_CONNECT", "caddy:443")
+DISK_PATH = os.environ.get("DISK_PATH", "/data")
+INTERVAL = 60
+WAIT_WARN = dt.timedelta(hours=1)         # a change waiting longer than this for review
+MIRROR_LAG_WARN = dt.timedelta(minutes=15)
+CERT_WARN_DAYS = 14
+DISK_WARN_FRACTION = 0.10
+
+OK, WARN, FAIL, OFF = "ok", "warn", "fail", "off"
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def gerrit_get(path: str):
+    with urllib.request.urlopen(f"{GERRIT}{path}", timeout=20) as response:
+        text = response.read().decode()
+    return json.loads(text[4:] if text.startswith(")]}'") else text)
+
+
+def gerrit_time(value: str) -> dt.datetime:
+    # Gerrit timestamps look like "2026-12-02 06:40:49.000000000" (UTC).
+    return dt.datetime.strptime(value[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+
+
+def ago(moment: dt.datetime | None) -> str:
+    if moment is None:
+        return "never"
+    seconds = int((now() - moment).total_seconds())
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''} ago"
+    return "just now"
+
+
+# --- Checks ------------------------------------------------------------------------
+
+def check_gerrit() -> dict:
+    started = time.monotonic()
+    try:
+        version = gerrit_get("/config/server/version")
+        millis = int((time.monotonic() - started) * 1000)
+        return {"state": OK, "summary": f"Gerrit {version} answered in {millis} ms"}
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        return {"state": FAIL, "summary": f"Gerrit is not answering ({type(error).__name__})"}
+
+
+def check_disk() -> dict:
+    usage = shutil.disk_usage(DISK_PATH)
+    free = usage.free / usage.total
+    state = OK if free >= DISK_WARN_FRACTION else WARN
+    return {"state": state, "summary": f"{usage.free / 1e9:.1f} GB free of {usage.total / 1e9:.0f} GB ({free:.0%})"}
+
+
+def check_certificate() -> dict:
+    if not TLS_HOST:
+        return {"state": OFF, "summary": "No HTTPS in a local trial"}
+    host, _, port = TLS_CONNECT.partition(":")
+    try:
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        with socket.create_connection((host, int(port or 443)), timeout=10) as raw:
+            with context.wrap_socket(raw, server_hostname=TLS_HOST) as tls:
+                der = tls.getpeercert(binary_form=True)
+        with tempfile.NamedTemporaryFile("w", suffix=".pem") as pem:
+            pem.write(ssl.DER_cert_to_PEM_cert(der))
+            pem.flush()
+            decoded = ssl._ssl._test_decode_cert(pem.name)  # stdlib has no public parser
+        expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(decoded["notAfter"]), dt.timezone.utc)
+        issuer_fields = dict(item[0] for item in decoded.get("issuer", ()))
+        issuer = issuer_fields.get("organizationName") or issuer_fields.get("commonName") or "unknown issuer"
+        left = expires - now()
+        days = left.days
+        state = OK if days >= CERT_WARN_DAYS else WARN if left.total_seconds() > 0 else FAIL
+        when = f"{days} days" if days >= 1 else f"{max(0, int(left.total_seconds() // 3600))} hours"
+        return {"state": state, "summary": f"Expires in {when} ({expires:%Y-%m-%d}), issued by {issuer}"}
+    except (OSError, ssl.SSLError, ValueError, KeyError) as error:
+        return {"state": FAIL, "summary": f"Could not read the certificate ({type(error).__name__})"}
+
+
+_mirror_mismatch_since: dt.datetime | None = None
+
+
+def ls_remote_main(url: str) -> str:
+    result = subprocess.run(["git", "ls-remote", url, "refs/heads/main"],
+                            capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if result.returncode:
+        raise RuntimeError("git ls-remote failed")
+    return result.stdout.split()[0] if result.stdout.strip() else ""
+
+
+def check_mirror() -> dict:
+    global _mirror_mismatch_since
+    if not MIRROR_ENABLED:
+        return {"state": OFF, "summary": "Mirroring to GitHub is off"}
+    try:
+        ours = ls_remote_main(f"{GERRIT}/{PROJECT}")
+        theirs = ls_remote_main(MIRROR_URL)
+    except (RuntimeError, subprocess.TimeoutExpired, OSError):
+        return {"state": WARN, "summary": "Could not compare with the GitHub mirror"}
+    if ours == theirs:
+        _mirror_mismatch_since = None
+        return {"state": OK, "summary": f"GitHub mirror has the same main ({ours[:7]})"}
+    _mirror_mismatch_since = _mirror_mismatch_since or now()
+    behind = now() - _mirror_mismatch_since
+    state = WARN if behind > MIRROR_LAG_WARN else OK
+    return {"state": state,
+            "summary": f"GitHub mirror is behind (Gerrit {ours[:7]}, mirror {theirs[:7] or 'empty'}); first noticed {ago(_mirror_mismatch_since)}"}
+
+
+def review_activity() -> tuple[dict, list[dict], list[dict]]:
+    """Waiting changes, last vote per reviewer server, recent merges."""
+    query = urllib.parse.quote(f"project:{PROJECT} status:open")
+    open_changes = gerrit_get(f"/changes/?q={query}&n=200&o=DETAILED_LABELS&o=DETAILED_ACCOUNTS") or []
+    waiting = []
+    for change in open_changes:
+        votes = change.get("labels", {}).get("Verified", {}).get("all", [])
+        if not any(vote.get("value") for vote in votes):
+            waiting.append(gerrit_time(change["updated"]))
+    if waiting:
+        oldest = min(waiting)
+        state = WARN if now() - oldest > WAIT_WARN else OK
+        summary = f"{len(waiting)} waiting for a reviewer server; oldest updated {ago(oldest)}"
+    else:
+        state, summary = OK, "No changes waiting for a reviewer server"
+    waiting_check = {"state": state, "summary": summary}
+
+    query = urllib.parse.quote(f"project:{PROJECT} -age:30d")
+    recent = gerrit_get(f"/changes/?q={query}&n=200&o=DETAILED_LABELS&o=DETAILED_ACCOUNTS") or []
+    last_vote: dict[str, dt.datetime] = {}
+    for change in recent:
+        for vote in change.get("labels", {}).get("Verified", {}).get("all", []):
+            # Only reviewer servers (Certified Reviewers) can vote Verified.
+            if vote.get("value") and vote.get("date"):
+                name = vote.get("username") or vote.get("name") or f"account {vote.get('_account_id')}"
+                moment = gerrit_time(vote["date"])
+                if name not in last_vote or moment > last_vote[name]:
+                    last_vote[name] = moment
+    reviewers = [{"name": name, "last_vote": moment.isoformat(), "ago": ago(moment)}
+                 for name, moment in sorted(last_vote.items(), key=lambda item: item[1], reverse=True)]
+
+    query = urllib.parse.quote(f"project:{PROJECT} status:merged")
+    merged = gerrit_get(f"/changes/?q={query}&n=10") or []
+    merges = [{"number": c["_number"], "subject": c["subject"],
+               "ago": ago(gerrit_time(c.get("submitted") or c["updated"])),
+               "url": f"{PUBLIC_URL}/c/{PROJECT}/+/{c['_number']}"} for c in merged]
+    return waiting_check, reviewers, merges
+
+
+# --- State ----------------------------------------------------------------------------
+
+STATE: dict = {"checked": None, "checks": {}, "reviewers": [], "merges": []}
+LOCK = threading.Lock()
+
+
+def refresh() -> None:
+    checks = {
+        "Gerrit": check_gerrit(),
+        "Disk": check_disk(),
+        "HTTPS certificate": check_certificate(),
+        "GitHub mirror": check_mirror(),
+    }
+    reviewers, merges = [], []
+    if checks["Gerrit"]["state"] == OK:
+        try:
+            checks["Review queue"], reviewers, merges = review_activity()
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
+            checks["Review queue"] = {"state": WARN, "summary": f"Could not read changes ({type(error).__name__})"}
+    else:
+        checks["Review queue"] = {"state": WARN, "summary": "Unknown while Gerrit is down"}
+    with LOCK:
+        STATE.update(checked=now().isoformat(timespec="seconds"), checks=checks, reviewers=reviewers, merges=merges)
+
+
+def loop() -> None:
+    while True:
+        try:
+            refresh()
+        except Exception as error:  # keep serving the last good state
+            print(f"[status] refresh failed: {error!r}", flush=True)
+        time.sleep(INTERVAL)
+
+
+def healthy() -> bool:
+    with LOCK:
+        return bool(STATE["checks"]) and all(c["state"] in (OK, OFF) for c in STATE["checks"].values())
+
+
+# --- Page ------------------------------------------------------------------------------
+
+STYLE = """
+:root{--bg:#F7F6F2;--card:#fff;--ink:#2C2C2A;--muted:#6B6A66;--line:#E4E2DA;
+--ok:#0F6E56;--ok-bg:#E1F5EE;--warn:#8A5A00;--warn-bg:#FBF1DC;--fail:#993C1D;--fail-bg:#FAECE7;--off-bg:#F1EFE8}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#1F1F1C;--ink:#ECEAE4;--muted:#A3A19A;--line:#34332F;
+--ok:#5DCAA5;--ok-bg:#0D2A22;--warn:#E8B85C;--warn-bg:#2E2412;--fail:#F0997B;--fail-bg:#33180F;--off-bg:#2A2926}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 10px}
+.sub{color:var(--muted);margin:0 0 20px;font-size:14px}
+.banner{padding:14px 18px;border-radius:10px;font-weight:600;margin-bottom:20px}
+.banner.ok{background:var(--ok-bg);color:var(--ok)}.banner.bad{background:var(--warn-bg);color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:14px;align-items:baseline;padding:11px 16px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}.name{width:150px;flex:none;font-weight:600}.what{flex:1;color:var(--ink)}
+.pill{flex:none;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.fail{background:var(--fail-bg);color:var(--fail)}.pill.off{background:var(--off-bg);color:var(--muted)}
+.muted{color:var(--muted)}a{color:inherit}
+footer{margin-top:28px;color:var(--muted);font-size:13px}
+@media (max-width:560px){.row{flex-wrap:wrap}.name{width:auto}}
+"""
+
+LABELS = {OK: "OK", WARN: "Check", FAIL: "Down", OFF: "Off"}
+
+
+def render() -> str:
+    esc = html.escape
+    with LOCK:
+        state = json.loads(json.dumps(STATE))
+    if not state["checks"]:
+        body = '<p class="sub">Running the first checks…</p>'
+    else:
+        good = all(c["state"] in (OK, OFF) for c in state["checks"].values())
+        banner = ('<div class="banner ok">All systems normal</div>' if good
+                  else '<div class="banner bad">Something needs attention</div>')
+        checks = "".join(
+            f'<div class="row"><span class="name">{esc(name)}</span><span class="what">{esc(c["summary"])}</span>'
+            f'<span class="pill {c["state"]}">{LABELS[c["state"]]}</span></div>'
+            for name, c in state["checks"].items())
+        reviewers = "".join(
+            f'<div class="row"><span class="name">{esc(r["name"])}</span><span class="what">last voted {esc(r["ago"])}</span></div>'
+            for r in state["reviewers"]) or '<div class="row"><span class="what muted">No reviewer votes in the last 30 days</span></div>'
+        merges = "".join(
+            f'<div class="row"><span class="name"><a href="{esc(m["url"])}">#{m["number"]}</a></span>'
+            f'<span class="what">{esc(m["subject"])}</span><span class="muted">{esc(m["ago"])}</span></div>'
+            for m in state["merges"]) or '<div class="row"><span class="what muted">Nothing merged through review yet</span></div>'
+        body = (f'{banner}<div class="card">{checks}</div>'
+                f'<h2>Reviewer servers</h2><div class="card">{reviewers}</div>'
+                f'<h2>Recently merged</h2><div class="card">{merges}</div>')
+    checked = state["checked"] or "not yet"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
+<title>Core server status · PhyslibFrontier</title><style>{STYLE}</style></head><body><main>
+<h1>Core server status</h1><p class="sub">PhyslibFrontier · <a href="{esc(PUBLIC_URL or '/')}">open Gerrit</a></p>
+{body}
+<footer>Checked {esc(checked)} UTC, every minute. Machine-readable: <a href="/status/json">/status/json</a> ·
+uptime monitors: <a href="/status/health">/status/health</a></footer>
+</main></body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, status: int, body: str, kind: str) -> None:
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        path = self.path.split("?")[0].rstrip("/")
+        if path in ("", "/status"):
+            self.send(200, render(), "text/html; charset=utf-8")
+        elif path == "/status/health":
+            ok = healthy()
+            self.send(200 if ok else 503, "ok\n" if ok else "attention needed\n", "text/plain")
+        elif path == "/status/json":
+            with LOCK:
+                self.send(200, json.dumps(STATE, indent=1), "application/json")
+        else:
+            self.send(404, "not found\n", "text/plain")
+
+    def log_message(self, *_args) -> None:
+        pass
+
+
+def main() -> None:
+    threading.Thread(target=loop, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

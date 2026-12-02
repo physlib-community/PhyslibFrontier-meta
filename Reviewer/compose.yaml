@@ -1,0 +1,53 @@
+# The reviewer server. Don't run this file directly; use ./Reviewer/initial-setup,
+# which sets the variables below.
+
+services:
+  reviewer:
+    build: server
+    restart: unless-stopped
+    init: true
+    environment:
+      GERRIT_URL: ${GERRIT_URL_FROM_CONTAINER:?}
+      GERRIT_USER: ${GERRIT_USER:?}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:?}
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:?}
+      VOLUME_PREFIX: ${COMPOSE_PROJECT_NAME:?}
+      HOST_CI_SCRIPTS: ${HOST_CI_SCRIPTS:?}   # the host's path to CI-scripts, for the sandbox to mount
+    # Secrets are mounted as files in /run/secrets, only into this container.
+    secrets:
+      - gerrit-http-password
+      - anthropic-api-key
+    volumes:
+      # The reviewer starts sandbox containers through Docker. That makes it
+      # as powerful as root on the host, which is why it never runs the
+      # change's code itself.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./reviewer.toml:/reviewer/reviewer.toml:ro
+      - ./Code-Review:/reviewer/Code-Review:ro
+      - ./Security-Checks:/reviewer/Security-Checks:ro
+      - ./CI-scripts:/reviewer/CI-scripts:ro
+      - ../Writer/tasks.toml:/writer/tasks.toml:ro
+      - data:/data          # state, the project's git history, logs, the handbook
+      - checkout:/checkout  # the change under review, mounted at /work in the sandbox
+      - prep:/prep          # the dependency download's working folder
+      - ci-input:/ci-input  # changed files and a copy of the code, read-only to the CI scripts
+    extra_hosts:
+      - host.docker.internal:host-gateway   # reaches a local Core server in --local trials
+
+  # Only here so that compose builds the sandbox image; the reviewer runs it.
+  sandbox:
+    build: sandbox
+    image: ${SANDBOX_IMAGE:?}
+    profiles: [build-only]
+
+secrets:
+  gerrit-http-password:
+    file: ${SECRETS_DIR:?}/gerrit-http-password
+  anthropic-api-key:
+    file: ${SECRETS_DIR:?}/anthropic-api-key
+
+volumes:
+  data:
+  checkout:
+  prep:
+  ci-input:
