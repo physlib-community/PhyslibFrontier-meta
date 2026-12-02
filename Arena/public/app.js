@@ -65,6 +65,10 @@ const subfieldAliases = new Map([...goalFilters.querySelectorAll("[data-legacy]"
   (chip) => [chip.dataset.legacy, chip.value]
 ));
 const taskSourceSubjects = new Map([...subfieldAliases].map(([legacy, code]) => [code, legacy]));
+// These pairs share a topic name. Each facet must still be assigned independently.
+const overlappingFolders = new Map([...goalFilters.querySelectorAll("[data-overlap-subject]")].map(
+  (chip) => [chip.value, chip.dataset.overlapSubject]
+));
 const pipelineStatusLabels = filterGroups.find(({ name }) => name === "statuses").labels;
 
 function goalFacets(item) {
@@ -206,10 +210,17 @@ function questionMeta(item, source = false) {
   const stage = label ? `<span class="filter-chip status-chip">${label}</span>` : "";
   const metadata = githubSources[sourceId];
   const count = isGithubIssue(sourceId) ? metadata?.comments : item.directions?.length;
+  const paired = new Map(facets.folders.map((folder) => [overlappingFolders.get(folder), folder])
+    .filter(([subject]) => subject && facets.subjects.includes(subject)));
   const tags = filterGroups.filter(({ name }) => name !== "statuses").flatMap(({ name, labels }) =>
-    [...new Set(facets[name])].map((value) => labels.get(value)).filter(Boolean)
-  ).map(({ short, full }) => short === full ? `<span class="filter-chip">${escape(short)}</span>` :
-    `<span class="filter-chip" title="${escape(full)}"><span aria-hidden="true">${escape(short)}</span><span class="question-tag-full">${escape(full)}</span></span>`
+    [...new Set(facets[name])].flatMap((value) => {
+      const tag = labels.get(value);
+      if (!tag || (name === "folders" && paired.has(overlappingFolders.get(value)))) return [];
+      const folder = name === "subjects" && paired.get(value);
+      const full = folder ? `arXiv subfield ${value} · Physlib folder ${folder}/` : tag.full;
+      return tag.short === full ? `<span class="filter-chip">${escape(tag.short)}</span>` :
+        `<span class="filter-chip" title="${escape(full)}"><span aria-hidden="true">${escape(tag.short)}</span><span class="question-tag-full">${escape(full)}</span></span>`;
+    })
   ).join("");
   const updated = metadata?.updated_at ?? item.created_at;
   return `<div class="question-footer">${tags ? `<div class="question-tags">${tags}</div>` : ""}
