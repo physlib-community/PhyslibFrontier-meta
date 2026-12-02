@@ -26,7 +26,6 @@ const accessLink = document.querySelector("#github-sign-in");
 
 let openGoal = null;
 let openSource = null;
-const openHistories = new Set();
 const directionDrafts = new Map();
 const issuePanels = new Map();
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -344,11 +343,12 @@ function activityTarget(hash = location.hash) {
   }
 }
 
-function roadmapTarget(hash = location.hash) {
-  const match = /^#roadmap\/([^/]+)(?:\/([1-9]\d*))?$/.exec(hash);
+function ticketTarget(hash = location.hash) {
+  const match = /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
-    return { goal: decodeURIComponent(match[1]), section: match[2] };
+    if (match[3] && match[1] !== "roadmap") return null;
+    return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] };
   } catch {
     return null;
   }
@@ -356,7 +356,8 @@ function roadmapTarget(hash = location.hash) {
 
 function scrollToRoadmap({ goal, section }) {
   const article = document.getElementById(`roadmap-${goal}`);
-  const target = (section && document.getElementById(`roadmap-${goal}-part-${section}`)) || article;
+  const sectionId = section === "prompt" ? `prompt-${goal}` : `roadmap-${goal}-part-${section}`;
+  const target = (section && document.getElementById(sectionId)) || article;
   target?.focus({ preventScroll: true });
   target?.scrollIntoView();
 }
@@ -394,8 +395,8 @@ function scrollToActivityRecord() {
   const record = activityTarget();
   if (!record) return;
   const page = goalReading.querySelector(`[data-ticket-id="${CSS.escape(record.goal)}"]`);
-  const target = record.kind === "revision" ? page?.querySelector(".prompt-history") :
-    document.getElementById("comment-" + record.target);
+  if (record.kind === "revision") return; // The history reader focuses the edit once it loads.
+  const target = document.getElementById("comment-" + record.target);
   if (target && page?.contains(target)) {
     target.dataset.activityTarget = "";
     const focusTarget = target.querySelector("summary") ?? target;
@@ -410,7 +411,9 @@ function scrollToActivityRecord() {
 
 function viewForHash(hash) {
   const record = activityTarget(hash);
-  if (roadmapTarget(hash) || record?.kind === "revision") return "roadmap";
+  const page = ticketTarget(hash);
+  if (page) return page.kind === "discussion" ? "ticket" : page.kind;
+  if (record?.kind === "revision") return "history";
   if (record) return "ticket";
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
   if (hash.startsWith("#goal-") || ["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash)) return "priorities";
@@ -438,13 +441,13 @@ function siteChevron(direction = "right") {
 function githubProfile(login, { avatarOnly = false, chip = false } = {}) {
   const key = encodeURIComponent(login);
   const avatarLabel = avatarOnly ? ` class="arena-avatar" aria-label="${escape(login)}" title="${escape(login)}"` : ` class="arena-profile contributor-name${chip ? " site-tag" : ""}"`;
-  return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : "@" + escape(login)}</a>`;
+  return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : escape(login)}</a>`;
 }
 
 function commentAuthor(direction) {
   if (direction.author_login) return githubProfile(direction.author_login, { chip: true });
   if (direction.arena_authored) {
-    return '<span class="arena-profile site-tag"><span class="arena-author-mark" aria-hidden="true">A</span>Arena sample</span>';
+    return '<span class="arena-profile site-tag" title="Illustrative Arena contributor"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#site-mark-github"/></svg>arena-demo</span>';
   }
   return "Guest";
 }
@@ -782,7 +785,7 @@ function rank(items) {
 }
 
 function voteControls(item, kind) {
-  const name = kind === "direction" ? item.text : item.title;
+  const name = item.title;
   const vote = item.vote ?? (item.voted ? 1 : 0);
   const button = (value, verb, direction, prefix) => `<button type="button" class="vote-button" id="${prefix}-${escape(item.id)}"
     aria-label="${vote === value ? `Remove ${verb.toLowerCase()} from` : verb} ${escape(name)}" aria-pressed="${vote === value}"
@@ -847,6 +850,61 @@ function authoredRoadmap(text) {
   return parts.map(({ title, level, blocks }) => ({ title, level, body: blocks.join("") }));
 }
 
+function roadmapStepCount(roadmap) {
+  let fence = "";
+  let checklistCount = 0;
+  let checked = 0;
+  let numbered = 0;
+  for (const line of (roadmap || "").split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (fence) continue;
+    const item = /^\s*(?:[-+*]|\d+[.)])\s+\[([ xX])\]\s+\S/.exec(line);
+    if (item) {
+      checklistCount++;
+      if (item[1].toLowerCase() === "x") checked++;
+    }
+    if (/^\d+[.)]\s+\S/.test(line)) numbered++;
+  }
+  if (checklistCount) return `${checked}/${checklistCount} roadmap steps complete`;
+  return numbered ? `${numbered} roadmap ${numbered === 1 ? "step" : "steps"}` : "";
+}
+
+function ticketProgress(goal) {
+  const stage = goalPipelineStatus(goal);
+  const canVolunteer = stage === "queued" && available(goal);
+  const steps = roadmapStepCount(goal.roadmap);
+  const stages = [...pipelineStatusLabels.keys()];
+  const activeIndex = stages.indexOf(stage);
+  return `<div class="ticket-progress" data-stage="${escape(stage)}" data-volunteer="${canVolunteer}">
+    ${activeIndex < 0 ? "" : `<ol class="ticket-stages" aria-label="Ticket progress">${stages.map((key, index) =>
+      `<li${index === activeIndex ? ' aria-current="step"' : index < activeIndex ? ' class="stage-passed"' : ""}>${escape(pipelineStatusLabels.get(key).short)}</li>`).join("")}</ol>`}
+    ${steps || canVolunteer ? `<div class="ticket-work">${steps ? `<span>${escape(steps)}</span>` : ""}
+      ${canVolunteer ? `<button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-id="${escape(goal.id)}">Volunteer your agent</button>` : ""}</div>` : ""}
+  </div>`;
+}
+
+function refreshTicketProgress() {
+  const panel = goalReading.querySelector(".ticket-progress");
+  const goal = panel && goals.find(({ id }) => id === openGoal);
+  if (!goal) return;
+  const stage = goalPipelineStatus(goal);
+  if (stage !== panel.dataset.stage || String(stage === "queued" && available(goal)) !== panel.dataset.volunteer) {
+    panel.outerHTML = ticketProgress(goal);
+  }
+}
+
+function ticketTabs(goal, active) {
+  const pages = [["discussion", "Discussion"], ["roadmap", "Prompt and Roadmap"], ["history", "History"]];
+  return `<nav class="roadmap-parent site-page-tabs" aria-label="Ticket">${pages.map(([kind, label]) =>
+    `<a class="site-nav-type" href="#${kind}/${encodeURIComponent(goal.id)}"${kind === active ? ' aria-current="page"' : ""}>${label}</a>`
+  ).join("")}</nav>`;
+}
+
 function roadmapArticle(goal, edit, id, href) {
   const promptEdit = edit?.field === "description" ? edit : null;
   const roadmapEdit = edit?.field === "roadmap" ? edit : null;
@@ -868,19 +926,16 @@ function roadmapArticle(goal, edit, id, href) {
   const lead = rendered.slice(0, leadEnd).join("");
   const body = rendered.slice(leadEnd).join("");
   return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" tabindex="-1">
-    <nav class="roadmap-parent site-page-tabs" aria-label="Ticket">
-      <a class="site-nav-type" href="#goal-${id}" data-back-to-discussion>Discussion</a>
-      <a class="site-nav-type" href="${href}" aria-current="page">Prompt and roadmap</a>
-    </nav>
+    ${ticketTabs(goal, "roadmap")}
     <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1></header>
-    <section class="reader-prompt" aria-labelledby="prompt-${id}">
-      ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit))}
-      ${ticketHistory(goal, id)}
-    </section>
+    ${ticketProgress(goal)}
     <section class="reader-roadmap" aria-labelledby="draft-roadmap-${id}">
-    <header class="draft-heading"><h2 id="draft-roadmap-${id}">Draft roadmap</h2>
+    <header class="draft-heading"><h2 id="draft-roadmap-${id}">Roadmap</h2>
       ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap" ${editable(goal) ? "" : "hidden"}>Edit roadmap</button>`}
     </header>
+    <section class="reader-prompt" aria-labelledby="prompt-${id}">
+      ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit))}
+    </section>
     ${roadmapEdit ? `<form class="goal-edit-form" data-goal="${id}">
       <label>Draft roadmap <textarea id="roadmap-editor-${id}" name="roadmap" maxlength="1000000" rows="18" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(roadmapEdit.roadmap)}</textarea></label>
       <p class="form-note" role="status">${escape(roadmapEdit.error)}</p>
@@ -888,8 +943,8 @@ function roadmapArticle(goal, edit, id, href) {
         <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
       </form>` : `
       ${lead ? `<div class="roadmap-prose">${lead}</div>` : ""}
-      ${contents.length > 1 ? `<details class="roadmap-contents" ${contents.length <= 6 ? "open" : ""}><summary class="site-disclosure">${siteChevron()}Contents</summary>
-        <nav aria-label="Roadmap contents"><ul>${contents.join("")}</ul></nav></details>` : ""}
+      ${contents.length ? `<nav class="roadmap-contents" aria-label="Roadmap contents"><h3>Contents</h3>
+        <ul><li><a href="${href}/prompt">Prompt</a></li>${contents.join("")}</ul></nav>` : ""}
       ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
     </section>
   </article>`;
@@ -898,12 +953,12 @@ function roadmapArticle(goal, edit, id, href) {
 function ticketPrompt(goal, edit, id, editingRoadmap) {
   const source = sourceURL(goal.source?.url);
   return `<div class="prompt-body">
-    <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Draft prompt</h2>
+    <div class="draft-heading"><h3 id="prompt-${id}" tabindex="-1">Prompt</h3>
       ${edit || editingRoadmap ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description" ${editable(goal) ? "" : "hidden"}>Edit prompt</button>`}
     </div>
     ${edit ? `<form class="goal-edit-form" id="edit-ticket-${id}" data-goal="${id}">
     <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
-    <label>Scope and assumptions <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
+    <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
     <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
     <p class="form-note" role="status">${escape(edit.error)}</p>
     <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
@@ -913,16 +968,6 @@ function ticketPrompt(goal, edit, id, editingRoadmap) {
     ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
     ${source ? `<p><a href="${escape(source)}">${escape(goal.source.label || "Source")} ↗</a></p>` : ""}`}
   </div>`;
-}
-
-function ticketHistory(goal, id) {
-  const record = activityTarget();
-  const linkedRevision = record?.goal === goal.id && record.kind === "revision";
-  if (goal.revision <= 1 && !linkedRevision) return "";
-  return `<details class="prompt-history" data-goal="${id}" ${openHistories.has(goal.id) || linkedRevision ? "open" : ""}>
-    <summary class="site-disclosure">${siteChevron()}Ticket history</summary>
-    <div data-revision-list></div>
-  </details>`;
 }
 
 function goalDetails(goal, { inline = false } = {}) {
@@ -940,11 +985,11 @@ function goalDetails(goal, { inline = false } = {}) {
     <section class="directions" aria-labelledby="discussion-${id}">
       <header class="discussion-heading">
         <${heading} id="discussion-${id}" tabindex="-1">Discussion</${heading}>
-        <a href="#roadmap/${encodeURIComponent(goal.id)}">view prompt and roadmap <span aria-hidden="true">→</span></a>
+        ${inline ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>` : ""}
       </header>
       <ul class="direction-list">
-        ${rank(goal.directions).map((direction) => `<li class="direction-row">
-          ${voteControls(direction, "direction")}<div class="direction-comment" id="comment-${escape(direction.id)}">
+        ${goal.directions.map((direction) => `<li class="direction-row">
+          <div class="direction-comment" id="comment-${escape(direction.id)}">
           <div class="comment-byline">${commentAuthor(direction)}
             ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
             ${direction.edited_at ? '<span>Edited</span>' : ""}</div>
@@ -952,6 +997,7 @@ function goalDetails(goal, { inline = false } = {}) {
             <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
             <button class="button" type="submit">Save</button><button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${escape(direction.id)}">Cancel</button></form>` : `
             <p class="direction-text">${escape(direction.text)}</p><div class="comment-actions">
+            <button type="button" class="text-button comment-like" id="like-${escape(direction.id)}" data-action="vote" data-kind="direction" data-id="${escape(direction.id)}" data-vote-value="1" aria-pressed="${direction.liked}" aria-label="Like comment, ${direction.likes} ${direction.likes === 1 ? "like" : "likes"}" title="Like comment"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${direction.likes}</button>
             ${direction.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${escape(direction.id)}" data-goal="${id}">Edit</button>` : ""}
             ${direction.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction"
               data-id="${escape(direction.id)}" data-goal="${id}" aria-label="Delete comment">Delete</button>` : ""}</div>`}
@@ -966,54 +1012,59 @@ function goalDetails(goal, { inline = false } = {}) {
   </div>`;
 }
 
-async function loadRevisionHistory(details) {
-  if (details.dataset.loaded) return;
-  details.dataset.loaded = "pending";
-  const list = details.querySelector("[data-revision-list]");
-  list.textContent = "Loading revisions…";
+const historyFields = [
+  ["title", "Title"], ["description", "Prompt"], ["evidence", "Answer criteria"],
+  ["roadmap", "Prompt and Roadmap"], ["category", "Category"], ["queued", "Queue state"]
+];
+
+function revisionValue(revision, field) {
+  if (field === "queued") return revision.queued ? "Queued" : "Draft";
+  return revision[field] || "";
+}
+
+async function loadRevisionHistory(list, goalId) {
   try {
-    const { revisions } = await request(`api/goals/revisions?${new URLSearchParams({ id: details.dataset.goal })}`);
-    list.innerHTML = `<label>Revision <select>${revisions.map((revision, index) => `<option value="${index}">${escape(revision.revision)}${index === 0 ? " · current" : ""}${revision.editor_login ? ` · @${escape(revision.editor_login)}` : ""}${revision.saved_at ? ` · ${escape(formatDate(revision.saved_at))}` : ""}</option>`).join("")}</select></label><div class="revision-preview"></div>`;
-    const select = list.querySelector("select");
-    const preview = list.querySelector(".revision-preview");
-    const showRevision = () => {
-      const index = Number(select.value);
-      const revision = revisions[index];
+    const { revisions } = await request(`api/goals/revisions?${new URLSearchParams({ id: goalId })}`);
+    if (!list.isConnected) return;
+    list.innerHTML = "";
+    for (const [index, revision] of revisions.entries()) {
       const previous = revisions[index + 1];
-      preview.textContent = [revision.title, `Draft prompt\n${revision.description || "No prompt yet."}`,
-        revision.evidence && `What would count as an answer?\n${revision.evidence}`].filter(Boolean).join("\n\n");
-      const fields = { title: "Title", description: "Prompt wording", category: "Field", evidence: "Answer criteria", roadmap: "Roadmap", queued: "Queue state" };
-      const changes = previous ? Object.entries(fields).filter(([field]) => revision[field] !== previous[field]).map(([, label]) => label) : [];
-      if (changes.length || !previous) {
-        const summary = document.createElement("p");
-        summary.className = "revision-change";
-        summary.textContent = previous ? `Changed · ${changes.join(" · ")}` : revision.revision === 1 ? "Ticket opened" : "Earliest saved revision";
-        preview.prepend(summary);
-      }
-      if (revision.roadmap) {
-        const roadmap = document.createElement("details");
-        roadmap.className = "revision-roadmap";
-        const summary = document.createElement("summary");
-        summary.textContent = "View saved roadmap";
-        const text = document.createElement("p");
-        roadmap.append(summary, text);
-        roadmap.addEventListener("toggle", () => {
-          if (roadmap.open && !text.firstChild) text.textContent = revision.roadmap;
-        });
-        preview.append(roadmap);
-      }
-    };
-    select.addEventListener("change", showRevision);
-    const record = activityTarget();
-    if (record?.goal === details.dataset.goal && record.kind === "revision") {
-      select.selectedIndex = revisions.findIndex((revision) => String(revision.revision) === record.target);
+      const fields = historyFields.filter(([key]) => previous
+        ? revisionValue(revision, key) !== revisionValue(previous, key) : revisionValue(revision, key));
+      const label = previous ? fields.map(([, name]) => name).join(", ") || "Ticket saved"
+        : revision.revision === 1 ? "Ticket opened" : "Earliest saved version";
+      const row = document.createElement("li");
+      const url = `#question/${encodeURIComponent(goalId)}/revision/${revision.revision}`;
+      row.innerHTML = `<details data-revision="${revision.revision}">
+        <summary class="site-disclosure">${siteChevron()}<span>${escape(label)}</span></summary>
+        <dl class="revision-fields"></dl></details>
+        <div class="comment-byline">${revision.saved_at ? `<a href="${url}"><time datetime="${escape(revision.saved_at)}">${escape(formatDate(revision.saved_at))}</time></a>` : `<a href="${url}">Version ${revision.revision}</a>`}
+        ${revision.editor_login ? githubProfile(revision.editor_login, { chip: true }) : ""}</div>`;
+      const details = row.querySelector("details");
+      details.addEventListener("toggle", () => {
+        const values = details.querySelector("dl");
+        if (!details.open || values.childElementCount) return;
+        for (const [key, name] of fields) {
+          const before = previous && revisionValue(previous, key);
+          const after = revisionValue(revision, key);
+          values.insertAdjacentHTML("beforeend", `<dt>${name}</dt><dd>${before ? `<del>${escape(before)}</del>` : ""}
+            ${after ? `<ins>${escape(after)}</ins>` : ""}</dd>`);
+        }
+      });
+      list.append(row);
     }
-    if (select.selectedIndex >= 0) showRevision();
-    else preview.textContent = "This ticket revision is unavailable.";
-    details.dataset.loaded = "ready";
+    const linked = activityTarget();
+    if (linked?.kind === "revision" && linked.goal === goalId) {
+      const row = list.querySelector(`details[data-revision="${CSS.escape(linked.target)}"]`);
+      if (row) {
+        row.open = true;
+        row.querySelector("summary").focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest" });
+      } else announce("This saved edit is unavailable.");
+    }
+    if (!revisions.length) list.innerHTML = "<li>No saved edits yet.</li>";
   } catch {
-    delete details.dataset.loaded;
-    list.textContent = "Revision history is unavailable. Reopen to retry.";
+    list.innerHTML = '<li>History could not load. <button class="text-button" data-action="retry-goals">Try again</button></li>';
   }
 }
 
@@ -1162,12 +1213,12 @@ function refreshGoalPipeline() {
 }
 
 function readingView(mode = view) {
-  return mode === "ticket" || mode === "roadmap";
+  return ["ticket", "roadmap", "history"].includes(mode);
 }
 
 function renderGoalReading() {
   const goal = goals.find(({ id }) => id === openGoal);
-  goalReading.setAttribute("aria-label", view === "roadmap" ? "Prompt and roadmap" : "Ticket discussion");
+  goalReading.setAttribute("aria-label", view === "roadmap" ? "Roadmap" : view === "history" ? "Ticket history" : "Ticket discussion");
   goalReading.setAttribute("aria-busy", String(goalFeedState === "loading"));
   if (!goal) {
     const notice = goalFeedState === "error"
@@ -1180,17 +1231,19 @@ function renderGoalReading() {
   const issue = isGithubIssue(goal.source_id);
   const roadmap = view === "roadmap" && !issue;
   const roadmapLink = `#roadmap/${encodeURIComponent(goal.id)}`;
-  document.title = `${goal.title}${roadmap ? " · Prompt and roadmap" : ""} · Physlib Arena`;
+  document.title = `${goal.title} · ${roadmap ? "Roadmap" : view === "history" ? "History" : "Discussion"} · Physlib Arena`;
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
   goalReading.innerHTML = roadmap ? roadmapArticle(goal, edit, id, roadmapLink) : `
     <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
-      <p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>
+      ${issue ? `<p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>` : ticketTabs(goal, view === "history" ? "history" : "discussion")}
       <header class="ticket-page-header">
         <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
         ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ""}
       </header>
-      ${goalDetails(goal)}
+      ${ticketProgress(goal)}
+      ${view === "history" && !issue ? '<section><h2>Edit history</h2><ol class="ticket-history"><li>Loading history…</li></ol></section>' : goalDetails(goal)}
     </article>`;
+  if (view === "history" && !issue) loadRevisionHistory(goalReading.querySelector(".ticket-history"), goal.id);
   if (issue) loadOpenIssue();
 }
 
@@ -1210,6 +1263,7 @@ function updateGoalWorkers(workers, { error = false, githubAssigned: assignments
     }
     goalPipelineDirty ||= goals.some((goal, index) => goalPipelineStatus(goal) !== previous[index]);
   }
+  refreshTicketProgress();
   if (!refreshGoalPipeline()) renderQueue();
 }
 
@@ -1397,9 +1451,9 @@ async function loadGoals() {
     const focusedListId = goalList.contains(document.activeElement) ? document.activeElement.id : null;
     renderGoals();
     if (focusedListId) document.getElementById(focusedListId)?.focus({ preventScroll: true });
-    const roadmap = roadmapTarget();
+    const page = ticketTarget();
     if (activityTarget()) scrollToActivityRecord();
-    else if (roadmap) scrollToRoadmap(roadmap);
+    else if (page?.kind === "roadmap") scrollToRoadmap(page);
     else if (view === "ticket" || (view === "priorities" && openGoal && needsInlineFocus && !focusedListId)) focusTicket(openGoal);
   } catch {
     goalFeedState = "error";
@@ -1426,7 +1480,7 @@ document.addEventListener("click", async (event) => {
     destination.hash = anchor.hash;
     destination.searchParams.delete("view");
     if (destination.href !== location.href) history.pushState(null, "", destination);
-    applyLocation({ focusDiscussion: anchor.hasAttribute("data-back-to-discussion") });
+    applyLocation();
     return;
   }
   const button = event.target.closest("button");
@@ -1620,6 +1674,11 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
+  if (action === "volunteer-agent") {
+    const goal = goals.find((item) => item.id === id);
+    if (goal && goalPipelineStatus(goal) === "queued" && available(goal) && canWrite()) return workerUI.connect(goal);
+    return;
+  }
   if (action === "copy-goal") {
     const goal = goals.find((item) => item.id === id);
     if (!goal?.queued || (button.dataset.queueFocus === "copy" && !available(goal))) return;
@@ -1657,7 +1716,7 @@ document.addEventListener("click", async (event) => {
       renderGoals();
     }
     document.getElementById(button.id)?.focus({ preventScroll: true });
-    announce(`${direction === 1 ? "Upvote" : "Downvote"} ${value ? "recorded" : "removed"}.`);
+    announce(kind === "direction" ? (value ? "Comment liked." : "Like removed.") : `${direction === 1 ? "Upvote" : "Downvote"} ${value ? "recorded" : "removed"}.`);
   } catch (error) {
     announce(error.message);
   } finally {
@@ -1687,17 +1746,6 @@ arenaWorkspace.addEventListener("input", (event) => {
 });
 
 goalList.addEventListener("focusout", () => setTimeout(refreshGoalPipeline, 0));
-
-goalReading.addEventListener("toggle", (event) => {
-  const brief = event.target;
-  if (brief.matches(".prompt-history")) {
-    if (brief.open) {
-      openHistories.add(brief.dataset.goal);
-      loadRevisionHistory(brief);
-    } else openHistories.delete(brief.dataset.goal);
-    return;
-  }
-}, true);
 
 function closeFilteredTicket() {
   if (view === "priorities" && location.hash.startsWith("#goal-")) {
@@ -1929,10 +1977,10 @@ function applyLocation({ focusDiscussion = false } = {}) {
   if (location.hash === "#demo-goal" && goals.length) openFormerDemo();
   const fragment = location.hash;
   const record = activityTarget(fragment);
-  const roadmap = roadmapTarget(fragment);
+  const page = ticketTarget(fragment);
   const boardAlreadyStarted = Boolean(workerUI);
   const requested = viewFromLocation();
-  openGoal = record?.goal ?? roadmap?.goal ?? (fragment.startsWith("#goal-") ? fragment.slice(6) : null);
+  openGoal = record?.goal ?? page?.goal ?? (fragment.startsWith("#goal-") ? fragment.slice(6) : null);
   if (openGoal) openSource = null;
   if (view !== requested) setView(requested);
   if ((requested === "priorities" || readingView()) && (previousView !== requested || previousGoal !== openGoal || record)) {
@@ -1948,8 +1996,8 @@ function applyLocation({ focusDiscussion = false } = {}) {
     if (boardAlreadyStarted && goalFeedState !== "loading") loadGoals();
     return;
   }
-  if (roadmap) scrollToRoadmap(roadmap);
-  else if (view === "ticket" || (requested === "priorities" && openGoal)) focusTicket(openGoal, focusDiscussion);
+  if (page?.kind === "roadmap") scrollToRoadmap(page);
+  else if (["ticket", "history"].includes(view) || (requested === "priorities" && openGoal)) focusTicket(openGoal, focusDiscussion);
   else if (fragment === "#goals" && previousGoal && previousView === "priorities") focusTicket(previousGoal);
   else if (fragment === "#goals" && readingView(previousView)) {
     (document.getElementById(`title-${previousGoal}`) ?? goalFilters).focus();

@@ -172,6 +172,46 @@ class RoadmapTests(unittest.TestCase):
         status, response = request("/api/directions", {"goal_id": goal_id, "text": "Comment", "padding": "x" * 16_384})
         self.assertEqual((status, response["error"]), (400, "Invalid request size."))
 
+    def test_comment_likes_are_reversible_and_independent_of_ticket_votes(self):
+        board = Board(self.database)
+        goal_id = board.propose("owner", "Ticket", "Physics", "Prompt", "")
+        comment_id = board.add_direction("author", goal_id, "Discuss the prompt")
+        with closing(board.connect()) as conn, conn:
+            conn.executemany("INSERT INTO votes (kind, target_id, voter, value) VALUES (?, ?, ?, ?)", [
+                ("direction", comment_id, "old-like", 1), ("direction", comment_id, "old-downvote", -1),
+                ("goal", goal_id, "old-downvote", -1),
+            ])
+        def counts(ticket):
+            comment, = ticket["directions"]
+            return ticket["votes"], comment["likes"], comment["liked"]
+
+        self.assertEqual(counts(board.get("old-downvote")["goals"][0]), (-1, 1, False))
+        self.assertEqual(counts(board.get("old-like")["goals"][0]), (-1, 1, True))
+        request = self.request_client(board)
+        for value, expected in [(1, (2, True)), (1, (2, True)), (0, (1, False)), (0, (1, False))]:
+            status, response = request("/api/vote", {"kind": "direction", "id": comment_id, "value": value})
+            self.assertEqual(status, 200, response)
+            self.assertEqual(counts(response["goals"][0]), (-1, *expected))
+        status, response = request("/api/vote", {"kind": "direction", "id": comment_id, "value": -1})
+        self.assertEqual((status, response["error"]), (400, "Choose whether to like this comment."))
+        _, response = request("/api/board")
+        self.assertEqual(counts(response["goals"][0]), (-1, 1, False))
+
+    def test_native_ticket_cannot_be_created_or_saved_without_its_prompt(self):
+        board = Board(self.database)
+        request = self.request_client(board)
+        fields = {"title": "Ticket", "category": "Physics", "description": "  ", "evidence": "",
+                  "roadmap": "Check the limiting case."}
+        status, response = request("/api/goals", fields)
+        self.assertEqual((status, response["error"]), (400, "Enter prompt."))
+        status, response = request("/api/goals", {**fields, "description": "Find the limit."})
+        self.assertEqual(status, 200, response)
+        goal_id = response["created"]
+        status, response = request("/api/goals/edit", {**fields, "id": goal_id, "revision": 1})
+        self.assertEqual((status, response["error"]), (400, "Enter prompt."))
+        revision, = board.revisions(goal_id)
+        self.assertEqual(revision["description"], "Find the limit.")
+
     def test_public_read_only_mode_keeps_roadmap_and_comment_write_gates(self):
         board = Board(self.database)
         goal_id = board.propose("owner", "Ticket", "Physics", "Prompt", "Check", roadmap="Saved roadmap")

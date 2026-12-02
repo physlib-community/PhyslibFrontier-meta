@@ -104,11 +104,11 @@ def checked_text(value: str, name: str, limit: int, *, optional: bool = False) -
     return value
 
 
-def goal_fields(title: str, category: str, description: str, evidence: str) -> tuple[str, str, str, str]:
+def goal_fields(title: str, category: str, description: str, evidence: str, *, source_backed: bool) -> tuple[str, str, str, str]:
     return (
         checked_text(title, 'Goal title', 160),
         checked_text(category, 'Category', 64),
-        checked_text(description, 'Description', 2500, optional=True),
+        checked_text(description, 'Prompt', 2500, optional=source_backed),
         checked_text(evidence, 'Evidence', 2500, optional=True),
     )
 
@@ -244,6 +244,8 @@ class Board:
                     GROUP_CONCAT(DISTINCT verified_voter_logins.login) AS upvoter_logins
                 FROM votes LEFT JOIN verified_voter_logins
                     ON votes.kind = 'goal' AND votes.value = 1 AND votes.voter = verified_voter_logins.voter
+                -- Only positive legacy comment votes represent likes.
+                WHERE votes.kind = 'goal' OR votes.value = 1
                 GROUP BY kind, target_id
             ''', (voter,)).fetchall()
             tallies = {
@@ -258,6 +260,7 @@ class Board:
             directions = {}
             for row in conn.execute('SELECT * FROM directions ORDER BY rowid'):
                 can_edit = voter is not None and row['author_voter'] == voter
+                reactions = tallies.get(('direction', row['id']), no_votes)
                 directions.setdefault(row['goal_id'], []).append({
                     'id': row['id'],
                     'text': row['text'],
@@ -269,7 +272,9 @@ class Board:
                     'kind': row['kind'],
                     'can_edit': can_edit,
                     'can_delete': can_edit,
-                    **tallies.get(('direction', row['id']), no_votes),
+                    'likes': reactions['votes'],
+                    'liked': reactions['voted'],
+                    **reactions,
                 })
             goals = []
             for row in conn.execute('''
@@ -378,6 +383,8 @@ class Board:
     def vote(self, voter: str, kind: str, id: str, voted: int | bool, *, voter_login: str | None = None) -> dict:
         voter = checked_text(voter, 'Voter', 128)
         id = checked_text(id, 'Vote target', 128)
+        if kind == 'direction' and (type(voted) not in (int, bool) or voted not in (0, 1)):
+            raise ValueError('Choose whether to like this comment.')
         if kind not in ('goal', 'direction') or type(voted) not in (int, bool) or voted not in (-1, 0, 1):
             raise ValueError('Choose an upvote, downvote, or no vote for a goal or comment.')
         value = int(voted)
@@ -398,8 +405,14 @@ class Board:
                     record_upvoter(conn, voter, voter_login)
             else:
                 conn.execute('DELETE FROM votes WHERE kind = ? AND target_id = ? AND voter = ?', (kind, id, voter))
-            total = conn.execute('SELECT COALESCE(SUM(value), 0) FROM votes WHERE kind = ? AND target_id = ?', (kind, id)).fetchone()[0]
-        return {'id': id, 'votes': total, 'vote': value, 'voted': value == 1}
+            total = conn.execute('''
+                SELECT COALESCE(SUM(value), 0) FROM votes
+                WHERE kind = ? AND target_id = ? AND (kind = 'goal' OR value = 1)
+            ''', (kind, id)).fetchone()[0]
+        result = {'id': id, 'votes': total, 'vote': value, 'voted': value == 1}
+        if kind == 'direction':
+            result.update(likes=total, liked=value == 1)
+        return result
 
     @staticmethod
     def _source_goal(conn: sqlite3.Connection, source_id: str) -> sqlite3.Row | None:
@@ -470,7 +483,7 @@ class Board:
                 roadmap: str = '', goal_type: str | None = None) -> str:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
-        fields = goal_fields(title, category, description, evidence)
+        fields = goal_fields(title, category, description, evidence, source_backed=issue is not None or source is not None)
         roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS, optional=True)
         if goal_type is not None and goal_type not in NATIVE_GOAL_TYPES:
             raise ValueError('Choose a valid goal type.')
@@ -518,7 +531,6 @@ class Board:
                   editor_login: str | None = None, roadmap: str | None = None) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
-        fields = goal_fields(title, category, description, evidence)
         if roadmap is not None:
             roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS, optional=True)
         check_revision(revision)
@@ -529,6 +541,7 @@ class Board:
             current = conn.execute('SELECT * FROM goals WHERE id = ?', (goal_id,)).fetchone()
             if current is None:
                 raise KeyError(goal_id)
+            fields = goal_fields(title, category, description, evidence, source_backed=bool(current['source_id']))
             is_queued = bool(current['queued'])
             next_queued = is_queued if queued is None else queued
             if current['author_voter'] != voter:
