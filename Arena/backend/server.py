@@ -32,6 +32,8 @@ STATIC = {
     "/home-studies.css": ("home-studies.css", "text/css"),
     "/home-library.svg": ("home-library.svg", "image/svg+xml"),
     "/splash-waves.css": ("splash-waves.css", "text/css"),
+    "/splash-ripple.css": ("splash-ripple.css", "text/css"),
+    "/splash-ripple.js": ("splash-ripple.js", "text/javascript"),
     "/waves.webp": ("waves.webp", "image/webp"),
     "/roadmap-light.webp": ("roadmap-light.webp", "image/webp"),
     "/roadmap-dark.webp": ("roadmap-dark.webp", "image/webp"),

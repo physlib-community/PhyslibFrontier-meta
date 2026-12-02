@@ -1,21 +1,39 @@
 import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=1";
 import { createTicketPickers } from "./issue-picker.js?v=17";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=7";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=8";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=15";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
+const splash = document.querySelector("#arena-splash");
 if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
-  const splash = document.querySelector("#arena-splash");
   splash.dataset.home = homeVariant;
   const study = splash.querySelector(`.splash-${homeVariant}`);
   if (study) {
     splash.querySelector(".arena-splash-globe").hidden = true;
     study.hidden = false;
     if (homeVariant === "library") study.querySelector("img").src = "home-library.svg?v=1";
+  }
+} else if (homeVariant !== "corner") {
+  const ripple = splash.querySelector("[data-splash-travelling-ripple]");
+  if (ripple) {
+    import("./splash-ripple.js?v=1").then(({ initSplashRipple }) => {
+      const globe = splash.querySelector(".arena-splash-globe");
+      splash.dataset.home = "ripple";
+      globe.hidden = true;
+      ripple.hidden = false;
+      try {
+        initSplashRipple(ripple);
+      } catch (error) {
+        delete splash.dataset.home;
+        ripple.hidden = true;
+        globe.hidden = false;
+        throw error;
+      }
+    }).catch(error => console.error("Could not display the homepage ripple.", error));
   }
 }
 const goalList = document.querySelector("#goal-list");

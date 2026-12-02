@@ -186,7 +186,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     if (stage === "queued") summary = "Available for an agent to claim.";
     const showState = state && !current.length && feedState === "ready";
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
-      ${showState || (anySample && !mixed) ? `<div class="history-entry result-context">${showState ? `<span class="site-tag">${state}</span>${summary ? `<span>${summary}</span>` : ""}` : ""}${anySample && !mixed ? "<span>Sample activity</span>" : ""}</div>` : ""}
+      ${showState || (anySample && !mixed) ? `<div class="history-entry result-context">${showState ? `<span class="filter-chip status-chip">${state}</span>${summary ? `<span>${summary}</span>` : ""}` : ""}${anySample && !mixed ? "<span>Sample activity</span>" : ""}</div>` : ""}
       ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
       ${log.length ? `<ul class="result-log" aria-label="Activity log">${log.map(row => logRow(row, mixed)).join("")}</ul>` : ""}
       ${forms.join("")}`;
