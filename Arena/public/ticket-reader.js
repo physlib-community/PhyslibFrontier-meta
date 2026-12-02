@@ -1,4 +1,4 @@
-import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js";
+import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
 import { createTicketDiscussion } from "./ticket-discussion.js?v=3";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
 
@@ -41,12 +41,12 @@ export function createTicketReader(root, {
 
   function seededRoadmap(goal) {
     if (!Object.hasOwn(previewRoadmaps, goal.id)) return null;
-    const { approach, alternative, tasks, review, source } = previewRoadmaps[goal.id];
+    const { approach, tasks, review, source } = previewRoadmaps[goal.id];
     if (goal.roadmap !== fixtureSteps(tasks)) return null;
     const href = `#roadmap/${encodeURIComponent(goal.id)}`;
     const url = sourceURL(source.url);
     return [
-      { title: "", body: `<h3>Approach</h3><p>${escape(approach)}</p><p><strong>Alternative approach</strong> ${escape(alternative)}</p>` },
+      { title: "", body: `<h3>Approach</h3><p>${escape(approach)}</p>` },
       ...tasks.map(({ title, depends, output }, index) => ({
         title: `${index + 1}. ${title}`, level: 1, step: true,
         body: `<p>${escape(output)}</p>${depends.length ? `<p class="roadmap-dependencies">Depends on ${depends.length === 1 ? "task" : "tasks"} ${depends.map((number) => `<a href="${href}/${number}">${number}</a>`).join(", ")}</p>` : ""}`

@@ -1,6 +1,5 @@
 const fields = [
   {key: "approach", label: "Approach", heading: "Approach", rows: 3, hint: "Which method will you use, and why?"},
-  {key: "alternative", label: "Alternative approach (optional)", heading: "Alternative approach", rows: 2, hint: "Another route or a useful cross-check."},
   {key: "steps", label: "Numbered steps", heading: "Steps", rows: 6, hint: "1. Identify the inputs.\n2. Use them in the calculation."},
   {key: "criteria", label: "Review criteria", heading: "Acceptance criteria", rows: 3, hint: "What should a reviewer reproduce or compare?"},
 ];
@@ -18,9 +17,9 @@ function canonicalText(values) {
 }
 
 export function startRoadmapEditor(raw = "", fixture) {
-  const values = {approach: "", alternative: "", steps: "", criteria: ""};
+  const values = {approach: "", steps: "", criteria: ""};
   if (raw && fixture && raw === fixtureSteps(fixture.tasks)) {
-    Object.assign(values, {approach: fixture.approach, alternative: fixture.alternative, steps: raw, criteria: fixture.review});
+    Object.assign(values, {approach: fixture.approach, steps: raw, criteria: fixture.review});
   } else if (raw) {
     // Only split layouts our form could have written. Other Markdown stays one editable document.
     if (/^ {0,3}(`{3,}|~{3,})/m.test(raw)) return null;

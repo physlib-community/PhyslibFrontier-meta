@@ -7,7 +7,7 @@ test("fixture editor preserves original numbered text until a roadmap field chan
   for (const fixture of Object.values(previewRoadmaps)) {
     const original = fixtureSteps(fixture.tasks);
     const editor = startRoadmapEditor(original, fixture);
-    assert.deepEqual(editor.values, {approach: fixture.approach, alternative: fixture.alternative, steps: original, criteria: fixture.review});
+    assert.deepEqual(editor.values, {approach: fixture.approach, steps: original, criteria: fixture.review});
     assert.equal(roadmapText(editor), original);
     editor.values.criteria += "\nCheck the units.";
     const saved = roadmapText(editor);
@@ -25,7 +25,7 @@ test("blank fields write no placeholder text or headings", () => {
 });
 
 test("unrecognized Markdown stays raw, including tabs, arbitrary headings and fenced examples", () => {
-  for (const raw of ["A plain plan\r\n\t1. A step", "# Steps\n1. Model\n\n# Appendix\nText", "# Approach\n```md\n\n# Steps\nLiteral\n```"]) {
+  for (const raw of ["# Alternative approach\nPreserve this existing text.", "A plain plan\r\n\t1. A step", "# Steps\n1. Model\n\n# Appendix\nText", "# Approach\n```md\n\n# Steps\nLiteral\n```"]) {
     assert.equal(startRoadmapEditor(raw), null);
   }
 });

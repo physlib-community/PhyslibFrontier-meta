@@ -1,10 +1,10 @@
-import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js";
+import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=1";
 import { createTicketPickers } from "./issue-picker.js?v=17";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=6";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=13";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=14";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
