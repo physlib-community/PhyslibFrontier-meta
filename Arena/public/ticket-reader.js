@@ -1,5 +1,5 @@
 import { createTicketDiscussion } from "./ticket-discussion.js?v=3";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);

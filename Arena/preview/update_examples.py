@@ -1,4 +1,4 @@
-"""Refresh only the three published Arena fixtures. Read canonical fixture JSON from stdin."""
+"""Refresh known Arena fixtures and insert new sample tickets. Read fixture JSON from stdin."""
 import argparse
 from contextlib import closing
 from datetime import datetime, timezone
@@ -9,8 +9,8 @@ import sqlite3
 import sys
 from uuid import NAMESPACE_URL, uuid5
 
-from seed import (ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, add_example_claim,
-                  check_example_artifact, roadmap_text, sample_owner)
+from seed import (ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, QUEUE_EXAMPLES, add_example_claim,
+                  check_example_artifact, insert_queue_example, roadmap_text, sample_owner)
 from board import dispatch_fields
 
 
@@ -139,7 +139,7 @@ def update_ticket(conn, key, ticket):
 
 
 def update(database, roadmaps, *, apply=False):
-    require(set(roadmaps) == set(PUBLISHED), "fixture data", "expected the three published fixture IDs")
+    require(set(roadmaps) == set(PUBLISHED).union(QUEUE_EXAMPLES), "fixture data", "unexpected fixture IDs")
     check_example_artifact()
     database = database.resolve()
     worker_database = database.with_name(f"{database.stem}-workers.sqlite3")
@@ -157,6 +157,9 @@ def update(database, roadmaps, *, apply=False):
         if not any(row["name"] == "sample_editor" for row in conn.execute("PRAGMA table_info(goal_revisions)")):
             conn.execute("ALTER TABLE goal_revisions ADD COLUMN sample_editor TEXT")
         summary = [update_ticket(conn, key, roadmaps[key]) for key in PUBLISHED]
+        for key in QUEUE_EXAMPLES:
+            inserted = insert_queue_example(conn, key, roadmaps[key])
+            summary.append(f"{key}: " + ("added queued ticket" if inserted else "sample ticket already present"))
         goal = conn.execute("SELECT * FROM goals WHERE id = ?", (EXAMPLE_GOAL,)).fetchone()
         added = add_example_claim(conn, dispatch_fields(goal), schema="worker_store")
         summary.append(f"{EXAMPLE_GOAL}: " + ("one evidence-ready example claim" if added else "example claim already present"))

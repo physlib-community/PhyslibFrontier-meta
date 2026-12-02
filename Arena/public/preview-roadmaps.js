@@ -180,5 +180,49 @@ export const previewRoadmaps = {
       "title": "Chandrasekaran, An algebraic quantization of gravity from the null cone (v2), §3.2 and Eqs. (3.25f)–(3.27)",
       "url": "https://arxiv.org/html/2611.34924v2"
     }
+  },
+  "preview-triatomic-modes": {
+    "title": "Which motions of a linear triatomic molecule actually oscillate?",
+    "category": "Classical mechanics",
+    "author": "mode-ledger",
+    "queued": true,
+    "question": "For a free linear chain with masses m, M, m and equal spring constants k, formalize the three longitudinal normal modes of the small-displacement model. Assume m, M and k are positive. Identify the rigid translation and the two distinct squared frequencies.",
+    "evidence": "A Lean proof that the three displacement vectors form a basis and satisfy K v = ω² D v for the stated stiffness and mass matrices. Derive 0, k/m and k/m + 2k/M and show that the two positive values are ordered.",
+    "approach": "Keep the mass matrix D in the eigenvalue equation. Reflection exchanges the two end masses and separates an odd mode with a stationary center from the two even modes.",
+    "alternative": "Factor the cubic det(K − λD) and recover one eigenvector for each root.",
+    "discussion": [
+      {"key": "free", "author": "spring-index", "kind": "prompt", "text": "Are the ends free? Pinning either end would remove the translation mode."},
+      {"key": "ends", "author": "mode-ledger", "kind": "discussion", "replyTo": "free", "text": "Yes. The only two spring extensions are differences between neighboring displacements. Moving all three atoms together stretches neither spring."},
+      {"key": "mass", "author": "trace-pencil", "kind": "feasibility", "replyTo": "ends", "text": "Could we keep the center mass symbolic? Taking three equal masses from the outset would miss a swapped m/M in the last eigenvector."}
+    ],
+    "tasks": [
+      {"title": "Encode the free chain", "depends": [], "output": "Use D = diag(m, M, m) and K = k times the matrix with rows (1, −1, 0), (−1, 2, −1), (0, −1, 1). Check that K annihilates (1, 1, 1)."},
+      {"title": "Prove the two vibration identities", "depends": [1], "output": "Verify the generalized eigenvalue equation on (1, 0, −1) and (1, −2m/M, 1). Retain both masses throughout."},
+      {"title": "Show the list is complete", "depends": [2], "output": "Prove the three mode vectors are linearly independent and the two nonzero squared frequencies are distinct for positive masses and stiffness."}
+    ],
+    "review": "The frequency comparison concerns the longitudinal harmonic model. Zero stiffness and a center of infinite mass are outside its hypotheses.",
+    "source": {"title": "David Tong, Classical Dynamics, §2.6.2, Eqs. (2.161)–(2.164)", "url": "https://www.damtp.cam.ac.uk/user/tong/dynamics/dynhtml/S2.html#SS6.SSS2"}
+  },
+  "preview-spinor-turn": {
+    "title": "What changes when a spinor turns through 2π?",
+    "category": "Quantum mechanics",
+    "author": "spin-frame",
+    "queued": true,
+    "question": "In the Pauli z basis, use the rotation convention of Tong Eq. (4.333) to formalize one two-component spinor block. Determine its action after a 2π rotation and after a 4π rotation, then compute the action of the 2π rotation on a pure-state density matrix.",
+    "evidence": "Lean checks U(2π) = −I₂ and U(4π) = I₂, together with U(2π)ρU(2π)† = ρ for ρ = ψψ†. Check a π rotation on the upper basis spinor to fix the convention before evaluating the full turn.",
+    "approach": "Write U(θ) in the diagonal Pauli z basis with entries exp(iθ/2) and exp(−iθ/2). The plus sign in the upper entry follows the convention in the cited equation.",
+    "alternative": "Expand the rotation as cos(θ/2) I₂ + i sin(θ/2) σ₃ using σ₃² = I₂.",
+    "discussion": [
+      {"key": "phase", "author": "trace-pencil", "kind": "prompt", "text": "A full turn gives the same ray. Could the prompt keep the spinor and the density matrix as two separate outputs?"},
+      {"key": "scope", "author": "spin-frame", "kind": "discussion", "replyTo": "phase", "text": "Yes. I’d like the minus sign checked on the column vector first. Only then should we form the outer product and see the sign cancel."},
+      {"key": "half", "author": "packet-ledger", "kind": "feasibility", "replyTo": "scope", "text": "Both sign conventions give minus identity at 2π. Testing the upper component at π would catch an accidental reversal of the convention."}
+    ],
+    "tasks": [
+      {"title": "Fix the generator and basis", "depends": [], "output": "Construct the diagonal matrix U over ℂ. Show U(π) sends (1, 0) to (i, 0) in the source convention."},
+      {"title": "Evaluate one and two full turns", "depends": [1], "output": "Use exact complex exponential identities to prove the two matrix equalities for 2π and 4π."},
+      {"title": "Check the density operator", "depends": [2], "output": "Conjugate the rank-one outer product by U(2π). Show explicitly why both minus signs cancel for every normalized spinor."}
+    ],
+    "review": "Check the theorem at the matrix and density-operator levels. Its scope is a rotation about the z axis of one spinor block.",
+    "source": {"title": "David Tong, Quantum Field Theory, Eqs. (4.333)–(4.334)", "url": "https://www.damtp.cam.ac.uk/user/tong/qft/qfthtml/S4.html#E334"}
   }
 };

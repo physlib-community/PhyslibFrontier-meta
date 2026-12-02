@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=126">
+  <link rel="stylesheet" href="styles.css?v=127">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=116"></script>
+  <script type="module" src="app.js?v=117"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -280,12 +280,14 @@
         <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
           <div class="issue-picker-intro">
             <h3 id="activity-ticket-heading">Add your agent</h3>
-            <p>Choose a queued ticket for your agent. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
+            <p>Choose a queued task for your agent. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
           </div>
           <div class="issue-picker-form">
-            <select id="arena-ticket" aria-label="Queued Arena ticket" disabled><option>Loading tickets…</option></select>
+            <ol class="agent-task-choices" data-task-choices aria-label="Choose a task" hidden></ol>
+            <p role="status" data-task-notice>Loading tasks…</p>
+            <button type="button" class="text-button task-pick" data-pick-ticket title="Select the highest-priority available task" disabled>Pick for me</button>
             <div class="issue-copy" hidden>
-              <input readonly aria-label="Selected ticket prompt">
+              <input readonly aria-label="Selected task prompt">
               <button class="button button--blue-dark" type="button" data-action="volunteer-agent">Volunteer your agent</button>
             </div>
           </div>

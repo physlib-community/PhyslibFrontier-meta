@@ -1,11 +1,13 @@
 """Build an isolated read-only preview fixture in a new directory."""
 import argparse
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from time import time
+from uuid import NAMESPACE_URL, uuid5
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from board import ARENA_SEED_AUTHOR, Board
@@ -14,6 +16,7 @@ from workers import ACTIVE_STATUSES, ONLINE_SECONDS, Workers
 
 
 EXAMPLE_GOAL = "preview-compactification"
+QUEUE_EXAMPLES = ("preview-triatomic-modes", "preview-spinor-turn")
 EXAMPLE_OWNER = "character-loom"
 LEGACY_SUMMARY = "Example submission: standalone Lean checks the character projection and the asymmetric test. Ready for human review."
 EXAMPLE_REPORT = {
@@ -113,6 +116,37 @@ def add_comment(board, goal_id, comment, ids):
     )
 
 
+def insert_queue_example(conn, key, ticket):
+    """Add an unclaimed sample in one transaction, leaving established tickets untouched."""
+    owner = sample_owner(ticket["author"])
+    existing = conn.execute("SELECT author_voter, author_login, source_id, source_workspace FROM goals WHERE id = ?",
+                            (key,)).fetchone()
+    if existing:
+        if tuple(existing) != (owner, None, None, 0):
+            raise ValueError(f"{key}: reserved sample ID belongs to another ticket.")
+        return False
+    conn.execute("""
+        INSERT INTO goals (id, title, category, description, evidence, roadmap, source_label, source_url,
+                           goal_type, author_voter, queued)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'established-results', ?, 1)
+    """, (key, ticket["title"], ticket["category"], ticket["question"], ticket["evidence"],
+          roadmap_text(ticket["tasks"]), ticket["source"]["title"], ticket["source"]["url"], owner))
+    Board._save_revision(conn, key, None)
+    conn.execute("UPDATE goal_revisions SET sample_editor = ? WHERE goal_id = ? AND revision = 1",
+                 (ticket["author"], key))
+    ids = {}
+    for comment in ticket["discussion"]:
+        parent = ids[comment["replyTo"]] if "replyTo" in comment else None
+        comment_id = "direction-" + uuid5(NAMESPACE_URL, f"physlib-arena-fixture:{key}:{comment['key']}").hex
+        conn.execute("""
+            INSERT INTO directions (id, goal_id, text, author_voter, kind, reply_to, question_revision, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+        """, (comment_id, key, comment["text"], sample_owner(comment["author"]), comment["kind"],
+              parent, datetime.now(timezone.utc).isoformat()))
+        ids[comment["key"]] = comment_id
+    return True
+
+
 def seed(directory, roadmaps):
     if EXAMPLE_GOAL in roadmaps:
         check_example_artifact()
@@ -120,6 +154,10 @@ def seed(directory, roadmaps):
     board = Board(directory / "board.sqlite3")
     workers = Workers(directory / "board-workers.sqlite3")
     for key, ticket in roadmaps.items():
+        if key in QUEUE_EXAMPLES:
+            with closing(board.connect()) as conn, conn:
+                insert_queue_example(conn, key, ticket)
+            continue
         owner = sample_owner(ticket["author"])
         with closing(board.connect()) as conn, conn:
             conn.execute("""

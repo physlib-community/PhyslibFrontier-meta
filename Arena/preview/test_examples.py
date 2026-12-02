@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from seed import ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, LEGACY_SUMMARY, Workers, add_example_claim, seed
+from seed import ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, LEGACY_SUMMARY, QUEUE_EXAMPLES, Workers, add_example_claim, seed
 import update_examples as migration
 
 
@@ -40,6 +40,20 @@ class FixtureUpdateTest(unittest.TestCase):
             self.assertTrue(any(directions[d["reply_to"]]["reply_to"] for d in directions.values() if d["reply_to"]))
         self.check_revisions(latest=2)
         self.check_claim(2)
+        self.check_available_queue()
+
+    def check_available_queue(self):
+        native = {goal["id"]: goal for goal in self.board.get()["goals"] if not goal["source_id"]}
+        assigned = {worker["goal_id"] for worker in self.workers.get()["workers"]
+                    if worker["online"] or worker["status"] == "evidence-ready"}
+        for key in ("preview-amps", *QUEUE_EXAMPLES):
+            with self.subTest(key=key):
+                self.assertTrue(native[key]["queued"])
+                self.assertNotIn(key, assigned)
+                brief = self.board.dispatchable_goal(key, revision=native[key]["revision"])
+                self.assertEqual(brief["description"], self.roadmaps[key]["question"])
+                self.assertIn("1. ", brief["roadmap"])
+                self.assertEqual(brief["source"]["url"], self.roadmaps[key]["source"]["url"])
 
     def test_existing_sample_report_updates_its_single_event(self):
         goal = self.board.dispatchable_goal(EXAMPLE_GOAL, revision=2)
@@ -58,7 +72,8 @@ class FixtureUpdateTest(unittest.TestCase):
                 editors = conn.execute("""
                     SELECT revision, sample_editor, editor_login FROM goal_revisions WHERE goal_id = ? ORDER BY revision
                 """, (key,))
-                self.assertEqual([tuple(row) for row in editors], [(r, ticket["author"], None) for r in range(1, latest + 1)])
+                count = 1 if key in QUEUE_EXAMPLES else latest
+                self.assertEqual([tuple(row) for row in editors], [(r, ticket["author"], None) for r in range(1, count + 1)])
             real = conn.execute("SELECT sample_editor FROM goal_revisions WHERE goal_id = 'real-ticket'").fetchone()
             if real:
                 self.assertIsNone(real["sample_editor"])
@@ -85,6 +100,11 @@ class FixtureUpdateTest(unittest.TestCase):
         published = {}
         with closing(self.board.connect()) as conn, conn:
             for key, ticket in self.roadmaps.items():
+                if key in QUEUE_EXAMPLES:
+                    for table in ("directions", "goal_revisions"):
+                        conn.execute(f"DELETE FROM {table} WHERE goal_id = ?", (key,))
+                    conn.execute("DELETE FROM goals WHERE id = ?", (key,))
+                    continue
                 for row, comment in reversed(list(zip(conn.execute(
                     "SELECT id FROM directions WHERE goal_id = ? ORDER BY rowid", (key,),
                 ), ticket["discussion"], strict=True))):
@@ -150,7 +170,7 @@ class FixtureUpdateTest(unittest.TestCase):
                        source_id, issue_number, queued, saved_at, editor_login
                 FROM goal_revisions WHERE revision <= 2 ORDER BY goal_id, revision
             """)
-            return [tuple(row) for row in rows]
+            return [tuple(row) for row in rows if row["goal_id"] not in QUEUE_EXAMPLES]
 
     def test_update_preserves_existing_records_and_is_repeatable(self):
         published = self.legacy_board()
@@ -173,6 +193,7 @@ class FixtureUpdateTest(unittest.TestCase):
             self.assertEqual(self.original_worker_rows(), preserved_workers)
         self.check_claim(3)
         self.check_revisions(latest=3)
+        self.check_available_queue()
         self.assertEqual(prior_revisions, self.prior_revisions())
         self.assertEqual(before_comment, self.real_comment_fields())
         for row in before:
@@ -181,7 +202,7 @@ class FixtureUpdateTest(unittest.TestCase):
         for goal in self.board.get()["goals"]:
             if goal["id"] == "real-ticket":
                 continue
-            self.assertEqual(goal["revision"], 3)
+            self.assertEqual(goal["revision"], 1 if goal["id"] in QUEUE_EXAMPLES else 3)
             self.assertEqual(goal["queued"], self.roadmaps[goal["id"]]["queued"])
             directions = {d["id"]: d for d in goal["directions"]}
             self.assertTrue(any(directions[d["reply_to"]]["reply_to"] for d in directions.values() if d["reply_to"]))
@@ -199,6 +220,17 @@ class FixtureUpdateTest(unittest.TestCase):
         with patch.dict(migration.PUBLISHED, published, clear=True), self.assertRaisesRegex(ValueError, "published comment"):
             migration.update(self.board.database, self.roadmaps, apply=True)
         self.assertEqual(self.dump(), before)
+
+    def test_new_sample_cannot_replace_a_real_ticket_with_the_same_id(self):
+        with patch.dict(migration.PUBLISHED, self.legacy_board(), clear=True):
+            with closing(self.board.connect()) as conn, conn:
+                conn.execute("INSERT INTO goals (id, title, category, description, evidence, author_voter, author_login) "
+                             "VALUES (?, 'Existing', 'Physics', 'A real task', '', 'voter', 'other-account')",
+                             (QUEUE_EXAMPLES[-1],))
+            before = self.dump()
+            with self.assertRaisesRegex(ValueError, "reserved sample ID"):
+                migration.update(self.board.database, self.roadmaps, apply=True)
+            self.assertEqual(self.dump(), before)
 
     def test_refresh_corrects_only_known_synthetic_commenter_on_revision_three(self):
         comment_id = migration.WILSON_CONVENTIONS_ID

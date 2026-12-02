@@ -567,6 +567,7 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 }
 @media (max-width: 22rem) {
   .arena-header-inner { padding-inline: .75rem; }
+  .arena-splash-hero { --splash-gutter: .75rem; }
 }
 .timeline-control { padding: 10px 12px 8px; margin-bottom: 13px; border: 1px solid var(--border); border-radius: var(--radius); }
 .timeline-heading select { margin-right: 7px; }
@@ -616,6 +617,11 @@ a.contributor-task { color: var(--accent); }
 .issue-picker h3 { font-size: 15px; font-weight: 640; letter-spacing: -.015em; }
 .issue-picker p { margin-top: 3px; color: var(--muted); font-size: 13px; }
 .issue-picker-form { display: grid; gap: 8px; min-width: 0; }
+.agent-task-choices { display: grid; gap: 2px; max-height: 18rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.agent-task-choices label { display: flex; align-items: baseline; gap: .5rem; padding: .375rem .5rem; border-radius: var(--radius); color: var(--foreground); font-size: var(--goal-body-size); cursor: pointer; }
+.agent-task-choices label:has(input:checked) { background: var(--control-default); color: var(--accent); }
+.agent-task-choices input { flex: none; margin: 0; accent-color: var(--accent); }
+.task-pick { justify-self: start; }
 .issue-picker select { min-width: 0; width: 100%; min-height: 34px; }
 .issue-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .issue-copy input { min-width: 0; flex: 1 1 200px; height: 34px; font-family: var(--mono); font-size: 11px; }

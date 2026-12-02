@@ -1,8 +1,8 @@
-import { initActivityTickets } from "./issue-picker.js?v=12";
+import { initActivityTickets } from "./issue-picker.js?v=13";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=4";
 import { initGlobe } from "./globe.js?v=11";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=8";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=9";
 import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");
@@ -46,6 +46,8 @@ const researchGoals = new Map([
   ["null-cone-quantization", { subjects: ["relativity", "high-energy-theory"], folders: ["Relativity"] }],
   ["preview-amps", { goal_types: ["established-results"], subjects: ["relativity", "quantum-physics"], folders: ["Relativity", "QuantumInfo"] }],
   ["preview-compactification", { goal_types: ["established-results"], subjects: ["high-energy-theory", "phenomenology"], folders: ["Particles", "StringTheory"] }],
+  ["preview-triatomic-modes", { goal_types: ["established-results"], subjects: ["physics"], folders: ["ClassicalMechanics"] }],
+  ["preview-spinor-turn", { goal_types: ["established-results"], subjects: ["quantum-physics"], folders: ["QuantumMechanics"] }],
   ["preview-null-cone", { goal_types: ["established-results"], subjects: ["relativity"], folders: ["Relativity"] }],
 ]);
 const subjectByCategory = new Map([
@@ -887,7 +889,7 @@ function renderQueue(groups = queueGroups()) {
   if (view === "work") {
     const nativeTickets = claimable.filter((goal) => !goal.source_id && goalPipelineStatus(goal) === "queued");
     updateActivityTickets(nativeTickets, {
-      message: ready ? "No tickets are waiting for an agent." : queueMessage,
+      message: ready ? "No tasks are waiting for an agent." : queueMessage,
     });
   }
   const upstreamMessage = githubAssignmentState === "loading" ? "Checking GitHub assignments…" :
