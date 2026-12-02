@@ -74,6 +74,7 @@ html { scroll-padding-top: 66px; }
 }
 @media print { .prototype-label { display: none; } }
 .arena-main { padding-top: 43px; padding-bottom: 56px; min-height: 70vh; }
+body[data-view="splash"] > [data-physlib-footer] { display: none; }
 #arena-splash { padding-block: clamp(1.25rem, 4svh, 2.75rem); min-height: 0; }
 .arena-splash-hero {
   position: relative;
@@ -115,7 +116,6 @@ html { scroll-padding-top: 66px; }
   text-wrap: balance;
 }
 .arena-splash-hero p {
-  max-width: 34ch;
   margin: 0 0 .35rem;
   font-size: clamp(1rem, 1.85vw, 1.16rem);
   line-height: 1.55;
@@ -140,6 +140,14 @@ html { scroll-padding-top: 66px; }
   background: url("roadmap-light.webp") center / contain no-repeat;
 }
 [data-theme="dark"] .arena-splash-globe::before { background-image: url("roadmap-dark.webp"); }
+@media (min-width: 75rem) {
+  #arena-splash:is([data-home="library"], [data-home="proof"], [data-home="waves"]) .arena-splash-hero {
+    grid-template-columns: minmax(max-content, .94fr) minmax(0, 1.06fr);
+  }
+}
+@media (max-width: 680px) and (max-height: 44rem) {
+  #arena-splash[data-home="proof"] { padding-block: .5rem; }
+}
 @media (min-width: 681px) and (max-width: 850px) {
   .arena-splash-hero { min-height: clamp(26rem, 68svh, 34rem); }
   #arena-splash:not([data-home]) .arena-splash-hero { min-height: clamp(24rem, 53vw, 28rem); }
