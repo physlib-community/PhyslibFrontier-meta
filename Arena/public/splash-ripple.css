@@ -1,5 +1,6 @@
 #arena-splash[data-home="ripple"] .arena-splash-hero {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  border-color: transparent;
 }
 
 #arena-splash[data-home="ripple"] .arena-splash-hero::before { content: none; }
