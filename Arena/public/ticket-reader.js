@@ -166,19 +166,26 @@ export function createTicketReader(root, {
     return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Submitted work", "results")}${link("Discussion", "discussion")}</ul></nav>`;
   }
 
-  function ticketActions(goal, view, issue, page, record) {
+  function ticketActions(goal, view, issue, page, record, { readOnly, signInToEdit, edit }) {
     const onHistoryList = view === "history" && !page?.from && !record;
     const back = view === "history" && goal
       ? `<a href="#roadmap/${encodeURIComponent(goal.id)}"><span aria-hidden="true">←</span> Prompt and Roadmap</a>`
       : '<a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>';
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
-    return `<nav class="ticket-actions" aria-label="Ticket actions">${back}${history}</nav>`;
+    let editAction = "";
+    if (goal && !issue && !edit) {
+      const reason = readOnly ? "Editing is unavailable in this read-only Arena." :
+        !signInToEdit && !editable(goal) ? "You do not have permission to edit this ticket." : "";
+      const label = reason || (signInToEdit ? "Sign in to edit the current ticket" : "Edit the current ticket");
+      editAction = `<button type="button" class="ticket-edit-link" data-action="edit-ticket" data-edit-field="ticket" data-id="${escape(goal.id)}" title="${label}"${reason ? " disabled" : ""}>Edit</button>`;
+    }
+    return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editAction}${history}</span></nav>`;
   }
 
   function roadmapArticle(goal, edit, id, readOnly, details, actions) {
     const href = `#roadmap/${encodeURIComponent(goal.id)}`;
-    const promptEdit = edit?.field === "description" ? edit : null;
+    const promptEdit = edit && edit.field !== "roadmap" ? edit : null;
     const roadmapEdit = edit?.field === "roadmap" ? edit : null;
     const parts = roadmapEdit || !goal.roadmap?.trim() ? [] : seededRoadmap(goal) ?? authoredRoadmap(goal.roadmap);
     const sections = parts.filter((part) => part.title);
@@ -238,6 +245,7 @@ export function createTicketReader(root, {
       <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
       <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
       <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
+      ${edit.field === "ticket" ? `<label>Roadmap <textarea name="roadmap" maxlength="1000000" rows="14">${escape(edit.roadmap || "")}</textarea></label>` : ""}
       <p class="form-note" role="status">${escape(edit.error)}</p>
       <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
         <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
@@ -383,13 +391,13 @@ export function createTicketReader(root, {
     }
   }
 
-  function render({ goal, issue, view, goalFeedState, readOnly, edit, page, record, details, metadata }) {
+  function render({ goal, issue, view, goalFeedState, readOnly, signInToEdit, edit, page, record, details, metadata }) {
     const history = view === "history" && !issue;
     const roadmap = !issue && !history;
     const label = roadmap ? "Roadmap" : history ? "History" : "Discussion";
     root.setAttribute("aria-label", `Ticket ${label.toLowerCase()}`);
     root.setAttribute("aria-busy", String(goalFeedState === "loading"));
-    const actions = ticketActions(goal, view, issue, page, record);
+    const actions = ticketActions(goal, view, issue, page, record, { readOnly, signInToEdit, edit });
     if (!goal) {
       const notice = goalFeedState === "error"
         ? 'This ticket could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button>'
@@ -414,7 +422,7 @@ export function createTicketReader(root, {
       </article>`;
     progressMarkup = history ? "" : ticketProgress(goal, { readOnly, edit });
     root.innerHTML = `<div class="ticket-layout">
-      ${roadmap ? `<aside class="page-editorial-sidebar ticket-sidebar">${ticketNavigation(goal, view, page)}</aside>` : ""}
+      ${!issue ? `<aside class="page-editorial-sidebar ticket-sidebar">${ticketNavigation(goal, view, page)}</aside>` : ""}
       ${history ? "" : `<aside class="ticket-status" aria-label="Ticket status">${progressMarkup}</aside>`}${article}</div>`;
     if (history) loadRevisionHistory(root.querySelector("[data-history-reader]"), goal.id, page, record);
   }

@@ -1,8 +1,8 @@
 import { initActivityTickets } from "./issue-picker.js?v=12";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=3";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=4";
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=7";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=8";
 import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");
@@ -973,6 +973,7 @@ function renderGoalReading() {
   const issue = goal && isGithubIssue(goal.source_id);
   ticketReader.render({
     goal, issue, view, goalFeedState, readOnly: readOnly(),
+    signInToEdit: !access.allowed && Boolean(access.sign_in),
     edit: inlineEdit?.id === goal?.id ? inlineEdit : null,
     page: ticketTarget(), record: activityTarget(),
     details: goal && (view !== "history" || issue) ? goalDetails(goal) : "",
@@ -1427,6 +1428,17 @@ document.addEventListener("click", async (event) => {
     } finally {
       mutating = button.disabled = false;
     }
+    return;
+  }
+  if (action === "edit-ticket") {
+    if (readOnly() || !canWrite()) return;
+    const goal = goals.find((item) => item.id === id);
+    if (!goal || !editable(goal)) return;
+    if (view === "history") {
+      history.pushState(null, "", `#roadmap/${encodeURIComponent(id)}`);
+      applyLocation();
+    }
+    editInPlace(goal, "", "", "ticket");
     return;
   }
   if (action === "edit-goal") {

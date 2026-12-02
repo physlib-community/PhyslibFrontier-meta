@@ -63,7 +63,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
 
   function refresh(goal, workers, readOnly) {
     const region = root.querySelector("[data-result-submissions]");
-    if (!region || !goal) return;
+    if (!goal) return;
     const current = [];
     const earlier = [];
     for (const worker of workers) {
@@ -81,6 +81,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
         location.replace(root.querySelector('[data-roadmap-section="steps"]').hash);
       }
     }
+    if (!region) return;
     const html = hasSubmissions ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">Submitted work</h2>
       ${current.map(worker => submission(goal, worker, readOnly, false)).join("")}
       ${earlier.length ? `<h3>Earlier submissions</h3>${earlier.map(worker => submission(goal, worker, readOnly, true)).join("")}` : ""}` : "";

@@ -58,22 +58,24 @@ html { scroll-padding-top: 66px; }
 [data-theme="dark"] .arena-theme:hover { background: #27272a; }
 .arena-theme svg { width: 20px; height: 20px; }
 .arena-main { padding-top: 43px; padding-bottom: 56px; min-height: 70vh; }
-#arena-splash { padding-block: 0; min-height: 0; }
+#arena-splash { width: 100%; padding: 0; min-height: 0; }
 .arena-splash-hero {
+  --splash-gutter: 1.25rem;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, .97fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  min-height: clamp(29rem, 38vw, 35rem);
+  min-height: max(29rem, 74svh);
   overflow: hidden;
-  border-bottom: 1px solid var(--border);
   background: var(--background);
 }
+@media (min-width: 40rem) { .arena-splash-hero { --splash-gutter: 2rem; } }
 .arena-splash-copy {
   display: grid;
   justify-items: start;
   align-content: center;
   gap: 1rem;
   padding-block: 2.6rem;
+  margin-inline-start: max(var(--splash-gutter), calc((100vw - var(--site-max-width)) / 2 + var(--splash-gutter)));
 }
 .arena-splash-hero h1 {
   max-width: 14ch;
@@ -99,7 +101,8 @@ html { scroll-padding-top: 66px; }
 }
 .arena-splash-crop {
   position: absolute;
-  inset: 0 -8% 3rem 0;
+  inset: 0;
+  container-type: size;
   overflow: hidden;
   pointer-events: none;
   mask-image: linear-gradient(to right, transparent, #000 5%, #000 99%);
@@ -107,25 +110,25 @@ html { scroll-padding-top: 66px; }
 .arena-splash-crop::before {
   content: "";
   position: absolute;
-  top: -21%;
-  left: 0;
-  height: 142%;
+  top: 50%;
+  left: 66%;
+  width: max(155cqh, 130cqw);
   aspect-ratio: 1;
+  transform: translate(-50%, -50%);
   background: url("roadmap-light.webp") center / contain no-repeat;
 }
 [data-theme="dark"] .arena-splash-crop::before { background-image: url("roadmap-dark.webp"); }
 @media (min-width: 681px) and (max-width: 850px) {
-  .arena-splash-hero { min-height: 25rem; }
   .arena-splash-hero h1 { font-size: clamp(2.2rem, 5vw, 3rem); }
 }
 @media (max-width: 680px) {
   .arena-splash-hero { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
-  .arena-splash-copy { gap: .8rem; padding: 3rem 0 0; }
+  .arena-splash-copy { gap: .8rem; padding: 3rem 0 0; margin-inline: var(--splash-gutter); }
   .arena-splash-hero h1 { max-width: none; font-size: clamp(2.1rem, 8.5vw, 3.4rem); }
   .arena-splash-hero p { max-width: 32ch; }
-  .arena-splash-globe { height: 17rem; margin-top: 1.2rem; }
-  .arena-splash-crop { inset: 0 0 3.2rem; mask-image: linear-gradient(to bottom, transparent, #000 7%); }
-  .arena-splash-crop::before { top: -40%; left: 50%; height: 240%; transform: translateX(-50%); }
+  .arena-splash-globe { height: clamp(17rem, 38svh, 23rem); margin-top: 1.2rem; }
+  .arena-splash-crop { mask-image: linear-gradient(to bottom, transparent, #000 7%); }
+  .arena-splash-crop::before { left: 50%; width: max(205cqh, 150cqw); }
 }
 
 .arena-intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; padding-bottom: 21px; border-bottom: 1px solid var(--border); }
@@ -220,7 +223,9 @@ html { scroll-padding-top: 66px; }
 .ticket-sidebar nav { position: static; max-height: calc(100vh - 6rem); padding: 0; }
 .ticket-status { grid-area: status; }
 .ticket-layout .draft-heading:has(> h1) { margin-bottom: 1rem; }
-.ticket-history-link { color: var(--accent); font-size: var(--goal-body-size); text-decoration: underline; text-underline-offset: .15em; }
+.ticket-edit-link { padding: 0; border: 0; background: none; font: inherit; }
+.ticket-edit-link:disabled { color: var(--muted); text-decoration: none; }
+.ticket-edit-link, .ticket-history-link { color: var(--accent); font-size: var(--goal-body-size); text-decoration: underline; text-underline-offset: .15em; }
 .ticket-heading { display: grid; justify-items: start; gap: .5rem; }
 .ticket-opener { display: flex; align-items: center; gap: .375rem; color: var(--muted); font-size: var(--goal-meta-size); }
 .ticket-stages { display: grid; margin: 0; padding: 0; list-style: none; }
