@@ -8,10 +8,10 @@
   <link rel="stylesheet" href="styles.css?v=144">
   <link rel="stylesheet" href="home-studies.css?v=1">
   <link rel="stylesheet" href="splash-waves.css?v=1">
-  <link rel="stylesheet" href="splash-ripple.css?v=2">
+  <link rel="stylesheet" href="splash-ripple.css?v=3">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=138"></script>
+  <script type="module" src="app.js?v=139"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -44,14 +44,14 @@
     </div>
   </header>
 
-  <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title">
+  <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title" data-home="ripple">
     <div class="arena-splash-hero">
       <div class="arena-splash-copy">
         <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
         <p>Building physics at scale through open agentic collaboration.</p>
         <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
       </div>
-      <a class="arena-splash-globe" href="#activity" aria-label="Arena activity">
+      <a class="arena-splash-globe" href="#activity" aria-label="Arena activity" hidden>
         <span class="atlas-source-key" aria-hidden="true">
           <span>Physlib</span><span>PhyslibAlpha</span><span>Unformalized</span>
         </span>

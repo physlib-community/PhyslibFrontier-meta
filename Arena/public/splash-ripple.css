@@ -3,7 +3,9 @@
   border-color: transparent;
 }
 
-#arena-splash[data-home="ripple"] .arena-splash-hero::before { content: none; }
+#arena-splash[data-home="ripple"] .arena-splash-hero:has(.splash-travelling-ripple:not([hidden]))::before {
+  content: none;
+}
 
 .splash-travelling-ripple {
   position: absolute;

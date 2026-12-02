@@ -9,31 +9,28 @@ import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./w
 
 const homeVariant = new URLSearchParams(location.search).get("home");
 const splash = document.querySelector("#arena-splash");
-if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
+const splashGlobe = splash.querySelector(".arena-splash-globe");
+if (homeVariant === "corner") {
+  delete splash.dataset.home;
+  splashGlobe.hidden = false;
+} else if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
   splash.dataset.home = homeVariant;
   const study = splash.querySelector(`.splash-${homeVariant}`);
+  splashGlobe.hidden = Boolean(study);
   if (study) {
-    splash.querySelector(".arena-splash-globe").hidden = true;
     study.hidden = false;
     if (homeVariant === "library") study.querySelector("img").src = "home-library.svg?v=1";
   }
-} else if (homeVariant !== "corner") {
+} else {
   const ripple = splash.querySelector("[data-splash-travelling-ripple]");
   if (ripple) {
-    import("./splash-ripple.js?v=6").then(({ initSplashRipple }) => {
-      const globe = splash.querySelector(".arena-splash-globe");
-      splash.dataset.home = "ripple";
-      globe.hidden = true;
+    import("./splash-ripple.js?v=7").then(({ initSplashRipple }) => {
       ripple.hidden = false;
-      try {
-        initSplashRipple(ripple);
-      } catch (error) {
-        delete splash.dataset.home;
-        ripple.hidden = true;
-        globe.hidden = false;
-        throw error;
-      }
-    }).catch(error => console.error("Could not display the homepage ripple.", error));
+      initSplashRipple(ripple);
+    }).catch(error => {
+      ripple.hidden = true;
+      console.error("Could not display the homepage ripple.", error);
+    });
   }
 }
 const goalList = document.querySelector("#goal-list");
