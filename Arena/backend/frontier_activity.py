@@ -148,6 +148,7 @@ class FrontierLibrary:
         self.path = path
         self.lock = Lock()
         self.next_refresh = 0
+        self.pull_file_cache = {}
         self.refreshing = False
         self.state = {"state": "loading", "commits": []}
 
@@ -161,6 +162,45 @@ class FrontierLibrary:
     def fetch(self, suffix=""):
         return read_github_json(f"https://api.github.com/repos/{self.repository}{suffix}",
                                 "PhyslibFrontierArena")
+
+    def pull_requests(self, cutoff):
+        # GitHub's pull list has no path filter. Inspect changed Lean files before
+        # attributing a contribution to this library (including mixed PRs).
+        pulls, limited = self.fetch("/pulls?state=all&sort=updated&direction=desc&per_page=30")
+        records = []
+        cache = {}
+        for pull in pulls:
+            number = pull["number"]
+            merged = pull.get("merged_at")
+            when = timestamp(merged or pull.get("updated_at"))
+            if not isinstance(number, int) or not when or when < cutoff:
+                continue
+            if not merged and pull["state"] != "open":
+                continue
+            login = (pull.get("user") or {}).get("login")
+            if not login:
+                continue
+            key = (number, pull.get("updated_at"))
+            if key in self.pull_file_cache:
+                files, has_more = self.pull_file_cache[key]
+            else:
+                files, has_more = self.fetch(f"/pulls/{number}/files?per_page=100")
+            cache[key] = files, has_more
+            limited |= has_more
+            scoped = [f for f in files if f["filename"].endswith(".lean")
+                      and (f["filename"] == self.path or f["filename"].startswith(self.path + "/"))]
+            if not scoped:
+                continue
+            folders = sorted({f["filename"][len(self.path):].strip("/").split("/")[0].removesuffix(".lean")
+                              for f in scoped} - {""})
+            records.append({"number": number, "title": pull["title"], "author": login,
+                            "date": when.astimezone(timezone.utc).isoformat(),
+                            "state": "merged" if merged else "draft" if pull.get("draft") else "open",
+                            "folders": folders,
+                            "additions": None if has_more else sum(f["additions"] for f in scoped),
+                            "url": f"https://github.com/{self.repository}/pull/{number}"})
+        self.pull_file_cache = cache
+        return records, limited
 
     def refresh(self):
         try:
@@ -195,7 +235,9 @@ class FrontierLibrary:
                 items.append({"kind": "commit", "title": message or sha[:7], "login": author,
                               "date": when.astimezone(timezone.utc).isoformat(),
                               "evidence_url": f"{repository_url}/commit/{sha}"})
+            pulls, pulls_limited = self.pull_requests(timestamp(since))
             state = {"state": "ready", "commits": items, "limited": more,
+                     "pulls": pulls, "pulls_limited": pulls_limited,
                      "repository": self.repository, "path": self.path,
                      "repository_url": repository_url, "checked_at": datetime.now(timezone.utc).isoformat()}
         except UnavailableLibrary:
@@ -207,5 +249,5 @@ class FrontierLibrary:
                 state = {**self.state, "state": "stale" if self.state.get("checked_at") else "unavailable"}
         with self.lock:
             self.state = state
-            self.next_refresh = monotonic() + (300 if state["state"] == "ready" else 60)
+            self.next_refresh = monotonic() + (1800 if state["state"] == "ready" else 300)
             self.refreshing = False

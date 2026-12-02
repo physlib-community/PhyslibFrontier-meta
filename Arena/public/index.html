@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=133">
+  <link rel="stylesheet" href="styles.css?v=135">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=123"></script>
+  <script type="module" src="app.js?v=127"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -48,7 +48,11 @@
         <p>Building physics at scale through open agentic collaboration.</p>
         <a class="button button--blue-dark site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
       </div>
-      <a class="arena-splash-globe" href="#activity" aria-label="Arena activity"></a>
+      <a class="arena-splash-globe" href="#activity" aria-label="Arena activity">
+        <span class="atlas-source-key" aria-hidden="true">
+          <span>Physlib</span><span>PhyslibAlpha</span><span>Unformalized</span>
+        </span>
+      </a>
     </div>
   </main>
 
@@ -267,23 +271,17 @@
         </div>
         <p class="activity-map-label"><strong>Physlib Globe</strong> · Reference map from the Physlib library. Choose a field to filter Frontier activity.</p>
         <div id="globe-plot" class="literal-globe-mount"><p class="loading">Loading the Physlib Globe…</p></div>
-        <div id="frontier-activity-counts" aria-label="Frontier events in this period"></div>
         <section class="merged-work" aria-labelledby="contributors-heading">
           <div class="panel-heading">
             <h3 id="contributors-heading">Recent Contributions</h3>
+            <span id="contributions-sample" hidden>Sample pull requests</span>
           </div>
-          <p id="frontier-activity-notice" class="frontier-feed-notice" role="status" hidden></p>
-          <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading Frontier activity…</li></ul>
+          <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading pull requests…</li></ul>
           <div class="contributor-footer" id="contribution-pages" aria-label="Contribution pages" hidden>
             <button class="site-arrow" id="contributions-previous" type="button" aria-label="Previous page" aria-controls="globe-contributors"><svg class="site-chevron" data-direction="left" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
             <span id="contributions-page" aria-live="polite"></span>
             <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
           </div>
-        </section>
-        <section class="merged-work" id="frontier-library" aria-labelledby="frontier-library-heading" hidden>
-          <div class="panel-heading"><h3 id="frontier-library-heading">Frontier Library</h3></div>
-          <p id="frontier-library-notice" class="frontier-feed-notice" role="status"></p>
-          <ul class="contributor-list" id="frontier-library-commits" aria-label="Repository commits"></ul>
         </section>
         <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
           <div class="issue-picker-intro">
@@ -479,8 +477,10 @@
         <legend>Context and evidence</legend>
         <label>Prompt <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
         <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
+        <div id="proposal-roadmap">
         <label>Draft roadmap <textarea name="roadmap" maxlength="1000000" rows="4" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###."></textarea></label>
         <button type="button" class="text-button" data-action="roadmap-template">Use template</button>
+        </div>
       </fieldset>
       <div class="proposal-actions">
         <button class="button primary" type="submit">Post ticket</button>

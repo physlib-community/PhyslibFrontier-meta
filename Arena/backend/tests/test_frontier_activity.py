@@ -124,6 +124,16 @@ class LibrarySourceTests(unittest.TestCase):
         source = FrontierLibrary("fixture/frontier:Frontier")
 
         def fetch(suffix=""):
+            if suffix.startswith("/pulls?"):
+                date = datetime.now(timezone.utc).isoformat()
+                return ([{"number": n, "state": "open", "updated_at": date, "draft": n == 4,
+                          "merged_at": date if n == 2 else None, "title": f"Pull {n}",
+                          "user": {"login": "fixture-author"}} for n in range(1, 5)], False)
+            if suffix.startswith("/pulls/"):
+                number = int(suffix.split("/")[2])
+                folder = "Outside" if number == 3 else "Frontier/Mechanics"
+                return ([{"filename": folder + "/Example.lean", "additions": 31},
+                         {"filename": "Docs/note.md", "additions": 20}], number == 4)
             if suffix.startswith("/commits?path=Frontier&since="):
                 return ([{"sha": sha, "commit": {"committer": {"date": "2026-11-01T01:00:00Z"},
                                                  "message": "Add lemma\nDetails"},
@@ -138,6 +148,13 @@ class LibrarySourceTests(unittest.TestCase):
         commit, = state["commits"]
         self.assertEqual(commit["evidence_url"], f"https://github.com/fixture/frontier/commit/{sha}")
         self.assertEqual(commit["title"], "Add lemma")
+
+        self.assertEqual([p["state"] for p in state["pulls"]], ["open", "merged", "draft"])
+        first, _, partial = state["pulls"]
+        self.assertEqual(first["url"], "https://github.com/fixture/frontier/pull/1")
+        self.assertEqual((first["folders"], first["additions"]), (["Mechanics"], 31))
+        self.assertIsNone(partial["additions"])
+        self.assertTrue(state["pulls_limited"])
 
         sample[""] = ({"visibility": "private", "full_name": "fixture/frontier"}, False)
         source.refresh()

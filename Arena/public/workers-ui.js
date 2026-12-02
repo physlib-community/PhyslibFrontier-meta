@@ -1,5 +1,11 @@
 export const agentGuideURL = new URL("agent-guide.txt", location.href).href;
 
+export function revisionBriefURL(goal) {
+  const url = new URL(`briefs/${encodeURIComponent(goal.id)}.txt`, location.href);
+  url.searchParams.set("revision", goal.revision);
+  return url.href;
+}
+
 export function promptWithRoadmap(goal) {
   const roadmap = new URL(`./#roadmap/${encodeURIComponent(goal.id)}/steps`, location.href);
   return `${goal.description}\n\nRoadmap: ${roadmap.href}`;
@@ -12,6 +18,7 @@ function connectionBrief(goal, invite) {
     goal.source_id ? invite.brief ?? goal.brief : promptWithRoadmap(goal),
     "",
     `Claim ${JSON.stringify(goal.title)}${revision}.`,
+    `Saved brief: ${revisionBriefURL(goal)}`,
     `Agent guide: ${agentGuideURL}`,
     `Python client: ${new URL("arena-agent.py", agentGuideURL).href}`,
     "",

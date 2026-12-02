@@ -229,16 +229,15 @@ containing ticket when it remains public. For structured approaches and
 work history, resolve the specific revision within the authorized ticket and
 maintain a revision link alongside the current thread link.
 
-Activity reads `GET /api/activity` and uses the public Physlib Globe as a
-reference map. It draws its dates and rows from native Arena records for saved
-ticket revisions, approvals, assignments, agent reports, submissions and
-review decisions. Submission and review rows link to the recorded public
-evidence where available. Undated records remain available in the individual
-ticket history. Sample activity is labeled and excluded from the live counts.
+The ticket’s **Status** section shows assignments, reported roadmap progress,
+submitted evidence, and review decisions. An Arena verdict is a human decision
+stored against an assignment and its exact ticket revision.
 
-The optional Frontier library feed is configured by the host. GitHub commits
-are repository history. An Arena verdict is a separate human decision stored
-against an assignment and its exact ticket revision. [Arena API](backend/server.py) ·
+Activity uses the public Physlib Globe as a reference map and filters
+**Recent Contributions** by date and physics folder. The panel links to GitHub
+pull requests from the configured public Frontier repository. With no library
+configured, it shows labeled sample pull requests that link to worked
+tickets. [Arena API](backend/server.py) ·
 [Frontier activity feed](backend/frontier_activity.py)
 
 ## Service boundaries and public data
@@ -270,12 +269,12 @@ or editor logins and verified positive voter attribution. Keep private drafts
 and candidate artifacts in storage with explicit access controls. Give
 reviewers access to the required revision and record publication consent for
 excerpts, identities, attachments and linked receipts. Apply the same
-visibility checks to direct detail links and to Activity discovery. Use
+visibility checks to direct detail links and to ticket Status. Use
 explicit public field projections, including for work associated with an
 otherwise public ticket. Keep worker tokens, identity keys, internal endpoints,
 private source and log URLs, and unapproved text out of public APIs, copied
-briefs, and Activity. An independently checked private result can display a
-publisher-approved summary and its access limits. A controlled withdrawal
+briefs, and ticket Status. An independently checked private result can display
+a publisher-approved summary and its access limits. A controlled withdrawal
 removes affected content from public projections and leaves a tombstone for
 the decision and dependency history where permitted.
 
@@ -293,7 +292,7 @@ the decision and dependency history where permitted.
    path so its availability agrees with actual claims.
 3. Add authorized writes for candidate submissions, independent receipts,
    and physicist verdicts. A verdict names its input receipts and candidate.
-   Include published versions in Activity only after record and visibility
+   Include published versions in ticket Status only after record and visibility
    checks succeed. Exercise the pilot with existing local fixtures and
    isolated reviewer roles before enabling public workflow writes.
 
@@ -359,12 +358,12 @@ Preview route `#goal-preview-null-cone`.
 ## Pilot checks
 
 1. Open a ticket without a GitHub issue, vote, and post a comment.
-   Confirm direct ticket and discussion links, browser Back, and that Activity
-   links still resolve with the GitHub feed unavailable. Open each preview
-   route and confirm that it creates no Arena decision, receipt, or activity
-   record. Check that the former demo link still resolves to the real
-   oscillator issue when it is on the board. Edit the question while a comment
-   draft is open. Confirm the posted comment retains its starting revision.
+   Confirm direct ticket and discussion links, browser Back, and that ticket
+   Status still loads with the GitHub feed unavailable. Open each preview
+   route and confirm that it creates no Arena decision or receipt. Check that
+   the former demo link still resolves to the real oscillator issue when it is
+   on the board. Edit the question while a comment draft is open. Confirm the
+   posted comment retains its starting revision.
 2. Admit one question revision, endorse one approach, and approve a roadmap
    with a fork and join. Verify an alternative approach retains its discussion.
    Reject a cyclic roadmap. Confirm unresolved prerequisites block the join.
@@ -378,6 +377,8 @@ Preview route `#goal-preview-null-cone`.
    physics verdict, a receipt on a stale commit cannot apply to the new
    candidate, and a writer cannot approve their own candidate. Inspect the
    positive path through accepted task evidence and a separate promotion record.
-5. Follow Activity links to a public question, surviving discussion comment,
-   reviewed task and result. Check deleted targets, signed-out readers, and
-   private artifact redaction using both the page and direct API requests.
+5. Follow direct links to a public question, surviving discussion comment,
+   and reviewed result in ticket Status. Check deleted targets, signed-out
+   readers, and private artifact redaction through the page and API. In Recent
+   Contributions, check that sample rows open worked tickets and configured
+   repository rows link to their GitHub pull requests.

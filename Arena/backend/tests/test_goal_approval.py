@@ -217,7 +217,7 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(status, 200, response)
             self.assertEqual(response["goals"][0]["approval"], approval)
             self.assertEqual(response["goals"][0]["upvoters"], [PARTICIPANT[1]])
-            self.assertEqual(request(brief_path + "?revision=1")[0], 409)
+            self.assertEqual(request(brief_path + "?revision=1"), (200, draft["brief"]))
             self.assertEqual(request(brief_path + "?revision=2"), (200, approved["brief"]))
             self.assertEqual(request("/api/workers/invite", {"goal_id": goal_id}, cookie=participant)[0], 400)
             status, pending = request("/api/workers/invite", {**invite, "revision": 2}, cookie=participant)

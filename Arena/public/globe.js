@@ -1,3 +1,5 @@
+import { sampleLibraryPRs, sampleLibraryThrough } from "./sample-library-prs.js?v=2";
+
 const DAY = 86_400_000;
 const PAGE_SIZE = 8;
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -5,60 +7,27 @@ const monthAndDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "n
 const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dayNumber = (value) => Math.floor(Date.parse(value) / DAY);
 
-const kinds = {
-  task: ["Ticket proposed", ""],
-  revision: ["Ticket revised", ""],
-  queued: ["Queued", ""],
-  approval: ["Approved for agents", "success"],
-  claim: ["Agent assigned", ""],
-  report: ["Agent report", ""],
-  submission: ["Evidence submitted", "accent"],
-  verdict: ["Review recorded", ""],
-};
-const reviewLabels = {
-  accept: ["Accepted", "success"],
-  "request-changes": ["Changes requested", "accent"],
-  reopen: ["Review reopened", ""],
-};
-const reportLabels = {
-  blocked: ["Agent blocked", ""],
-  done: ["Assignment ended", ""],
-  "evidence-ready": ["Report without evidence", ""],
-};
-
-function safeLink(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
+const ACTIVITY_BARS = 18;
+const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""] };
+function age(date, now) {
+  const seconds = Math.max(0, Math.floor((now - date) / 1000));
+  if (seconds < 5) return "Just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-function evidenceLabel(href) {
-  const { hostname, pathname } = new URL(href);
-  if (hostname === "github.com") {
-    if (/^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(pathname)) return "Pull request ↗";
-    if (/^\/[^/]+\/[^/]+\/commit\/[0-9a-f]{7,40}\/?$/i.test(pathname)) return "Commit ↗";
-  }
-  return "Evidence ↗";
-}
-
-export function initGlobe({ request, escape, activityFolders }) {
+export function initGlobe({ request, escape, sampleAvatar }) {
   const plot = document.querySelector("#globe-plot");
   const date = document.querySelector("#globe-date");
   const dateLabel = document.querySelector("#timeline-date");
   const period = document.querySelector("#globe-window");
   const latest = document.querySelector("#timeline-latest");
   const ticks = document.querySelector("#timeline-ticks");
-  const counts = document.querySelector("#frontier-activity-counts");
   const eventList = document.querySelector("#globe-contributors");
   const heading = document.querySelector("#contributors-heading");
-  const notice = document.querySelector("#frontier-activity-notice");
-  const libraryPanel = document.querySelector("#frontier-library");
-  const libraryNotice = document.querySelector("#frontier-library-notice");
-  const libraryList = document.querySelector("#frontier-library-commits");
+  const sampleLabel = document.querySelector("#contributions-sample");
   const pages = document.querySelector("#contribution-pages");
   const previousPage = document.querySelector("#contributions-previous");
   const nextPage = document.querySelector("#contributions-next");
@@ -74,8 +43,8 @@ export function initGlobe({ request, escape, activityFolders }) {
   let loading = false;
   const rendered = new WeakMap();
 
-  function inSubject(event) {
-    return !subject || activityFolders(event).includes(subject);
+  function inSubject(pr) {
+    return !subject || pr.folders?.includes(subject);
   }
 
   function setMarkup(element, html) {
@@ -101,92 +70,84 @@ export function initGlobe({ request, escape, activityFolders }) {
     }).join(""));
   }
 
-  function renderCounts(events) {
-    const totals = new Map();
-    let samples = 0;
-    for (const event of events) {
-      if (event.sample) samples++;
-      else totals.set(event.kind, (totals.get(event.kind) ?? 0) + 1);
+  function recordContribution(people, item, status, { start, end }) {
+    const date = Date.parse(item.date);
+    if (!item.author || item.author === "GitHub" || !Number.isInteger(item.number) || !(date >= start && date < end)) return;
+    const key = item.author.toLowerCase();
+    const person = people.get(key) ?? { name: item.author, latest: 0, prs: new Map() };
+    const previous = person.prs.get(item.number);
+    if (previous?.status === "merged" && status !== "merged") return;
+    if (date >= (previous?.date ?? 0)) {
+      person.prs.set(item.number, { date, status, additions: item.additions });
     }
-    const registered = [["task", "Tickets"], ["claim", "Assignments"], ["report", "Reports"], ["submission", "Submissions"], ["verdict", "Reviews"]];
-    setMarkup(counts, registered.map(([kind, label]) =>
-      `<span class="site-tag">${label} <strong>${feed ? totals.get(kind) ?? 0 : "—"}</strong></span>`).join("") +
-      (samples ? `<span class="site-tag" title="${samples} sample events">${samples} sample events</span>` : ""));
+    if (date > person.latest || (date === person.latest && status === "merged")) {
+      Object.assign(person, {
+        latest: date, status, latestAdditions: item.additions,
+        taskTitle: item.title, taskUrl: item.url,
+      });
+    }
+    people.set(key, person);
   }
 
-  function eventRow(event) {
-    const goal = encodeURIComponent(event.goal_id);
-    const href = event.kind === "task" ? `#goal-${goal}` :
-      event.kind === "revision" ? `#question/${goal}/revision/${event.revision}` : `#roadmap/${goal}/status`;
-    const [label, tone] = (event.kind === "verdict" ? reviewLabels[event.detail] :
-      event.kind === "report" ? reportLabels[event.detail] : null) ?? kinds[event.kind];
-    const login = !event.sample && /^[a-z\d][a-z\d-]{0,38}$/i.test(event.login ?? "") ? event.login : null;
-    const name = event.name || event.login;
-    const description = login && event.name && event.name !== login ? `${event.name} · ${login}` : name;
-    const avatar = login ? `<img src="https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=52" loading="lazy" alt="">` :
-      `<span class="contributor-avatar" aria-hidden="true">${escape(Array.from(name || "A")[0].toUpperCase())}</span>`;
-    const evidence = safeLink(event.evidence_url);
-    const steps = Number.isInteger(event.completed_steps) && event.total_steps > 0
-      ? `${event.completed_steps} of ${event.total_steps} roadmap steps complete` : "";
-    const summary = [steps, event.summary].filter(Boolean).join(" · ");
-    return `<li class="contributor">
-      ${avatar}
-      <div class="frontier-event-entry">
-        <a class="contributor-task" href="${escape(href)}">${escape(event.title)}</a>
-        <span class="frontier-event-byline">${description ? `${escape(description)} · ` : ""}Revision ${event.revision}</span>
-      </div>
-      <span class="frontier-event-tags"><span class="site-tag contributor-kind${tone ? ` site-tag-${tone}` : ""}">${label}</span>
-        ${event.sample ? '<span class="site-tag">Sample</span>' : ""}</span>
-      <time class="contributor-count" datetime="${escape(event.date)}" title="${escape(fullTime.format(Date.parse(event.date)))}">${monthAndDay.format(Date.parse(event.date))}</time>
-      ${summary || evidence ? `<div class="frontier-event-evidence">
-        ${summary ? `<span>${escape(summary)}</span>` : ""}
-        ${evidence ? `<a href="${escape(evidence)}" rel="noreferrer">${evidenceLabel(evidence)}</a>` : ""}
-      </div>` : ""}
-    </li>`;
+  function contributorSpark({ name, prs, latestAdditions }, { day, start, end }, allPulls, sample) {
+    if (!prs) return "";
+    const span = Math.max(1, end - start);
+    const bins = Array(ACTIVITY_BARS).fill(0);
+    let total = 0;
+    for (const { date } of prs.values()) {
+      if (date < start || date >= end) continue;
+      bins[Math.floor((date - start) * bins.length / span)] += 1;
+      total += 1;
+    }
+    const max = Math.max(1, ...bins);
+    const label = `${total} ${total === 1 ? "PR" : "PRs"} recorded in this chart’s dates`;
+    const title = `${label}. ${fullDate.formatRange(new Date(start), new Date(day * DAY))}`;
+    const bars = bins.map(count => `<i${count ? "" : ' class="idle"'} style="--activity:${count ? Math.max(14, Math.round(100 * count / max)) : 0}%" aria-hidden="true"></i>`).join("");
+    const mergedLines = allPulls.filter(pr => pr.state === "merged" && pr.author === name && dayNumber(pr.date) <= day);
+    const knownLines = (sample || mergedLines.length > 0) && mergedLines.every(pr => Number.isInteger(pr.additions));
+    const periodTotal = knownLines ? `<span class="contributor-total" title="Lines added in recorded merged PRs through this date">${mergedLines.reduce((total, pr) => total + pr.additions, 0).toLocaleString()}</span>` : "";
+    const latestTotal = Number.isInteger(latestAdditions) && latestAdditions >= 0
+      ? `<sup class="contributor-delta" title="Lines added to this library in the latest PR">+${latestAdditions.toLocaleString()}</sup>` : "";
+    return `<span class="contributor-metrics"><span class="contributor-spark" role="img" aria-label="${escape(label)}" title="${escape(title)}">${bars}</span><span class="contributor-additions">${latestTotal}${periodTotal}</span></span>`;
   }
 
-  function renderLibrary(start, end) {
-    const library = feed?.library;
-    libraryPanel.hidden = !library;
-    if (!library) return;
-    const rows = library.commits.filter(event => {
-      const day = dayNumber(event.date);
-      return day >= start && day <= end;
-    });
-    const notes = {
-      unconfigured: "No Frontier library feed is connected.",
-      loading: "Checking the library repository…",
-      unavailable: "The Frontier library repository is unavailable.",
-      stale: "Showing the last available repository history.",
-      ready: rows.length ? "" : "No commits in this period.",
-    };
-    const scope = safeLink(library.repository_url);
-    setMarkup(libraryNotice, [
-      scope ? `<a href="${escape(scope)}" rel="noreferrer">${escape(library.repository)}</a> · ${escape(library.path)}` : "",
-      notes[library.state],
-      library.limited ? "Showing up to 100 recent commits." : "",
-    ].filter(Boolean).join(" · "));
-    setMarkup(libraryList, rows.map(event =>
-      `<li><a href="${escape(safeLink(event.evidence_url) ?? "")}" rel="noreferrer">${escape(event.title)}</a>
-        <time datetime="${escape(event.date)}">${monthAndDay.format(Date.parse(event.date))}</time></li>`).join(""));
+  function contributorRow(person, range, pulls, sample) {
+    const { name, latest, status, taskUrl, taskTitle } = person;
+    const login = encodeURIComponent(name);
+    const avatar = sample ? sampleAvatar(name) : `<img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt="">`;
+    const author = sample ? `<span class="contributor-name">${escape(name)}</span>`
+      : `<a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`;
+    const [label, tone] = CONTRIBUTION[status];
+    const dateText = sample || selected < last ? monthAndDay.format(latest) : age(latest, Date.now());
+    const title = escape(taskTitle);
+    const task = taskUrl ? `<a class="contributor-task" href="${escape(taskUrl)}" title="${title}">${title}</a>`
+      : `<span class="contributor-task" title="${title}">${title}</span>`;
+    return `<li class="contributor">${avatar}${author}${task}
+      ${contributorSpark(person, range, pulls, sample)}<span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
+      <time class="contributor-count" datetime="${new Date(latest).toISOString()}" title="${escape(fullTime.format(latest))}">${dateText}</time></li>`;
   }
 
   function render() {
-    const subjectEvents = (feed?.events ?? []).filter(inSubject);
+    const sample = feed?.library.state === "unconfigured";
+    const pulls = sample ? sampleLibraryPRs : feed?.library.pulls ?? [];
+    const subjectEvents = pulls.filter(inSubject);
     const start = Math.max(first, selected - Number(period.value) + 1);
-    const events = subjectEvents.filter(event => {
-      const day = dayNumber(event.date);
-      return day >= start && day <= selected;
-    });
+    const range = { day: selected, start: start * DAY, end: (selected + 1) * DAY };
+    const people = new Map();
+    const sampleGoals = sample && new Set(feed.events.filter(event => event.sample).map(event => event.goal_id));
+    for (const pr of subjectEvents) {
+      const item = sample && !sampleGoals.has(pr.goalId) ? { ...pr, url: null } : pr;
+      recordContribution(people, item, pr.state, range);
+    }
+    const rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
     heading.textContent = subject ? `Recent Contributions · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : "Recent Contributions";
-    notice.textContent = failed && feed ? "Showing the last available activity." : "";
-    notice.hidden = !notice.textContent;
-    renderCounts(events);
-    renderLibrary(start, selected);
-    const pageCount = Math.max(1, Math.ceil(events.length / PAGE_SIZE));
-    page = Math.min(page, pageCount - 1);
-    const empty = failed ? "Couldn’t load Frontier activity." : feed ? "No Frontier activity in this period." : "Loading Frontier activity…";
-    setMarkup(eventList, events.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(eventRow).join("") ||
+    sampleLabel.hidden = !sample;
+    const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    page = Math.max(0, Math.min(page, pageCount - 1));
+    const unavailable = failed || feed?.library.state === "unavailable";
+    const loading = !feed || feed.library.state === "loading";
+    const empty = unavailable ? "Couldn’t load pull requests." : loading ? "Loading pull requests…" : "No pull requests in this period.";
+    setMarkup(eventList, rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(person => contributorRow(person, range, pulls, sample)).join("") ||
       `<li class="loading">${empty}</li>`);
     pages.hidden = pageCount < 2;
     previousPage.disabled = page === 0;
@@ -220,8 +181,9 @@ export function initGlobe({ request, escape, activityFolders }) {
       if (result.scope !== "frontier") throw new Error("Frontier activity unavailable");
       const wasLatest = selected === null || selected === last;
       feed = result;
-      first = dayNumber(feed.from);
-      last = dayNumber(feed.through);
+      const sample = feed.library.state === "unconfigured";
+      last = dayNumber(sample ? sampleLibraryThrough : feed.through);
+      first = sample ? last - 179 : dayNumber(feed.from);
       selected = wasLatest ? last : Math.max(first, Math.min(last, selected));
       date.min = first;
       date.max = last;

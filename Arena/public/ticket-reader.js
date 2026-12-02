@@ -1,3 +1,4 @@
+import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js";
 import { createTicketDiscussion } from "./ticket-discussion.js?v=3";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
 
@@ -41,10 +42,7 @@ export function createTicketReader(root, {
   function seededRoadmap(goal) {
     if (!Object.hasOwn(previewRoadmaps, goal.id)) return null;
     const { approach, alternative, tasks, review, source } = previewRoadmaps[goal.id];
-    const draft = tasks.map(({ title, depends, output }, index) =>
-      `${index + 1}. ${title}\n${output}${depends.length ? `\nDepends on ${depends.join(", ")}` : ""}`
-    ).join("\n\n");
-    if (goal.roadmap !== draft) return null;
+    if (goal.roadmap !== fixtureSteps(tasks)) return null;
     const href = `#roadmap/${encodeURIComponent(goal.id)}`;
     const url = sourceURL(source.url);
     return [
@@ -182,6 +180,18 @@ export function createTicketReader(root, {
     return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editAction}${history}</span></nav>`;
   }
 
+  function editControls(edit, id, readOnly) {
+    return `<p class="form-note" role="status">${escape(edit.error) || (readOnly ? "You can edit a draft here. Publishing is unavailable while this Arena is read-only." : "")}</p>
+      <div class="prompt-tools"><button class="button primary" type="submit"${readOnly ? " disabled" : ""}>Save changes</button>
+      <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>`;
+  }
+
+  function promptInputs(goal, edit) {
+    return `<label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
+      <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
+      <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>`;
+  }
+
   function roadmapArticle(goal, edit, id, readOnly, details, actions) {
     const promptEdit = edit && edit.field !== "roadmap" ? edit : null;
     const roadmapEdit = edit?.field === "roadmap" ? edit : null;
@@ -201,6 +211,11 @@ export function createTicketReader(root, {
     return `<article class="goal-roadmap ticket-page" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
       ${actions}
       <header class="draft-heading ticket-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1>${ticketOpener(goal)}</header>
+      ${edit?.field === "ticket" ? `<form class="goal-edit-form ticket-edit-form" id="edit-ticket-${id}" data-goal="${id}">
+        <fieldset class="ticket-edit-section"><legend id="prompt-${id}" tabindex="-1">Prompt</legend>${promptInputs(goal, edit)}</fieldset>
+        <fieldset class="ticket-edit-section"><legend id="steps-${id}" tabindex="-1">Roadmap</legend>${roadmapInputs(edit.roadmapEditor, edit.roadmap, escape)}</fieldset>
+        ${editControls(edit, id, readOnly)}
+      </form>` : `
       <section class="reader-prompt" aria-labelledby="prompt-${id}">
         ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit), readOnly)}
       </section>
@@ -209,13 +224,12 @@ export function createTicketReader(root, {
           ${edit || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap">${goal.roadmap?.trim() ? "Edit roadmap" : "Draft roadmap"}</button>`}
         </header>
       ${roadmapEdit ? `<form class="goal-edit-form" data-goal="${id}">
-        <label>Draft roadmap <textarea id="roadmap-editor-${id}" name="roadmap" maxlength="1000000" rows="18" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###.">${escape(roadmapEdit.roadmap)}</textarea></label>
-        <p class="form-note" role="status">${escape(roadmapEdit.error)}</p>
-        <div class="prompt-tools"><button class="button primary" type="submit">Save changes</button>
-          <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
+        ${roadmapInputs(roadmapEdit.roadmapEditor, roadmapEdit.roadmap, escape)}
+        ${editControls(roadmapEdit, id, readOnly)}
         </form>` : `
         <div class="roadmap-prose">${rendered.join("") || '<p class="draft-empty">No roadmap yet.</p>'}</div>`}
       </section>
+      `}
       <section class="ticket-results" aria-labelledby="status-${id}"><h2 id="status-${id}" tabindex="-1">Status</h2><div data-result-submissions></div></section>
       ${details}
     </article>`;
@@ -231,14 +245,8 @@ export function createTicketReader(root, {
         </div>`}
       </div>
       ${edit ? `<form class="goal-edit-form" id="edit-ticket-${id}" data-goal="${id}">
-      <label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
-      <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
-      <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>
-      ${edit.field === "ticket" ? `<label>Roadmap <textarea name="roadmap" maxlength="1000000" rows="14">${escape(edit.roadmap || "")}</textarea></label>` : ""}
-      ${edit.field === "ticket" ? `<div class="prompt-tools"><button class="text-button" type="button" data-action="roadmap-template"${edit.roadmap?.trim() ? " hidden" : ""}>Use template</button></div>` : ""}
-      <p class="form-note" role="status">${escape(edit.error) || (readOnly ? "You can edit a draft here. Publishing is unavailable while this Arena is read-only." : "")}</p>
-      <div class="prompt-tools"><button class="button primary" type="submit"${readOnly ? " disabled" : ""}>Save changes</button>
-        <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
+      ${promptInputs(goal, edit)}
+      ${editControls(edit, id, readOnly)}
     </form>` : `
       ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
       ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}

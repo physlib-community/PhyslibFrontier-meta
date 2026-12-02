@@ -1,10 +1,8 @@
 import { enhanceAgentChoice } from "./agent-choice.js?v=7";
-import { writePreparedBrief } from "./workers-ui.js?v=20";
+import { revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=21";
 
 function publicHandoff(ticket) {
-  const brief = new URL(`briefs/${encodeURIComponent(ticket.id)}.txt`, location.href);
-  brief.searchParams.set("revision", ticket.revision);
-  return `Read ${brief.href} and follow its prompt and roadmap.`;
+  return `Read ${revisionBriefURL(ticket)} and follow its prompt and roadmap.`;
 }
 
 function picker(panel, { eligible, connect, announce }, scoped) {

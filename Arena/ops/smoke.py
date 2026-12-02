@@ -105,9 +105,11 @@ def exercise_writes(base):
 
 def check_restore(base, frontend, goal_id):
     client = build_opener(ProxyHandler({}))
-    for path, name in (("/", "index.html"), ("/app.js", "app.js"), ("/styles.css", "styles.css")):
-        require(request(client, base, path, decode=False) == (frontend / name).read_bytes(),
-                f"Arena served incorrect bytes for {path}.")
+    assets = [frontend / "index.html", frontend / "styles.css", *sorted(frontend.rglob("*.js"))]
+    for asset in assets:
+        route = "/" if asset.name == "index.html" else "/" + asset.relative_to(frontend).as_posix()
+        require(request(client, base, route, decode=False) == asset.read_bytes(),
+                f"Arena served incorrect bytes for {route}.")
     require(request(client, base, "/healthz").get("ok") is True, "Restored Arena health check failed.")
     access = request(client, base, "/api/access")
     require(access.get("required") is True and access.get("allowed") is False

@@ -31,6 +31,7 @@ STATIC = {
     "/about-ecosystem.png": ("about-ecosystem.png", "image/png"),
     "/roadmap-light.webp": ("roadmap-light.webp", "image/webp"),
     "/roadmap-dark.webp": ("roadmap-dark.webp", "image/webp"),
+    "/sample-library-prs.js": ("sample-library-prs.js", "text/javascript"),
     "/preview-roadmaps.js": ("preview-roadmaps.js", "text/javascript"),
     "/arena-profile.js": ("arena-profile.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
@@ -45,6 +46,7 @@ STATIC = {
     "/examples/wilson-line.lean": ("examples/wilson-line.lean", "text/plain"),
     "/ticket-results.js": ("ticket-results.js", "text/javascript"),
     "/ticket-discussion.js": ("ticket-discussion.js", "text/javascript"),
+    "/roadmap-editor.js": ("roadmap-editor.js", "text/javascript"),
     "/ticket-reader.js": ("ticket-reader.js", "text/javascript"),
     "/issue-picker.js": ("issue-picker.js", "text/javascript"),
     "/physlib-navbar.js": ("physlib-navbar.js", "text/javascript"),
@@ -75,7 +77,7 @@ def task_record_links(task):
     return source, issue
 
 
-def goal_brief(goal, issue=None):
+def goal_brief(goal, issue=None, *, pinned=False):
     prompt = (issue or {}).get("agent_prompt") or goal["description"]
     lines = [
         goal["title"],
@@ -94,7 +96,7 @@ def goal_brief(goal, issue=None):
     if issue:
         lines.extend(["", "GitHub issue", issue["title"], issue["url"], "",
                       issue_description(issue["body"]) or "This issue has no description."])
-    if issue or goal.get("issue_number"):
+    if not pinned and (issue or goal.get("issue_number")):
         lines.extend(["", "Read the current GitHub issue and discussion before starting. Use their current scope if this brief is out of date."])
     return "\n".join(lines) + "\n"
 
@@ -309,7 +311,7 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                     return self.json(HTTPStatus.NOT_FOUND, {"error": "This goal is no longer available."})
                 except ValueError as error:
                     return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-                return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row)) for row in rows]})
+                return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row, pinned=True)) for row in rows]})
             if path == "/healthz":
                 return self.json(HTTPStatus.OK, {"ok": True})
             if path == "/api/workers":
@@ -361,17 +363,25 @@ def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=Non
                 ]})
             match = re.fullmatch(r"/briefs/([a-zA-Z0-9_-]+)\.txt", path)
             if match:
+                try:
+                    revisions = parse_qs(url.query, keep_blank_values=True, max_num_fields=4).get("revision")
+                except ValueError:
+                    return self.json(HTTPStatus.BAD_REQUEST, {"error": "Invalid brief query."})
+                if revisions is not None:
+                    if len(revisions) != 1 or not re.fullmatch(r"[1-9][0-9]{0,18}", revisions[0]):
+                        return self.json(HTTPStatus.BAD_REQUEST, {"error": "Choose a valid goal revision."})
+                    try:
+                        saved = board.saved_revision(match[1], int(revisions[0]))
+                    except ValueError as error:
+                        return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+                    if saved is None:
+                        return self.json(HTTPStatus.NOT_FOUND, {"error": "Goal revision not found."})
+                    return self.respond(HTTPStatus.OK, "text/plain", goal_brief(saved, pinned=True).encode())
                 goal = next((row for row in board.get(hosted=hosted)["goals"] if row["id"] == match[1]), None)
                 if goal:
                     if goal["approval_required"]:
                         try:
-                            revisions = parse_qs(url.query, keep_blank_values=True, max_num_fields=4).get("revision")
-                            revision = None
-                            if revisions is not None:
-                                if len(revisions) != 1 or not re.fullmatch(r"[1-9][0-9]{0,18}", revisions[0]):
-                                    raise ValueError("Choose a valid goal revision.")
-                                revision = int(revisions[0])
-                            goal = board.dispatchable_goal(goal["id"], revision, hosted=hosted)
+                            goal = board.dispatchable_goal(goal["id"], hosted=hosted)
                         except GoalConflict as error:
                             return self.json(HTTPStatus.CONFLICT, {"error": str(error)})
                         except ValueError as error:

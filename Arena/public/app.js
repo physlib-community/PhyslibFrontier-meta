@@ -1,11 +1,16 @@
+import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js";
 import { createArenaProfile } from "./arena-profile.js?v=1";
-import { createTicketPickers } from "./issue-picker.js?v=16";
+import { createTicketPickers } from "./issue-picker.js?v=17";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=6";
-import { initGlobe } from "./globe.js?v=12";
+import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=12";
-import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=20";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=13";
+import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
+const homeVariant = new URLSearchParams(location.search).get("home");
+if (homeVariant === "atlas" || homeVariant === "panorama") {
+  document.querySelector("#arena-splash").dataset.home = homeVariant;
+}
 const goalList = document.querySelector("#goal-list");
 const goalReading = document.querySelector("#goal-reading");
 const arenaWorkspace = document.querySelector("#arena-workspace");
@@ -18,6 +23,9 @@ const agentPickers = createTicketPickers(document.querySelector("#activity-ticke
 });
 const proposal = document.querySelector("#proposal-dialog");
 const proposalForm = document.querySelector("#proposal-form");
+const proposalRoadmap = document.querySelector("#proposal-roadmap");
+const initialRoadmapForm = proposalRoadmap.innerHTML;
+let proposalRoadmapEditor;
 const proposalContext = document.querySelector("#proposal-context");
 const proposalStatus = document.querySelector("#proposal-status");
 const taskSourceSection = document.querySelector("#task-sources");
@@ -338,35 +346,25 @@ async function loadTaskSources(offset = 0, back = []) {
   }
 }
 
-const roadmapFields = [
-  "[First calculation or construction]",
-  "[Next step and the input it needs]",
-  "[A check that establishes the result]",
-];
-const roadmapTemplate = `# Steps
-1. ${roadmapFields[0]}
-2. ${roadmapFields[1]}
-
-# Acceptance criteria
-${roadmapFields[2]}`;
-
-function insertRoadmapTemplate(field) {
-  if (!field || field.disabled || field.value.trim()) return;
-  field.value = roadmapTemplate;
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  field.focus();
-  const start = roadmapTemplate.indexOf(roadmapFields[0]);
-  field.setSelectionRange(start, start + roadmapFields[0].length);
-}
-
 document.addEventListener("input", ({ target }) => {
-  if (!target.matches("textarea[name=roadmap]")) return;
-  target.setCustomValidity("");
-  const button = target.form?.querySelector('[data-action="roadmap-template"]');
-  if (button) button.hidden = Boolean(target.value.trim());
+  const key = target.dataset.roadmapField;
+  if (key) {
+    const editor = target.form === proposalForm ? proposalRoadmapEditor : inlineEdit?.roadmapEditor;
+    if (!editor) return;
+    editor.values[key] = target.value;
+    const text = roadmapText(editor);
+    target.form.elements.roadmap.value = text;
+    if (target.form !== proposalForm) inlineEdit.roadmap = text;
+    target.form.querySelector("[data-roadmap-start]").setCustomValidity("");
+  } else if (target === proposalForm.elements.roadmap) {
+    const button = proposalRoadmap.querySelector('[data-action="roadmap-template"]');
+    if (button) button.hidden = Boolean(target.value.trim());
+  }
 });
 
 function openDraft(sourceId, comment) {
+  proposalRoadmap.innerHTML = initialRoadmapForm;
+  proposalRoadmapEditor = null;
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
   proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "propose a ticket";
@@ -1134,10 +1132,13 @@ function editInPlace(goal, suggestion = "", error = "", field = "description") {
   const description = [saved.description, suggestion].filter(Boolean).join("\n\n");
   inlineEdit = { ...saved, field, description: description.length <= 2500 ? description : saved.description,
     error: description.length > 2500 ? "Shorten the goal before adding this suggestion." : error };
+  if (field !== "description" && !Object.hasOwn(inlineEdit, "roadmapEditor")) {
+    inlineEdit.roadmapEditor = startRoadmapEditor(goal.roadmap || "", previewRoadmaps[goal.id]);
+  }
   openGoal = goal.id;
   openSource = null;
   renderGoals();
-  const editor = field === "roadmap" ? document.getElementById(`roadmap-editor-${goal.id}`) :
+  const editor = field === "roadmap" ? goalReading.querySelector(".goal-edit-form [data-roadmap-start]") :
     document.getElementById(`edit-ticket-${goal.id}`)?.elements.description;
   editor?.focus({ preventScroll: field !== "roadmap" });
 }
@@ -1566,7 +1567,10 @@ document.addEventListener("click", async (event) => {
     return;
   }
   if (action === "roadmap-template") {
-    insertRoadmapTemplate(button.form?.elements.roadmap);
+    if (button.form !== proposalForm || proposalForm.elements.roadmap.value.trim()) return;
+    proposalRoadmapEditor = startRoadmapEditor();
+    proposalRoadmap.innerHTML = `<fieldset class="ticket-edit-section"><legend>Roadmap</legend>${roadmapInputs(proposalRoadmapEditor, "", escape)}</fieldset>`;
+    proposalRoadmap.querySelector("[data-roadmap-start]").focus();
     return;
   }
   if (action === "edit-ticket") {
@@ -1580,9 +1584,6 @@ document.addEventListener("click", async (event) => {
     const goal = goals.find((item) => item.id === id);
     if (goal && editable(goal) && canWrite()) {
       editInPlace(goal, "", "", button.dataset.editField);
-      if (button.dataset.editField === "roadmap" && !goal.roadmap?.trim()) {
-        insertRoadmapTemplate(document.getElementById(`roadmap-editor-${goal.id}`));
-      }
     }
     return;
   }
@@ -1644,13 +1645,13 @@ document.addEventListener("click", async (event) => {
     }
     try {
       let text = promptWithRoadmap(goal);
+      const url = revisionBriefURL(goal);
       if (isGithubIssue(goal.source_id) || goal.approval_required) {
-        const url = `briefs/${encodeURIComponent(goal.id)}.txt?revision=${goal.revision}`;
         const response = await fetch(url, { method: isGithubIssue(goal.source_id) ? "GET" : "HEAD" });
         if (!response.ok) throw new Error("This ticket is no longer available for dispatch.");
         if (isGithubIssue(goal.source_id)) text = await response.text();
       }
-      workerUI.showCopyDialog(text, "Copy this brief into your agent.");
+      workerUI.showCopyDialog(`${text}\n\nSaved brief: ${url}`, "Copy this brief into your agent.");
     } catch (error) {
       announce(error.message);
     }
@@ -1683,7 +1684,7 @@ document.addEventListener("click", async (event) => {
 
 arenaWorkspace.addEventListener("input", (event) => {
   if (event.target.form?.matches(".goal-edit-form") && inlineEdit) {
-    inlineEdit[event.target.name] = event.target.value;
+    if (event.target.name) inlineEdit[event.target.name] = event.target.value;
     return;
   }
   const form = event.target.closest(".direction-form");
@@ -1840,9 +1841,10 @@ document.addEventListener("submit", async (event) => {
   if (form.id !== "proposal-form" && !form.matches(".direction-form, .goal-edit-form")) return;
   event.preventDefault();
   const roadmap = form.elements.roadmap;
-  if (roadmap && !roadmap.disabled && roadmapFields.some(field => roadmap.value.includes(field))) {
-    roadmap.setCustomValidity("Replace or remove the bracketed template fields before saving.");
-    roadmap.reportValidity();
+  if (roadmap && roadmap.value.length > 1_000_000) {
+    const input = form.querySelector("[data-roadmap-start]") || roadmap;
+    input.setCustomValidity("The roadmap exceeds one million characters.");
+    input.reportValidity();
     return;
   }
   if (mutating || !canWrite()) return;
@@ -1854,6 +1856,10 @@ document.addEventListener("submit", async (event) => {
   const isGoalEdit = form.matches(".goal-edit-form");
   if (isGoalEdit && inlineEdit?.id !== goalId) return;
   const editField = isGoalEdit ? inlineEdit.field : null;
+  // Textareas normalize line endings even when untouched. Preserve the original bytes on unrelated edits.
+  if (isGoalEdit && roadmap && inlineEdit.roadmap?.replace(/\r\n?/g, "\n") === roadmap.value) {
+    data.roadmap = inlineEdit.roadmap;
+  }
   if (form === proposalForm) {
     const submit = form.querySelector('[type="submit"]');
     mutating = submit.disabled = true;
@@ -1929,28 +1935,7 @@ function requestWorkers(path, payload) {
   return request(workerPath);
 }
 
-const folderByCategory = new Map([
-  ["Classical fields", "ClassicalFieldTheory"],
-  ["Classical mechanics", "ClassicalMechanics"],
-  ["Condensed matter", "CondensedMatter"],
-  ["Cosmology", "Cosmology"],
-  ["Mathematics", "Mathematics"],
-  ["Particles", "Particles"],
-  ["Probabilistic theory", "ProbabilisticTheory"],
-  ["Quantum field theory", "QFT"],
-  ["Quantum information", "QuantumInfo"],
-  ["Quantum mechanics", "QuantumMechanics"],
-  ["Relativity", "Relativity"],
-  ["Space", "SpaceAndTime"],
-  ["Statistical mechanics", "StatisticalMechanics"],
-  ["Thermodynamics", "Thermodynamics"],
-]);
-
-function activityFolders({ goal_id, category }) {
-  return researchGoals.get(goal_id)?.folders ?? [folderByCategory.get(category)];
-}
-
-const globeUI = initGlobe({ request, escape, activityFolders });
+const globeUI = initGlobe({ request, escape, sampleAvatar });
 const aboutLinks = new Map(Array.from(document.querySelectorAll("#about .page-editorial-sidebar a"), (link) => [link.hash.slice(1), link]));
 
 function setAboutSection(id) {

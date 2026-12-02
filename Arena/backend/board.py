@@ -455,13 +455,23 @@ class Board:
             return {**dispatch_fields(row), 'approval': None}
 
     @staticmethod
-    def _reviewed_goal(conn: sqlite3.Connection, current: sqlite3.Row) -> dict:
+    def _revision_fields(conn: sqlite3.Connection, goal_id: str, revision: int) -> dict | None:
         saved = conn.execute('''
             SELECT goal_id AS id, * FROM goal_revisions WHERE goal_id = ? AND revision = ?
-        ''', (current['id'], current['revision'])).fetchone()
-        if saved is None or dispatch_fields(saved) != dispatch_fields(current):
+        ''', (goal_id, revision)).fetchone()
+        return dispatch_fields(saved) if saved is not None else None
+
+    def saved_revision(self, goal_id: str, revision: int) -> dict | None:
+        check_revision(revision)
+        with closing(self.connect()) as conn:
+            return self._revision_fields(conn, goal_id, revision)
+
+    @staticmethod
+    def _reviewed_goal(conn: sqlite3.Connection, current: sqlite3.Row) -> dict:
+        saved = Board._revision_fields(conn, current['id'], current['revision'])
+        if saved is None or saved != dispatch_fields(current):
             raise GoalConflict('The goal no longer matches its saved revision.')
-        return dispatch_fields(saved)
+        return saved
 
     def issue_upvotes(self) -> dict[int, int]:
         with closing(self.connect()) as conn:
