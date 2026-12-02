@@ -1,9 +1,9 @@
-import { initActivityTickets } from "./issue-picker.js?v=11";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=1";
+import { initActivityTickets } from "./issue-picker.js?v=12";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=2";
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=5";
-import { initWorkers, promptWithRoadmap, workerAge, writePreparedBrief } from "./workers-ui.js?v=19";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=6";
+import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");
 const goalReading = document.querySelector("#goal-reading");
@@ -408,7 +408,7 @@ function viewForHash(hash) {
   if (record) return "ticket";
   if (["#about", "#about-idea", "#about-design", "#about-implementation", "#arena-workflow"].includes(hash)) return "about";
   if (hash.startsWith("#goal-") || ["#goals", "#workers", "#task-sources", "#demo-goal"].includes(hash)) return "priorities";
-  if (["#activity", "#globe"].includes(hash)) return "work";
+  if (["#activity", "#globe", "#activity-contributions", "#activity-ticket"].includes(hash)) return "work";
   return null;
 }
 
@@ -784,7 +784,7 @@ function goalDetails(goal, { inline = false } = {}) {
   if (isGithubIssue(goal.source_id)) return `<div class="goal-details" id="details-${id}">
     ${taskByline(goal)}
     ${issueBody(goal.source_id, goal.description)}
-    ${goal.queued ? `<div class="goal-brief-action"><button class="button button--blue-dark" type="button" data-action="${available(goal) && access.allowed ? "volunteer-agent" : "copy-prompt"}" data-id="${id}">${available(goal) && access.allowed ? "Volunteer your agent" : "Copy prompt"}</button><a href="#workers">View claims and progress</a></div>` : ""}
+    ${goal.queued ? `<div class="goal-brief-action"><button class="button button--blue-dark" type="button" data-action="volunteer-agent" data-id="${id}"${available(goal) ? "" : " hidden"}>Volunteer your agent</button><a href="#workers">View claims and progress</a></div>` : ""}
     ${issuePanel(goal.source_id)}
   </div>`;
   const reply = replyDrafts.get(activeReplies.get(goal.id));
@@ -846,39 +846,25 @@ function renderQueue(groups = queueGroups()) {
   const upstreamReady = githubAssignmentState === "ready" || !goals.some((goal) => goal.queued && isGithubIssue(goal.source_id));
   const claimable = ready ? groups.waiting.filter(available) : [];
   const chosen = claimable.find((goal) => goal.id === openGoal) ?? claimable[0];
-  const queueAction = access.allowed ? "Volunteer your agent" : "Copy prompt";
   const focused = document.activeElement;
   const queueScroll = queueStages.querySelector("#queue-order")?.scrollTop ?? 0;
   const previewSize = 4;
   const goalLink = (goal, body, current = false) => `<a class="queue-card-link" href="#goal-${escape(goal.id)}"
     data-queue-focus="${escape(goal.id)}"${current ? ' aria-current="true"' : ""}>${body}</a>`;
-  const prClaim = (pr, link) => ({
-    people: pr.author ? githubProfile(pr.author) : "GitHub contributor",
-    link,
-    time: pr.created_at,
-    timeLabel: "PR opened",
-    status: pr.draft ? "Draft PR" : "In review",
-    evidence: sourceURL(pr.url),
-    evidenceLabel: "View PR",
-  });
   const claimFromGoal = (goal) => {
     const pr = activeIssuePR(goal.source_id);
-    const link = goalLink(goal, escape(goal.title));
-    if (pr) return prClaim(pr, link);
     const workers = goalWorkers(goal);
-    const worker = workers.find((entry) => entry.online) ?? workers[0];
+    const worker = workers.find(entry => entry.online) ?? workers[0];
     const upstream = upstreamAssignment(goal);
-    const assignees = upstream?.assignees ?? issuePanels.get(goal.source_id)?.payload?.issue.assignees;
-    return {
-      people: worker ? (worker.owner_github ? githubProfile(worker.owner_github) : escape(worker.name)) :
-        (assignees ?? []).map((login) => githubProfile(login)).join(""),
-      link: worker?.status === "evidence-ready" && !isGithubIssue(goal.source_id)
-        ? `<a class="queue-card-link" href="#roadmap/${encodeURIComponent(goal.id)}/results">${escape(goal.title)}</a>` : link,
-      time: worker?.claimed_at ?? upstream?.claimed_at,
-      status: worker ? workerStatus[worker.status] ?? worker.status : "Assigned on GitHub",
-      evidence: sourceURL(worker?.evidence_url),
-      evidenceLabel: /\.lean$/i.test(sourceURL(worker?.evidence_url)?.split(/[?#]/)[0] ?? "") ? "Lean file" : "View work",
-    };
+    const assignees = upstream?.assignees ?? issuePanels.get(goal.source_id)?.payload?.issue.assignees ?? [];
+    const owner = pr?.author || worker?.owner_github || assignees[0];
+    const status = pr ? (pr.draft ? "Draft PR" : "In review")
+      : worker ? workerStatus[worker.status] ?? worker.status : "Assigned on GitHub";
+    const description = [worker?.name || owner, status].filter(Boolean).join(" · ");
+    const title = `<span class="queue-title">${escape(goal.title)}</span>`;
+    const href = sourceURL(pr?.url) || (worker?.status === "evidence-ready" && !isGithubIssue(goal.source_id)
+      ? `#roadmap/${encodeURIComponent(goal.id)}/results` : `#goal-${goal.id}`);
+    return { title, href, owner, description, time: pr?.created_at ?? worker?.claimed_at ?? upstream?.claimed_at };
   };
   const claims = groups.claimed.map(claimFromGoal);
   claims.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
@@ -887,7 +873,6 @@ function renderQueue(groups = queueGroups()) {
   if (view === "work") {
     const nativeTickets = claimable.filter((goal) => !goal.source_id && goalPipelineStatus(goal) === "queued");
     updateActivityTickets(nativeTickets, {
-      canVolunteer: access.allowed,
       message: ready ? "No tickets are waiting for an agent." : queueMessage,
     });
   }
@@ -899,15 +884,14 @@ function renderQueue(groups = queueGroups()) {
   const claimed = `<section class="queue-stage" id="workers" aria-labelledby="queue-claims-title">
     <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready && upstreamReady ? claims.length : ""}</span></div>
     ${claimMessage && !loading ? `<p role="status">${claimMessage}</p>` : ""}
-    ${claims.length ? `<ul>${claims.map(({ people, link, time, timeLabel = "Claimed", status, evidence, evidenceLabel }) => `<li>
-      <div class="queue-claim-line">
-        ${link}
-        <div class="queue-claim-meta"><span class="queue-people">${people}</span>
-          ${time ? `<time datetime="${escape(time)}" title="${escape(`${timeLabel} ${formatDate(time)}`)}"></time>` : ""}</div>
-        ${(status || evidence) ? `<div class="queue-claim-result">
-          ${status ? `<span>${escape(status)}</span>` : ""}
-          ${evidence ? `<a class="queue-evidence" href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel)}</a>` : ""}</div>` : ""}
-      </div>
+    ${claims.length ? `<ul>${claims.map(({ title, href, owner, description, time }) => `<li>
+      <a class="queue-card-link queue-claim-line" href="${escape(href)}" title="${escape(description)}">
+        ${owner ? `<img class="queue-owner" alt="${escape(owner)}" src="https://avatars.githubusercontent.com/${encodeURIComponent(owner)}?s=40">` :
+          '<span class="queue-position queue-agent-icon" aria-hidden="true">›_</span>'}
+        ${title}
+        <span class="sr-only">${escape(description)}</span>
+        ${time ? `<time datetime="${escape(time)}" title="${escape(formatDate(time))}"></time>` : ""}
+      </a>
     </li>`).join("")}</ul>` : ready && upstreamReady ? "<p>No current claims.</p>" : ""}
   </section>`;
   const markup = `<section class="queue-stage" id="queue-next" aria-label="Waiting for an agent">
@@ -920,8 +904,8 @@ function renderQueue(groups = queueGroups()) {
     <section class="issue-picker queue-copy" aria-label="Add your agent">
       <h3>Add your agent</h3>
       <div class="issue-copy"><p>${chosen ? "Paste the prompt to get started. " : ""}<a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
-      <button type="button" class="button button--blue-dark" data-action="${access.allowed ? "volunteer-agent" : "copy-prompt"}" data-queue-focus="copy"
-        ${chosen ? `data-id="${escape(chosen.id)}" aria-label="${queueAction}: ${escape(chosen.title)}"` : "disabled"}>${queueAction}</button></div>
+      <button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-queue-focus="copy"
+        ${chosen ? `data-id="${escape(chosen.id)}" aria-label="Volunteer your agent: ${escape(chosen.title)}"` : "disabled"}>Volunteer your agent</button></div>
     </section>`;
   queueStages.setAttribute("aria-busy", String(loading));
   if (markup !== lastQueueMarkup) {
@@ -1089,6 +1073,7 @@ function setView(mode) {
   const splash = view === "splash";
   const about = view === "about";
   const working = view === "work";
+  history.scrollRestoration = working ? "manual" : "auto";
   const reading = readingView();
   document.body.dataset.view = view;
   if (!reading) document.title = "Physlib Arena";
@@ -1111,6 +1096,7 @@ function setView(mode) {
   document.querySelector("#goal-workspace").hidden = working || reading;
   goalReading.hidden = !reading;
   goalFilters.hidden = working || reading;
+  document.querySelector("#activity-sections").hidden = !working;
   document.querySelector("#activity-content").hidden = !working;
   document.querySelector("#add-goal").hidden = working || reading;
   const title = document.querySelector("#arena-workspace-title");
@@ -1484,37 +1470,22 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "volunteer-agent") {
     const goal = goals.find((item) => item.id === id);
-    if (goal && goalPipelineStatus(goal) === "queued" && available(goal) && canWrite()) return workerUI.connect(goal);
-    return;
-  }
-  if (action === "copy-prompt") {
-    const goal = goals.find((item) => item.id === id);
-    if (!goal || (button.dataset.queueFocus === "copy" && !available(goal))) return;
-    const prepared = (async () => {
-      const briefURL = `briefs/${encodeURIComponent(goal.id)}.txt`;
-      if (isGithubIssue(goal.source_id)) {
-        const response = await fetch(briefURL).catch(() => null);
-        return { text: response?.ok ? await response.text() : goal.brief };
-      }
-      if (goal.queued && goal.approval_required) {
-        const response = await fetch(`${briefURL}?revision=${goal.revision}`, { method: "HEAD" });
-        if (!response.ok) throw new Error(response.status === 409
-          ? "This revision is no longer available for dispatch." : "The approved prompt could not load.");
-      }
-      return { text: promptWithRoadmap(goal) };
-    })();
-    const clipboardWrite = writePreparedBrief(prepared);
-    const result = await prepared.catch((error) => {
-      announce(error.message);
-      return null;
-    });
-    if (!result) return;
-    const { text } = result;
+    if (!goal || !available(goal) || goalPipelineStatus(goal) !== "queued") return;
+    if (!readOnly()) {
+      if (canWrite()) await workerUI.connect(goal);
+      return;
+    }
     try {
-      if (!clipboardWrite || !await clipboardWrite) await navigator.clipboard.writeText(text);
-      announce("Prompt copied.");
-    } catch {
-      workerUI.showCopyDialog(text, "Copy the selected prompt.");
+      let text = promptWithRoadmap(goal);
+      if (isGithubIssue(goal.source_id) || goal.approval_required) {
+        const url = `briefs/${encodeURIComponent(goal.id)}.txt?revision=${goal.revision}`;
+        const response = await fetch(url, { method: isGithubIssue(goal.source_id) ? "GET" : "HEAD" });
+        if (!response.ok) throw new Error("This ticket is no longer available for dispatch.");
+        if (isGithubIssue(goal.source_id)) text = await response.text();
+      }
+      workerUI.showCopyDialog(text, "You can try this prompt with your own agent. Claims are closed on the public beta.");
+    } catch (error) {
+      announce(error.message);
     }
     return;
   }
@@ -1773,22 +1744,38 @@ function goalTitle(id) {
 }
 
 const globeUI = initGlobe({ request, escape, goalTitle });
-const aboutLinks = new Map(Array.from(document.querySelectorAll(".page-editorial-sidebar a"), (link) => [link.hash.slice(1), link]));
-
-function setAboutSection(id) {
-  for (const [section, link] of aboutLinks) {
-    if (section === id) link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
+// About and Activity share the editorial rail and its current-section behavior.
+function sectionNavigation(selector, scope) {
+  const links = new Map(Array.from(document.querySelectorAll(selector), link => [link.hash.slice(1), link]));
+  function select(id) {
+    for (const [section, link] of links) {
+      if (section === id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
   }
+  const observer = new IntersectionObserver(entries => {
+    if (view !== scope) return;
+    const anchoredId = location.hash.slice(1);
+    if (links.has(anchoredId)) {
+      const top = document.getElementById(anchoredId).getBoundingClientRect().top;
+      if (top >= 0 && top < innerHeight * .6) {
+        select(anchoredId);
+        return;
+      }
+    }
+    const first = entries.filter(entry => entry.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (first) select(first.target.closest("[id]").id);
+  }, { rootMargin: "-72px 0px -60% 0px" });
+  for (const id of links.keys()) {
+    const section = document.getElementById(id);
+    observer.observe(section.querySelector(":scope > header") ?? section);
+  }
+  return { select, links };
 }
 
-const aboutObserver = new IntersectionObserver((entries) => {
-  if (view !== "about") return;
-  const top = entries.filter((entry) => entry.isIntersecting)
-    .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-  if (top) setAboutSection(top.target.parentElement.id);
-}, { rootMargin: "-72px 0px -60% 0px" });
-for (const id of aboutLinks.keys()) aboutObserver.observe(document.getElementById(id).querySelector("header"));
+const aboutSections = sectionNavigation("#about .page-editorial-sidebar a", "about");
+const activitySections = sectionNavigation("#activity-sections a", "work");
 
 function openFormerDemo() {
   const actual = goals.find((goal) => goal.source_id === "issue-738");
@@ -1814,9 +1801,13 @@ function applyLocation({ focusDiscussion = false } = {}) {
   if (view !== requested) setView(requested);
   if (requested === "work") {
     const activityLocation = location.href;
-    // Reset after browser history restoration so Activity starts at its heading.
+    const target = activitySections.links.has(fragment.slice(1)) ? document.getElementById(fragment.slice(1)) : null;
+    activitySections.select(target?.id ?? "globe");
+    // Hash navigation and browser history can unhide this layout after native scrolling.
     requestAnimationFrame(() => {
-      if (location.href === activityLocation) window.scrollTo(0, 0);
+      if (location.href !== activityLocation) return;
+      if (target) target.scrollIntoView();
+      else window.scrollTo(0, 0);
     });
     return;
   }
@@ -1825,7 +1816,7 @@ function applyLocation({ focusDiscussion = false } = {}) {
   }
   if (requested === "about") {
     const targetId = fragment === "#arena-workflow" ? "about-design" : fragment.slice(1);
-    setAboutSection(aboutLinks.has(targetId) ? targetId : "about-idea");
+    aboutSections.select(aboutSections.links.has(targetId) ? targetId : "about-idea");
   }
   // Activity and shared roadmap links can name records newer than this tab's board.
   // The initial setView already starts this request on a direct visit.

@@ -1,4 +1,4 @@
-import { createTicketDiscussion } from "./ticket-discussion.js?v=2";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=3";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
 
 export function ticketTarget(hash = location.hash) {
@@ -125,8 +125,6 @@ export function createTicketReader(root, {
 
   function ticketProgress(goal, { view, readOnly, edit }) {
     const stage = goalPipelineStatus(goal);
-    const agentAction = stage === "queued" && available(goal) && !readOnly && !edit
-      ? `<button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-id="${escape(goal.id)}">Volunteer your agent</button>` : "";
     const steps = roadmapStepCount(goal.roadmap);
     const stages = [...pipelineStatusLabels.keys()];
     const activeIndex = stages.indexOf(stage);
@@ -137,7 +135,7 @@ export function createTicketReader(root, {
     const canApproveRevision = Boolean(goal.description && goal.evidence);
     const queueAction = view !== "history" && !edit && goal.approval_required && !readOnly &&
       (goal.queued ? goal.can_manage_queue : goal.can_approve)
-      ? `<button type="button" class="button ${goal.queued ? "" : "button--blue-dark"}" data-action="toggle-goal-queue" data-id="${escape(goal.id)}" data-revision="${escape(goal.revision)}"${goal.queued || canApproveRevision ? "" : " disabled"}>${goal.queued ? "Pause dispatch" : "Approve revision " + escape(goal.revision)}</button>`
+      ? `<button type="button" class="button ${goal.queued ? "" : "button--blue-dark"}" data-action="toggle-goal-queue" data-id="${escape(goal.id)}" data-revision="${escape(goal.revision)}"${goal.queued || canApproveRevision ? "" : " disabled"}>${goal.queued ? "Pause dispatch" : "Approve and queue"}</button>`
       : !readOnly && view === "history" && goal.can_approve
         ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">Review revision ${escape(goal.revision)}</a>` : "";
     const note = view !== "history" && goal.approval_required && (goal.can_edit || goal.can_approve)
@@ -146,12 +144,14 @@ export function createTicketReader(root, {
     return `<div class="ticket-progress" tabindex="-1">
       ${activeIndex < 0 ? "" : `<ol class="ticket-stages" aria-label="Ticket progress">${stages.map((key, index) =>
         `<li${index === activeIndex ? ' aria-current="step"' : index < activeIndex ? ' class="stage-passed"' : ""}>${escape(pipelineStatusLabels.get(key).short)}</li>`).join("")}</ol>`}
-      ${steps || approval || queueAction || agentAction || note ? `<div class="ticket-work">${steps ? `<span>${escape(steps)}</span>` : ""}
-        ${approval}${queueAction}${note}${agentAction}</div>` : ""}
+      ${steps || approval || queueAction || note ? `<div class="ticket-work">${steps ? `<span>${escape(steps)}</span>` : ""}
+        ${approval}${queueAction}${note}</div>` : ""}
     </div>`;
   }
 
   function refreshProgress(goal, options) {
+    const volunteer = root.querySelector(".reader-prompt [data-action=volunteer-agent]");
+    if (volunteer) volunteer.hidden = !available(goal);
     const panel = root.querySelector(".ticket-progress");
     if (!panel || panel.contains(document.activeElement)) return;
     const markup = ticketProgress(goal, options);
@@ -228,7 +228,7 @@ export function createTicketReader(root, {
     return `<div class="prompt-body">
       <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Prompt</h2>
         ${edit ? "" : `<div class="prompt-tools">
-          ${goal.description ? `<button type="button" class="text-button" data-action="copy-prompt" data-id="${id}">Copy prompt</button>` : ""}
+          ${goal.description ? `<button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-id="${id}"${available(goal) ? "" : " hidden"}>Volunteer your agent</button>` : ""}
           ${editingRoadmap || readOnly || !editable(goal) ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="description">Edit prompt</button>`}
         </div>`}
       </div>
@@ -408,7 +408,8 @@ export function createTicketReader(root, {
           ${issue ? metadata : ticketOpener(goal)}
         </header>
         ${history ? `<section aria-labelledby="history-title"><h2 id="history-title" tabindex="-1">${historyHeading}</h2>
-          <div data-history-reader>Loading history…</div></section>` : details}
+          <div data-history-reader>Loading history…</div></section>
+          ${!page?.from && record?.kind !== "revision" ? '<section class="ticket-results" data-result-submissions="history" hidden></section>' : ""}` : details}
       </article>`;
     progressMarkup = ticketProgress(goal, { view, readOnly, edit });
     root.innerHTML = `<div class="ticket-layout">

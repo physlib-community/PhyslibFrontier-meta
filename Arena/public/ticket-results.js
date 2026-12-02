@@ -25,21 +25,37 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     </form>`;
   }
 
-  function submission(goal, worker, readOnly) {
+  function artifactTitle(href) {
+    const url = new URL(href);
+    const path = url.pathname.replace(/\/+$/, "");
+    const last = path.split("/").at(-1);
+    if (/\.[a-z0-9]{1,12}$/i.test(last)) {
+      try { return decodeURIComponent(last); } catch { return last; }
+    }
+    return url.hostname + path;
+  }
+
+  function submission(goal, worker, readOnly, history) {
     const previous = worker.reviews?.at(-1);
     const evidence = sourceURL(worker.evidence_url);
     const decisionsList = (worker.reviews || []).map(review => `<li>
       <strong>${escape(decisions[review.decision])}</strong> · ${githubProfile(review.reviewer_login, { chip: true })}
       <time datetime="${escape(review.reviewed_at)}">${escape(formatDate(review.reviewed_at))}</time>
       <p>${escape(review.reason)}</p></li>`).join("");
-    const canReview = !readOnly && worker.can_review && goal.approval?.revision === worker.revision &&
-      goal.revision === worker.revision && goal.queued;
+    const current = goal.revision === worker.revision && goal.queued;
+    const canReview = !readOnly && !history && worker.can_review && current && goal.approval?.revision === worker.revision;
+    const byline = [
+      escape(worker.name),
+      worker.owner_github ? githubProfile(worker.owner_github, { chip: true }) : "",
+      worker.updated_at ? `<time datetime="${escape(worker.updated_at)}">${escape(formatDate(worker.updated_at))}</time>` : "",
+      history ? `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>` : "",
+      current && !previous ? "Awaiting review" : "",
+    ].filter(Boolean).join(" · ");
     return `<section class="result-submission">
-      <h3>${escape(worker.name)}</h3>
-      <p class="result-byline">${worker.owner_github ? githubProfile(worker.owner_github, { chip: true }) + " · " : ""}<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Revision ${worker.revision}</a>
-        · <time datetime="${escape(worker.updated_at)}">${escape(formatDate(worker.updated_at))}</time></p>
-      ${worker.summary ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
-      ${evidence ? `<a href="${escape(evidence)}" rel="noreferrer">View submitted work ↗</a>` : ""}
+      ${evidence ? `<h3><a href="${escape(evidence)}" rel="noreferrer">${escape(artifactTitle(evidence))}</a></h3>` : ""}
+      ${worker.summary && !evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
+      <p class="result-byline">${byline}</p>
+      ${worker.summary && evidence ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
       ${decisionsList ? `<ol class="result-decisions">${decisionsList}</ol>` : ""}
       ${canReview ? reviewForm(goal, worker, previous) : ""}
     </section>`;
@@ -48,9 +64,15 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
   function refresh(goal, workers, readOnly) {
     const region = root.querySelector("[data-result-submissions]");
     if (!region || !goal) return;
-    const submissions = workers.filter(worker => worker.status === "evidence-ready" && worker.revision != null);
-    const html = submissions.length ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">Submitted work</h2>
-      ${submissions.map(worker => submission(goal, worker, readOnly)).join("")}` : "";
+    const history = region.dataset.resultSubmissions === "history";
+    const submissions = workers.filter(worker => {
+      if (worker.status !== "evidence-ready" || worker.revision == null) return false;
+      if (history) return true;
+      const decision = latestDecision(worker);
+      return goal.queued && worker.revision === goal.revision && (!decision || decision === "accept");
+    });
+    const html = submissions.length ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">${history ? "Submission history" : "Submitted work"}</h2>
+      ${submissions.map(worker => submission(goal, worker, readOnly, history)).join("")}` : "";
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const focusedWorker = focused?.matches(".result-review-form textarea") && focused.form.dataset.worker;

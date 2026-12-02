@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
+import sqlite3
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -117,6 +118,15 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertFalse(draft["queued"])
             self.assertIsNone(draft["approval"])
 
+            vote = {"kind": "goal", "id": goal_id, "value": 1}
+            status, response = request("/api/vote", vote, cookie=participant)
+            self.assertEqual(status, 200, response)
+            voted, = response["goals"]
+            self.assertEqual(voted["votes"], 1)
+            self.assertFalse(voted["queued"])
+            self.assertFalse(voted["can_approve"])
+            self.assertIsNone(voted["approval"])
+
             queue = {"id": goal_id, "queued": True, "revision": 1}
             self.assertEqual(request("/api/goals/queue", queue)[0], 401)
             for session in (author, participant):
@@ -147,7 +157,7 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertTrue(approved["queued"])
             self.assertFalse(approved["can_approve"])
             self.assertEqual(approved["revision"], 2)
-            self.assertEqual(approved["votes"], 0)
+            self.assertEqual(approved["votes"], 1)
             approval = approved["approval"]
             self.assertEqual(approval["revision"], 2)
             self.assertEqual(approval["approver_login"], MAINTAINER[1])
@@ -221,6 +231,19 @@ class GoalApprovalTests(unittest.TestCase):
             worker, = response["workers"]
             self.assertEqual((worker["goal_id"], worker["revision"], worker["status"]), (goal_id, 3, "working"))
             self.assertEqual(response["events"][0]["summary"], "Check started.")
+
+            # Simulate a missed heartbeat without sleeping through a real lease.
+            with closing(sqlite3.connect(self.workers_db)) as conn, conn:
+                conn.execute("UPDATE oracle_workers SET updated_at = 0 WHERE id = ?", (worker["id"],))
+            status, response = request("/api/goals/queue", {**queue, "queued": False, "revision": 3}, cookie=maintainer)
+            self.assertEqual(status, 200, response)
+            withdrawn, = response["goals"]
+            self.assertEqual(withdrawn["revision"], 4)
+            self.assertFalse(withdrawn["queued"])
+            self.assertIsNone(withdrawn["approval"])
+            self.assertEqual(request("/api/workers/report", {"status": "evidence-ready"},
+                                     token=claim["token"])[0], 410)
+            self.assertEqual(request("/api/workers/invite", {**invite, "revision": 3}, cookie=participant)[0], 409)
 
     def test_legacy_queue_and_preapproval_invitations_do_not_authorize_hosted_dispatch(self):
         board = Board(self.database)

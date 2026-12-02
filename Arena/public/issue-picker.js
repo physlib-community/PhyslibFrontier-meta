@@ -23,10 +23,8 @@ export function initActivityTickets(panel) {
   }
 
   select.addEventListener("change", showSelection);
-  return function updateActivityTickets(tickets, { canVolunteer, message }) {
+  return function updateActivityTickets(tickets, { message }) {
     choices = tickets;
-    action.textContent = canVolunteer ? "Volunteer your agent" : "Copy prompt";
-    action.dataset.action = canVolunteer ? "volunteer-agent" : "copy-prompt";
     const options = tickets.map(ticket => [ticket.id, ticket.title]);
     const key = JSON.stringify(options.length ? options : message);
     if (key !== optionsKey) {

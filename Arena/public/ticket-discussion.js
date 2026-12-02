@@ -54,7 +54,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     }
     const parentName = parent?.author_login || parent?.sample_author || "Guest";
     const replyReference = parent
-      ? `<button type="button" class="text-button reply-reference" data-action="show-parent-comment" data-id="${escape(parent.id)}">In reply to ${parent.deleted ? "a deleted comment" : `${escape(parentName)}: “${escape(parent.text)}”`}</button>`
+      ? `<button type="button" class="text-button reply-reference" data-action="show-parent-comment" data-id="${escape(parent.id)}"><span aria-hidden="true">↳</span><span class="sr-only">In reply to</span> ${parent.deleted ? "a deleted comment" : `${escape(parentName)}: “${escape(parent.text)}”`}</button>`
       : "";
     const replyOpen = reply?.id === comment.id && !readOnly;
     const replyTitle = readOnly ? "Replies are read-only in this preview" : "Reply";

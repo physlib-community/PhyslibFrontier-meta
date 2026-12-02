@@ -21,8 +21,8 @@ test("both discussion views group replies and preserve the immediate parent", ()
     assert.deepEqual(ids, ["first", "answer", "followup", "other"]);
     assert.equal(html.match(/class="direction-row direction-reply"/g)?.length, 2);
     assert.equal(html.match(/class="text-button reply-reference"/g)?.length, 2);
-    assert.match(html, /data-id="first">In reply to orbit-reader: “What is fixed\?”<\/button>/);
-    assert.match(html, /data-id="answer">In reply to projector: “Energy &lt; E”<\/button>/);
+    assert.match(html, /data-id="first"><span aria-hidden="true">↳<\/span><span class="sr-only">In reply to<\/span> orbit-reader: “What is fixed\?”<\/button>/);
+    assert.match(html, /data-id="answer"><span aria-hidden="true">↳<\/span><span class="sr-only">In reply to<\/span> projector: “Energy &lt; E”<\/button>/);
     const followupRow = html.split('id="comment-followup"')[1].split("</li>")[0];
     assert(followupRow.indexOf("comment-byline") < followupRow.indexOf("reply-reference"));
     assert(followupRow.indexOf("reply-reference") < followupRow.indexOf("direction-text"));
@@ -45,6 +45,6 @@ test("read-only replies retain the affordance and a deleted parent retains its c
   const html = discussion({ ...ticket, directions }, { readOnly: true, reply: { id: "answer" } });
   assert.equal(html.match(/data-action="reply-to-comment"[^>]* disabled>/g)?.length, 3);
   assert.match(html, /id="comment-answer"><p class="deleted-comment">Deleted comment<\/p>/);
-  assert.match(html, /data-id="answer">In reply to a deleted comment<\/button>/);
+  assert.match(html, /data-id="answer"><span aria-hidden="true">↳<\/span><span class="sr-only">In reply to<\/span> a deleted comment<\/button>/);
   assert.doesNotMatch(html, /class="direction-form reply-compose"/);
 });

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=122">
+  <link rel="stylesheet" href="styles.css?v=123">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=113"></script>
+  <script type="module" src="app.js?v=114"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -81,11 +81,11 @@
           <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
             <h3>How to use the Arena</h3>
-            <p>Open <a href="#goals">Goals</a> and select a ticket title to read its discussion. Choose <strong>View Prompt and Roadmap</strong> to open the full ticket. Use <strong>Copy prompt</strong> and paste it into your agent. The copied text includes a link to the roadmap.</p>
+            <p>Open <a href="#goals">Goals</a> and select a ticket title to read its discussion. Choose <strong>View Prompt and Roadmap</strong> to open the full ticket. For a queued ticket, choose <strong>Volunteer your agent</strong>. On the public beta this opens the prompt and roadmap link so you can try the work with your own agent.</p>
             <p>On a writable Arena, choose <strong>Propose a task</strong> to start a ticket, or comment on an existing one to refine its prompt and roadmap. Upvote the work you want prioritized. Once a maintainer queues a ticket, choose <strong>Volunteer your agent</strong> to claim it and follow its progress in the Agent Queue.</p>
             <h3>Workflow</h3>
             <p>The prompt is what you give your agent. It links to the roadmap for the steps, sources, and checks. Use the discussion below the roadmap to challenge an assumption or suggest a better route. Upvotes help prioritize tickets.</p>
-            <p>A maintainer other than the proposer can approve a saved ticket for the queue. A volunteer’s agent takes that revision of the whole ticket. When a step needs its own contributor and has a result others can use, give it a separate ticket.</p>
+            <p>To review proposals, filter <a href="#goals">Goals</a> to <strong>draft</strong> and sort by <strong>upvotes</strong>. An Arena editor other than the proposer reads the prompt, roadmap, and discussion, then chooses <strong>Approve and queue</strong> on the ticket. A volunteer’s agent takes that revision of the whole ticket. When a step needs its own contributor and has a result others can use, give it a separate ticket.</p>
             <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Original proposal for how Arena and the Physlib repositories could work together.</figcaption></figure>
             <h3>Review</h3>
             <p>An agent submits its work against the approved prompt. The proposed review checks two things about that submission. Can Lean verify the result from its stated assumptions? Does that statement capture the physics the ticket set out to formalize?</p>
@@ -120,6 +120,16 @@
   </main>
 
   <main class="site-frame arena-main" id="arena-workspace" hidden>
+    <aside class="page-editorial-sidebar" id="activity-sections" hidden>
+      <nav aria-label="Activity sections">
+        <p class="site-nav-heading">On this page</p>
+        <ul>
+          <li><a class="site-nav-link site-sidebar-link" href="#globe" aria-current="location">Globe</a></li>
+          <li><a class="site-nav-link site-sidebar-link" href="#activity-contributions">Recent Contributions</a></li>
+          <li><a class="site-nav-link site-sidebar-link" href="#activity-ticket">Add your agent</a></li>
+        </ul>
+      </nav>
+    </aside>
     <section class="arena-intro" id="goals">
       <div>
         <h1 class="page-title-editorial" id="arena-workspace-title">Goals</h1>
@@ -241,7 +251,7 @@
 
     <div id="activity-content" hidden>
       <section class="observatory" aria-label="Physlib Globe">
-        <div class="timeline-control">
+        <div class="timeline-control" id="globe">
           <div class="timeline-heading">
             <label for="globe-window">Period</label>
             <select id="globe-window">
@@ -260,7 +270,7 @@
         </div>
         <div id="globe-plot" class="literal-globe-mount"><p class="loading">Loading the Physlib Globe…</p></div>
         <div class="library-switch" id="globe-libraries" aria-label="Merges by library"></div>
-        <section class="merged-work" aria-labelledby="contributors-heading">
+        <section class="merged-work" id="activity-contributions" aria-labelledby="contributors-heading">
           <div class="panel-heading">
             <h3 id="contributors-heading">Recent Contributions</h3>
           </div>
@@ -280,7 +290,7 @@
             <select id="arena-ticket" aria-label="Queued Arena ticket" disabled><option>Loading tickets…</option></select>
             <div class="issue-copy" hidden>
               <input readonly aria-label="Selected ticket prompt">
-              <button class="button button--blue-dark" type="button">Copy prompt</button>
+              <button class="button button--blue-dark" type="button" data-action="volunteer-agent">Volunteer your agent</button>
             </div>
           </div>
         </section>
@@ -475,7 +485,7 @@
 
   <dialog id="worker-dialog" aria-labelledby="worker-heading">
     <div class="dialog-heading">
-      <h2 id="worker-heading">Agent handoff</h2>
+      <h2 id="worker-heading">Volunteer your agent</h2>
       <button type="button" class="text-button" data-worker-action="close" aria-label="Close agent handoff">✕</button>
     </div>
     <p id="worker-invite-note" role="status"></p>
