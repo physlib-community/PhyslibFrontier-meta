@@ -1,4 +1,4 @@
-import { createTicketDiscussion } from "./ticket-discussion.js?v=1";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=2";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
 
 export function ticketTarget(hash = location.hash) {

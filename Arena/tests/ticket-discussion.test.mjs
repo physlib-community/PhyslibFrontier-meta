@@ -7,9 +7,9 @@ const discussion = createTicketDiscussion({ escape, formatDate: String, commentA
 const ticket = {
   id: "goal-a", revision: 4,
   directions: [
-    { id: "first", text: "What is fixed?", likes: 0 },
+    { id: "first", sample_author: "orbit-reader", text: "What is fixed?", likes: 0 },
     { id: "other", text: "Separate topic", likes: 0 },
-    { id: "answer", reply_to: "first", text: "Energy < E", likes: 1 },
+    { id: "answer", reply_to: "first", author_login: "projector", text: "Energy < E", likes: 1 },
     { id: "followup", reply_to: "answer", text: "Why?", likes: 0 },
   ],
 };
@@ -20,7 +20,12 @@ test("both discussion views group replies and preserve the immediate parent", ()
     const ids = Array.from(html.matchAll(/class="direction-comment" id="comment-([^"]+)"/g), m => m[1]);
     assert.deepEqual(ids, ["first", "answer", "followup", "other"]);
     assert.equal(html.match(/class="direction-row direction-reply"/g)?.length, 2);
-    assert.match(html, /data-action="show-parent-comment" data-id="answer"/);
+    assert.equal(html.match(/class="text-button reply-reference"/g)?.length, 2);
+    assert.match(html, /data-id="first">In reply to orbit-reader: “What is fixed\?”<\/button>/);
+    assert.match(html, /data-id="answer">In reply to projector: “Energy &lt; E”<\/button>/);
+    const followupRow = html.split('id="comment-followup"')[1].split("</li>")[0];
+    assert(followupRow.indexOf("comment-byline") < followupRow.indexOf("reply-reference"));
+    assert(followupRow.indexOf("reply-reference") < followupRow.indexOf("direction-text"));
     assert.match(html, /Energy &lt; E/);
   }
 });
@@ -40,6 +45,6 @@ test("read-only replies retain the affordance and a deleted parent retains its c
   const html = discussion({ ...ticket, directions }, { readOnly: true, reply: { id: "answer" } });
   assert.equal(html.match(/data-action="reply-to-comment"[^>]* disabled>/g)?.length, 3);
   assert.match(html, /id="comment-answer"><p class="deleted-comment">Deleted comment<\/p>/);
-  assert.match(html, /data-action="show-parent-comment" data-id="answer"/);
+  assert.match(html, /data-id="answer">In reply to a deleted comment<\/button>/);
   assert.doesNotMatch(html, /class="direction-form reply-compose"/);
 });

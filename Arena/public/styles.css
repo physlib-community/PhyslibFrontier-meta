@@ -304,10 +304,9 @@ html { scroll-padding-top: 66px; }
 .direction-list, .activity-list { list-style: none; padding: 0; margin: 0; }
 :is(#goal-workspace, #goal-reading) .direction-row { display: flex; align-items: start; gap: .75rem; padding: .875rem 0; margin: 0; background: transparent; font-size: var(--goal-body-size); }
 .direction-list > .direction-row + .direction-row { border-top: 1px solid var(--border); }
-:is(#goal-workspace, #goal-reading) .direction-row.direction-reply { margin-inline-start: clamp(.875rem, 2.5vw, 2rem); }
 .comment-reply { display: inline-grid; place-items: center; width: 24px; min-height: 24px; color: inherit; }
 .comment-reply:disabled { color: inherit; cursor: default; }
-.reply-reference { justify-self: start; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; font-size: var(--goal-meta-size); color: var(--muted); }
+.reply-reference { justify-self: start; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; color: var(--muted); font-size: var(--goal-meta-size); font-weight: 400; }
 .goal-details .deleted-comment { color: var(--muted); }
 .comment-time-reaction { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: .5rem; }
 .comment-like { display: inline-flex; align-items: center; gap: .25rem; min-height: 24px; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
@@ -343,25 +342,22 @@ a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 #queue-next li:not(:last-child)::after { content: ""; position: absolute; top: 16px; bottom: -16px; left: 22px; width: 1px; background: var(--border); pointer-events: none; }
 #queue-next li:has([aria-current="true"]) { background: color-mix(in srgb, var(--accent-tint) 70%, var(--surface)); }
 .queue-stage small { display: block; margin-top: 1px; }
-.queue-people { min-width: 0; display: flex; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; }
-.queue-people .arena-profile { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.queue-people .arena-profile img { display: inline-block; vertical-align: middle; margin-inline-end: 5px; }
-.queue-claim-line { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr) 3.6rem; align-items: center; min-height: 20px; gap: 9px; }
-.queue-claim-line time { text-align: end; white-space: nowrap; }
+.queue-people { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .375rem; min-width: 0; }
 .queue-card-link { color: var(--foreground); font-size: 13px; line-height: 1.35; text-decoration: none; }
-.queue-claim-line .queue-card-link { min-width: 0; color: var(--accent); font-weight: 400; text-decoration: underline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-claim-line { display: grid; gap: .375rem; padding-block: .25rem; }
+.queue-claim-line > .queue-card-link { justify-self: start; font-weight: 600; }
+.queue-claim-line > .queue-card-link:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+.queue-claim-meta, .queue-claim-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.queue-claim-meta time { margin-inline-start: auto; }
+.queue-claim-result a { color: var(--accent); }
 #queue-next .queue-card-link { display: grid; grid-template-columns: 21px minmax(0, 1fr); align-items: start; gap: 9px; }
 .queue-title { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-ticket { display: grid; min-width: 0; align-self: center; }
-.queue-stage .queue-progress { margin-top: 3px; color: var(--muted); font-size: .75rem; line-height: 1.45; }
 .queue-position { position: relative; z-index: 1; display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 500; }
 .queue-card-link[aria-current="true"] { color: var(--accent); }
 .queue-card-link:is(:hover, :focus-visible) .queue-title { text-decoration: underline; }
 #workers li { border-top: 1px solid transparent; }
 #workers li + li { border-color: var(--border); }
-.queue-claim-task { display: grid; justify-items: start; gap: 2px; min-width: 0; }
-.queue-claim-task .queue-card-link { max-width: 100%; white-space: normal; }
-.queue-claim-task small, .queue-evidence { margin: 0; font-size: 12px; white-space: nowrap; }
 .agent-queue .queue-copy { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; border-top: 1px solid var(--border); }
 .agent-queue .issue-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
 .agent-queue .issue-copy p { margin: 0; font-size: 12px; line-height: 1.4; text-wrap: wrap; }
@@ -585,16 +581,12 @@ a.contributor-task { color: var(--accent); }
 .issue-picker { display: grid; grid-template-columns: minmax(13rem, 26%) minmax(0, 1fr); align-items: start; gap: 12px 24px; margin-top: 12px; padding: 14px; background: var(--surface-secondary); }
 .issue-picker h3 { font-size: 15px; font-weight: 640; letter-spacing: -.015em; }
 .issue-picker p { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.issue-picker-form { display: grid; gap: 8px; min-width: 0; }
+.issue-picker select { min-width: 0; width: 100%; min-height: 34px; }
 .issue-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.activity-ticket { margin-top: 12px; padding: 12px; }
-.activity-ticket-heading, .activity-ticket-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.activity-ticket-heading h2 { font-size: 15px; font-weight: 640; letter-spacing: -.015em; }
-.activity-ticket-heading a, .activity-ticket-status { font-size: 13px; }
-.activity-ticket-status { margin-top: 8px; color: var(--muted); }
-.activity-ticket-list { margin: 8px 0 0; padding: 0; list-style: none; }
-.activity-ticket-row { padding-block: 8px; border-top: 1px solid var(--border); }
-.activity-ticket-row:last-child { padding-bottom: 0; }
-.activity-ticket-link { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.issue-copy input { min-width: 0; flex: 1 1 200px; height: 34px; font-family: var(--mono); font-size: 11px; }
+.issue-picker-form p { margin: 0; font-size: 12px; }
+.issue-picker-form p:empty { display: none; }
 .agent-guide-link { white-space: nowrap; }
 .agent-choice { position: relative; min-width: 0; }
 .agent-choice-trigger, .agent-choice-option { display: flex; width: 100%; align-items: center; gap: 9px; min-height: 34px; padding: 5px 8px; color: var(--foreground); background: var(--surface); text-align: left; font-size: 13px; }

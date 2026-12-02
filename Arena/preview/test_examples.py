@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from seed import ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, Workers, seed
+from seed import ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, EXAMPLE_OWNER, EXAMPLE_REPORT, LEGACY_SUMMARY, Workers, add_example_claim, seed
 import update_examples as migration
 
 
@@ -39,6 +39,17 @@ class FixtureUpdateTest(unittest.TestCase):
             self.assertTrue(all(d["author_login"] is None for d in directions.values()))
             self.assertTrue(any(directions[d["reply_to"]]["reply_to"] for d in directions.values() if d["reply_to"]))
         self.check_revisions(latest=2)
+        self.check_claim(2)
+
+    def test_existing_sample_report_updates_its_single_event(self):
+        goal = self.board.dispatchable_goal(EXAMPLE_GOAL, revision=2)
+        with closing(self.workers._connect()) as conn, conn:
+            conn.execute("UPDATE oracle_workers SET summary = ?", (LEGACY_SUMMARY,))
+            conn.execute("UPDATE worker_updates SET summary = ?", (LEGACY_SUMMARY,))
+            self.assertFalse(add_example_claim(conn, goal))
+            self.assertFalse(add_example_claim(conn, goal))
+            event, = conn.execute("SELECT summary FROM worker_updates")
+            self.assertEqual(event["summary"], EXAMPLE_REPORT["summary"])
         self.check_claim(2)
 
     def check_revisions(self, *, latest):

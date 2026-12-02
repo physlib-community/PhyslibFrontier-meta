@@ -15,10 +15,11 @@ from workers import ACTIVE_STATUSES, ONLINE_SECONDS, Workers
 
 EXAMPLE_GOAL = "preview-compactification"
 EXAMPLE_OWNER = "character-loom"
+LEGACY_SUMMARY = "Example submission: standalone Lean checks the character projection and the asymmetric test. Ready for human review."
 EXAMPLE_REPORT = {
     "name": "orbit-enumerator (example)",
     "status": "evidence-ready",
-    "summary": "Example submission: standalone Lean checks the character projection and the asymmetric test. Ready for human review.",
+    "summary": "The projection retains both Higgs doublets and neither color triplet. Adding the inverse character (1, 1) also retains the triplet with character (2, 2).",
     "evidence_url": "https://physcode.org/arena/examples/wilson-line.lean",
 }
 WORKER_FIELDS = ("id", "token_hash", "goal_id", "name", "status", "summary", "evidence_url",
@@ -60,14 +61,19 @@ def add_example_claim(conn, goal, *, schema="main"):
         event = conn.execute(f"SELECT {', '.join(UPDATE_FIELDS)} FROM {updates} WHERE worker_id = ?",
                              (existing["id"],)).fetchall()
         details = (existing["goal_id"], existing["revision"], existing["owner"], existing["owner_github"])
-        expected_event = (existing["id"], *(EXAMPLE_REPORT[field] for field in UPDATE_FIELDS[1:-1]),
+        expected_event = (existing["id"], *(existing[field] for field in UPDATE_FIELDS[1:-1]),
                           existing["updated_at"])
         if (details != (goal_id, revision, EXAMPLE_OWNER, None)
-                or any(existing[field] != value for field, value in EXAMPLE_REPORT.items())
+                or any(existing[field] != value for field, value in EXAMPLE_REPORT.items() if field != "summary")
+                or existing["summary"] not in (EXAMPLE_REPORT["summary"], LEGACY_SUMMARY)
                 or ("claimant_id" in existing.keys() and existing["claimant_id"] is not None)
                 or existing["claimed_at"] is None or existing["claimed_at"] != existing["updated_at"]
                 or [tuple(row) for row in event] != [expected_event]):
             raise ValueError("Existing compactification example submission has changed.")
+        if existing["summary"] == LEGACY_SUMMARY:
+            params = (EXAMPLE_REPORT["summary"], existing["id"])
+            conn.execute(f"UPDATE {workers} SET summary = ? WHERE id = ?", params)
+            conn.execute(f"UPDATE {updates} SET summary = ? WHERE worker_id = ?", params)
         return False
 
     # Validate the actual invitation and submission path privately. The pairing code and

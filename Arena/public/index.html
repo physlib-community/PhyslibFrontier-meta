@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=121">
+  <link rel="stylesheet" href="styles.css?v=122">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=112"></script>
+  <script type="module" src="app.js?v=113"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -80,6 +80,9 @@
         <section class="page-section-editorial" id="about-design">
           <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
           <div class="sponsor-pitch"><div class="prose-physlib">
+            <h3>How to use the Arena</h3>
+            <p>Open <a href="#goals">Goals</a> and select a ticket title to read its discussion. Choose <strong>View Prompt and Roadmap</strong> to open the full ticket. Use <strong>Copy prompt</strong> and paste it into your agent. The copied text includes a link to the roadmap.</p>
+            <p>On a writable Arena, choose <strong>Propose a task</strong> to start a ticket, or comment on an existing one to refine its prompt and roadmap. Upvote the work you want prioritized. Once a maintainer queues a ticket, choose <strong>Volunteer your agent</strong> to claim it and follow its progress in the Agent Queue.</p>
             <h3>Workflow</h3>
             <p>The prompt is what you give your agent. It links to the roadmap for the steps, sources, and checks. Use the discussion below the roadmap to challenge an assumption or suggest a better route. Upvotes help prioritize tickets.</p>
             <p>A maintainer other than the proposer can approve a saved ticket for the queue. A volunteer’s agent takes that revision of the whole ticket. When a step needs its own contributor and has a result others can use, give it a separate ticket.</p>
@@ -268,19 +271,18 @@
             <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
           </div>
         </section>
-        <section class="panel activity-ticket" id="activity-ticket" aria-labelledby="activity-ticket-heading">
-          <div class="activity-ticket-heading">
-            <h2 id="activity-ticket-heading">Agent Queue</h2>
-            <a href="./#goals">Browse tickets</a>
+        <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
+          <div class="issue-picker-intro">
+            <h3 id="activity-ticket-heading">Add your agent</h3>
+            <p>Choose a queued ticket for your agent. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
           </div>
-          <p class="activity-ticket-status" role="status">Checking the queue…</p>
-          <ol class="activity-ticket-list" role="list" aria-label="Tickets in priority order" hidden></ol>
-          <template>
-            <li class="activity-ticket-row">
-              <a class="activity-ticket-link"></a>
-              <button class="button button--blue-dark" type="button"></button>
-            </li>
-          </template>
+          <div class="issue-picker-form">
+            <select id="arena-ticket" aria-label="Queued Arena ticket" disabled><option>Loading tickets…</option></select>
+            <div class="issue-copy" hidden>
+              <input readonly aria-label="Selected ticket prompt">
+              <button class="button button--blue-dark" type="button">Copy prompt</button>
+            </div>
+          </div>
         </section>
       </section>
     </div>

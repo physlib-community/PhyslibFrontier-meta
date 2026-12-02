@@ -52,7 +52,10 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     if (comment.deleted) {
       return `<li class="${classes}"><div class="direction-comment" id="comment-${id}"><p class="deleted-comment">Deleted comment</p></div></li>`;
     }
-    const parentText = parent?.deleted ? "Deleted comment" : parent?.text;
+    const parentName = parent?.author_login || parent?.sample_author || "Guest";
+    const replyReference = parent
+      ? `<button type="button" class="text-button reply-reference" data-action="show-parent-comment" data-id="${escape(parent.id)}">In reply to ${parent.deleted ? "a deleted comment" : `${escape(parentName)}: “${escape(parent.text)}”`}</button>`
+      : "";
     const replyOpen = reply?.id === comment.id && !readOnly;
     const replyTitle = readOnly ? "Replies are read-only in this preview" : "Reply";
     const likeAction = comment.liked ? "Remove like" : "Like comment";
@@ -60,7 +63,6 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     const disabled = readOnly ? " disabled" : "";
     return `<li class="${classes}">
       <div class="direction-comment" id="comment-${id}">
-        ${parent?.reply_to && parentText ? `<button type="button" class="text-button reply-reference" data-action="show-parent-comment" data-id="${escape(parent.id)}" aria-label="Show parent comment: ${escape(parentText.slice(0, 90))}">↳ ${escape(parentText)}</button>` : ""}
         <div class="comment-byline">${commentAuthor(comment)}
           <span class="comment-time-reaction">
             ${comment.created_at ? `<time datetime="${escape(comment.created_at)}">${escape(formatDate(comment.created_at))}</time>` : ""}
@@ -72,6 +74,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
           </span>
           ${comment.edited_at ? '<span>Edited</span>' : ""}
         </div>
+        ${replyReference}
         ${commentBody(comment, goalId, editingDirection)}
         ${replyOpen ? replyComposer(reply, goalId) : ""}
       </div>

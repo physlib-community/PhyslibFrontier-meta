@@ -1,8 +1,8 @@
-import { initActivityTickets } from "./issue-picker.js?v=10";
+import { initActivityTickets } from "./issue-picker.js?v=11";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=1";
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=4";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=4";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=5";
 import { initWorkers, promptWithRoadmap, workerAge, writePreparedBrief } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");
@@ -876,9 +876,8 @@ function renderQueue(groups = queueGroups()) {
         ? `<a class="queue-card-link" href="#roadmap/${encodeURIComponent(goal.id)}/results">${escape(goal.title)}</a>` : link,
       time: worker?.claimed_at ?? upstream?.claimed_at,
       status: worker ? workerStatus[worker.status] ?? worker.status : "Assigned on GitHub",
-      summary: worker?.summary,
       evidence: sourceURL(worker?.evidence_url),
-      evidenceLabel: "View work",
+      evidenceLabel: /\.lean$/i.test(sourceURL(worker?.evidence_url)?.split(/[?#]/)[0] ?? "") ? "Lean file" : "View work",
     };
   };
   const claims = groups.claimed.map(claimFromGoal);
@@ -900,13 +899,15 @@ function renderQueue(groups = queueGroups()) {
   const claimed = `<section class="queue-stage" id="workers" aria-labelledby="queue-claims-title">
     <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready && upstreamReady ? claims.length : ""}</span></div>
     ${claimMessage && !loading ? `<p role="status">${claimMessage}</p>` : ""}
-    ${claims.length ? `<ul>${claims.map(({ people, link, time, timeLabel = "Claimed", status, evidence, evidenceLabel, summary }) => `<li>
-      <div class="queue-claim-line"><div class="queue-people">${people}</div>
-        <div class="queue-claim-task">${link}
-          ${evidence ? `<a class="queue-evidence" href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel)} ↗</a>` : ""}
-          ${status ? `<small>${escape(status)}</small>` : ""}</div>
-        ${time ? `<time datetime="${escape(time)}" title="${escape(`${timeLabel} ${formatDate(time)}`)}"></time>` : ""}</div>
-      ${summary ? `<p class="queue-progress">${escape(summary)}</p>` : ""}
+    ${claims.length ? `<ul>${claims.map(({ people, link, time, timeLabel = "Claimed", status, evidence, evidenceLabel }) => `<li>
+      <div class="queue-claim-line">
+        ${link}
+        <div class="queue-claim-meta"><span class="queue-people">${people}</span>
+          ${time ? `<time datetime="${escape(time)}" title="${escape(`${timeLabel} ${formatDate(time)}`)}"></time>` : ""}</div>
+        ${(status || evidence) ? `<div class="queue-claim-result">
+          ${status ? `<span>${escape(status)}</span>` : ""}
+          ${evidence ? `<a class="queue-evidence" href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel)}</a>` : ""}</div>` : ""}
+      </div>
     </li>`).join("")}</ul>` : ready && upstreamReady ? "<p>No current claims.</p>" : ""}
   </section>`;
   const markup = `<section class="queue-stage" id="queue-next" aria-label="Waiting for an agent">
