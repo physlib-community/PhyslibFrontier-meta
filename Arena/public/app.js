@@ -1,10 +1,10 @@
-import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
+import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=2";
-import { createTicketPickers } from "./issue-picker.js?v=18";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=10";
+import { createActivityTicketPicker } from "./issue-picker.js?v=19";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=13";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=18";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=24";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -38,18 +38,20 @@ const goalReading = document.querySelector("#goal-reading");
 const arenaWorkspace = document.querySelector("#arena-workspace");
 const queueStages = document.querySelector("#queue-stages");
 const queueCount = document.querySelector("#queue-count");
-const agentPickers = createTicketPickers(document.querySelector("#activity-ticket"), {
+const updateActivityPicker = createActivityTicketPicker(document.querySelector("#activity-ticket"), {
   eligible: goal => !goal.source_id && available(goal) && goalPipelineStatus(goal) === "queued",
   connect: goal => access.allowed && !readOnly() && workerUI ? workerUI.connect(goal) : null,
   announce,
 });
 const proposal = document.querySelector("#proposal-dialog");
 const proposalForm = document.querySelector("#proposal-form");
-const proposalRoadmap = document.querySelector("#proposal-roadmap");
-const initialRoadmapForm = proposalRoadmap.innerHTML;
-let proposalRoadmapEditor;
 const proposalContext = document.querySelector("#proposal-context");
 const proposalStatus = document.querySelector("#proposal-status");
+const aiRoadmapDialog = document.querySelector("#ai-roadmap-dialog");
+const aiRoadmapForm = document.querySelector("#ai-roadmap-form");
+const aiRoadmapPrompt = document.querySelector("#ai-roadmap-prompt");
+const aiRoadmapStatus = document.querySelector("#ai-roadmap-status");
+let aiRoadmapDraft;
 const taskSourceSection = document.querySelector("#task-sources");
 const taskSourceFilter = document.querySelector("#task-source-filter");
 const goalFilters = document.querySelector("#goal-filters");
@@ -118,10 +120,23 @@ const overlappingFolders = new Map([...goalFilters.querySelectorAll("[data-overl
   (chip) => [chip.value, chip.dataset.overlapSubject]
 ));
 const pipelineStatusLabels = filterGroups.find(({ name }) => name === "statuses").labels;
+const subfieldLabels = filterGroups.find(({ name }) => name === "subjects").labels;
+const proposalMetadata = proposalForm.querySelectorAll("[data-proposal-metadata]");
+const followUpMetadata = proposalForm.querySelector("[data-follow-up-only]");
+
+for (const { name, labels } of filterGroups) {
+  const row = proposalForm.querySelector(`[data-proposal-facet="${name}"]`);
+  if (!row) continue;
+  const field = name === "goal_types" ? "goal_type" : "category";
+  row.innerHTML = [...labels].map(([value, { short, full }]) => `<label class="proposal-chip" title="${escape(full)}">
+    <input type="radio" name="${field}" value="${escape(value)}" aria-label="${escape(full)}" required>
+    <span class="filter-chip">${escape(short)}</span>
+  </label>`).join("");
+}
 
 function goalFacets(item) {
   const known = researchGoals.get(item.id);
-  const subject = subjectByCategory.get(item.category);
+  const subject = subfieldLabels.has(item.category) ? item.category : subjectByCategory.get(item.category);
   const sourceId = item.source_id ?? item.id;
   return {
     goal_types: item.goal_types ?? known?.goal_types ?? [],
@@ -371,31 +386,23 @@ async function loadTaskSources(offset = 0, back = []) {
 document.addEventListener("input", ({ target }) => {
   const key = target.dataset.roadmapField;
   if (key) {
-    const editor = target.form === proposalForm ? proposalRoadmapEditor : inlineEdit?.roadmapEditor;
+    const editor = inlineEdit?.roadmapEditor;
     if (!editor) return;
     editor.values[key] = target.value;
     const text = roadmapText(editor);
     target.form.elements.roadmap.value = text;
-    if (target.form !== proposalForm) inlineEdit.roadmap = text;
+    inlineEdit.roadmap = text;
     target.form.querySelector("[data-roadmap-start]").setCustomValidity("");
-  } else if (target === proposalForm.elements.roadmap) {
-    const button = proposalRoadmap.querySelector('[data-action="roadmap-template"]');
-    if (button) button.hidden = Boolean(target.value.trim());
   }
 });
 
 function openDraft(sourceId, comment) {
-  proposalRoadmap.innerHTML = initialRoadmapForm;
-  proposalRoadmapEditor = null;
   proposalForm.reset();
   followUp = comment ? { sourceId, commentId: comment.id } : null;
   proposal.querySelector("h2").textContent = followUp ? "Draft a follow-up issue" : "propose a ticket";
-  for (const field of [proposalForm.elements.goal_type, proposalForm.elements.roadmap]) {
-    field.disabled = Boolean(followUp);
-    field.closest("label").hidden = Boolean(followUp);
-  }
-  proposalForm.elements.roadmap.setCustomValidity("");
-  proposalForm.querySelector('[data-action="roadmap-template"]').hidden = Boolean(followUp);
+  document.querySelector("#proposal-description-label").textContent = followUp ? "Prompt" : "Proposal";
+  for (const fieldset of proposalMetadata) fieldset.hidden = fieldset.disabled = Boolean(followUp);
+  followUpMetadata.hidden = followUpMetadata.disabled = !followUp;
   const original = proposalContext.querySelector("a");
   proposalContext.hidden = !followUp;
   proposalStatus.hidden = true;
@@ -403,11 +410,11 @@ function openDraft(sourceId, comment) {
   const submit = proposalForm.querySelector('[type="submit"]');
   if (followUp) {
     submit.textContent = access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
-  } else submit.textContent = access.required ? "Save draft" : "Post ticket";
+  } else submit.textContent = "Post proposal";
   submit.disabled = Boolean(followUp && !access.issue_writes);
   if (followUp) {
     const goal = goals.find((entry) => entry.source_id === sourceId);
-    const field = proposalForm.elements.category;
+    const field = followUpMetadata.querySelector('[name="category"]');
     field.value = Array.from(field.options).some((option) => option.value === goal?.category) ? goal.category : "Physlib contribution";
     const text = (comment.prompt_text ?? comment.body).trim();
     if (text.length <= 2500) proposalForm.elements.description.value = text;
@@ -420,6 +427,58 @@ function openDraft(sourceId, comment) {
   }
   if (!proposal.open) proposal.showModal();
 }
+
+function openRoadmapDraft(goal, proposal = false) {
+  if (aiRoadmapDialog.open) return;
+  aiRoadmapDraft = { goal, proposal };
+  aiRoadmapForm.reset();
+  aiRoadmapStatus.textContent = "";
+  aiRoadmapPrompt.hidden = true;
+  document.querySelector("#ai-roadmap-heading").textContent = proposal ? "Draft the prompt and roadmap" : "Draft a roadmap with AI";
+  document.querySelector("#ai-roadmap-instructions").textContent = proposal
+    ? "Give your agent the proposal and discussion. Review the prompt and roadmap it drafts, then paste both here."
+    : "Give your agent the ticket and discussion. Review the roadmap it drafts before adding it to your edit.";
+  const description = aiRoadmapForm.elements.description;
+  description.closest("label").hidden = !proposal;
+  description.disabled = !proposal;
+  aiRoadmapForm.querySelector('[type="submit"]').textContent = proposal ? "Save draft" : "Use roadmap";
+  const url = new URL(revisionBriefURL(goal));
+  url.searchParams.set("view", proposal ? "draft" : "roadmap");
+  document.querySelector("#ai-roadmap-prompt-link").href = url.href;
+  document.querySelector("#ai-roadmap-agent-guide").hidden = proposal;
+  aiRoadmapDialog.showModal();
+}
+
+async function copyRoadmapPrompt(button) {
+  const draft = aiRoadmapDraft;
+  const current = () => aiRoadmapDialog.open && aiRoadmapDraft === draft;
+  button.disabled = true;
+  try {
+    const response = await fetch(document.querySelector("#ai-roadmap-prompt-link").href);
+    if (!response.ok) throw new Error("The prompt could not load. Try again.");
+    const text = await response.text();
+    if (!current()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!current()) return;
+      aiRoadmapStatus.textContent = "Prompt copied. Paste it into your AI assistant.";
+      button.focus();
+    } catch {
+      if (!current()) return;
+      aiRoadmapPrompt.value = text;
+      aiRoadmapPrompt.hidden = false;
+      aiRoadmapPrompt.focus();
+      aiRoadmapPrompt.select();
+      aiRoadmapStatus.textContent = "Copy the selected prompt into your AI assistant.";
+    }
+  } catch (error) {
+    if (current()) aiRoadmapStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+aiRoadmapDialog.addEventListener("close", () => { if (!aiRoadmapDialog.open) aiRoadmapDraft = undefined; });
 
 // Activity links identify a stored record within a question. Existing #goal links
 // continue to open the current question.
@@ -879,7 +938,8 @@ function goalDetails(goal, { inline = false } = {}) {
     ${issuePanel(goal.source_id)}
   </div>`;
   const reply = replyDrafts.get(activeReplies.get(goal.id));
-  return ticketReader.discussion(goal, { inline, draft: directionDrafts.get(goal.id), reply, editingDirection, readOnly: readOnly() });
+  const draft = directionDrafts.get(goal.id);
+  return ticketReader.discussion(goal, { inline, draft, reply, editingDirection, readOnly: readOnly() });
 }
 
 function goalWorkers(goal) {
@@ -905,7 +965,8 @@ function goalPipelineStatus(goal) {
   const workers = goalWorkers(goal);
   if (issueStatus || goal.assignees?.length || githubSources[sourceId]?.assignees?.length ||
       upstreamAssignment({ source_id: sourceId }) || workers.length) return "in-progress";
-  return goal.queued ? "queued" : "draft";
+  if (goal.queued) return "queued";
+  return (goal.can_draft ?? (isFrontierGoal(goal) && !goal.roadmap?.trim() && !goal.review_submitted_at)) ? "proposal" : "draft";
 }
 
 function available(goal) {
@@ -969,7 +1030,7 @@ function renderQueue(groups = queueGroups()) {
     workerFeedState === "error" ? "Couldn’t refresh agent claims." : "Checking the queue…";
   if (view === "work") {
     const nativeTickets = claimable.filter((goal) => !goal.source_id && goalPipelineStatus(goal) === "queued");
-    agentPickers.activity(nativeTickets, nativeTickets.length ? "" : ready ? "No tasks are waiting for an agent." : queueMessage);
+    updateActivityPicker(nativeTickets, nativeTickets.length ? "" : ready ? "No tasks are waiting for an agent." : queueMessage);
   }
   const upstreamMessage = githubAssignmentState === "loading" ? "Checking GitHub assignments…" :
     githubAssignmentState === "stale" ? "Showing the last available GitHub assignments." : "GitHub assignments are unavailable.";
@@ -1018,10 +1079,6 @@ function renderQueue(groups = queueGroups()) {
       days >= 30 ? `${Math.floor(days / 30)}mo` : workerAge(time.dateTime, now).replace(/ ago$/, "");
     if (time.textContent !== age) time.textContent = age;
   }
-  for (const edit of goalReading.querySelectorAll('[data-action="edit-goal"]')) {
-    const goal = goals.find((item) => item.id === edit.dataset.id);
-    if (goal) edit.hidden = !editable(goal);
-  }
   renderSourceAuthors();
 }
 
@@ -1035,7 +1092,13 @@ function readingView(mode = view) {
 
 const ticketReader = createTicketReader(goalReading, {
   escape, sourceURL, formatDate, githubProfile, sampleAvatar, siteChevron, request,
-  pipelineStatusLabels, goalPipelineStatus, available, editable,
+  pipelineStatusLabels, goalPipelineStatus, editable,
+  getRoadmapProgress: goal => goalWorkers(goal).find(worker => worker.revision === goal.revision && worker.completed_steps != null),
+  getTicketVolunteers: goal => [
+    ...(goal.draft_contributors ?? []),
+    ...(workersByGoal.get(goal.id) ?? []).filter(worker => worker.claimed_at)
+      .map(worker => ({ author_login: worker.owner_github, sample_author: worker.sample_owner })),
+  ],
 });
 
 const ticketResults = createTicketResults(goalReading, {
@@ -1064,14 +1127,30 @@ function renderGoalReading() {
 
 function refreshTicketStatus(goal) {
   const stage = goalPipelineStatus(goal);
+  const edit = goalReading.querySelector('[data-action="edit-ticket"]');
+  if (edit && !readOnly() && (access.allowed || !access.sign_in)) {
+    edit.disabled = !editable(goal);
+    edit.title = edit.disabled ? "You do not have permission to edit this ticket." : "Edit the current ticket";
+  }
   ticketResults.refresh(goal, workersByGoal.get(goal.id) || [], readOnly(), {
     stage, events: workerEvents, feedState: workerFeedState,
   });
   const section = goalReading.querySelector(".ticket-results");
-  const draftMessage = goal.approval_required && !goal.review_submitted_at ? "This ticket is a draft." : "This ticket is awaiting queue approval.";
-  const message = { draft: draftMessage, "in-progress": "This ticket has been claimed.",
-    done: "Work on this ticket is complete." }[stage];
-  agentPickers.status(section, goal, workerFeedState === "ready" ? message : "Checking assignment availability…");
+  const actions = section?.querySelector("[data-status-actions]");
+  if (!actions) return;
+  const id = escape(goal.id);
+  const canVolunteer = stage === "proposal" ? !readOnly() : stage === "queued" && available(goal);
+  const upvoted = goal.vote === 1 || goal.voted;
+  const markup = [
+    canVolunteer ? `<button type="button" class="button button--blue-dark" id="volunteer-${id}" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>` : "",
+    stage === "proposal" && !readOnly() ? `<button type="button" class="button" id="proposal-upvote-${id}" data-action="vote" data-kind="goal" data-id="${id}" data-vote-value="1" aria-pressed="${Boolean(upvoted)}">Upvote <span>${escape(goal.upvotes)}</span></button>` : "",
+    stage === "draft" && !goal.approval_required && goal.can_manage_queue && !readOnly()
+      ? `<button type="button" class="button button--blue-dark" data-action="toggle-goal-queue" data-id="${id}" data-revision="${goal.revision}" data-queued="true">Queue</button>` : "",
+  ].join("");
+  if (actions.innerHTML === markup) return;
+  const focused = actions.contains(document.activeElement) ? document.activeElement.id : "";
+  actions.innerHTML = markup;
+  if (focused) (document.getElementById(focused) ?? section.querySelector("h2"))?.focus({ preventScroll: true });
 }
 
 function updateGoalWorkers(workers, { error = false, events, githubAssigned: assignments, githubSources: sources, githubAssignmentState: upstreamState } = {}) {
@@ -1127,12 +1206,20 @@ function renderGoals() {
   function card(goal) {
     const id = escape(goal.id);
     const expanded = goal.id === openGoal;
+    const proposal = expanded && goalPipelineStatus(goal) === "proposal";
+    const canEdit = readOnly() || editable(goal) || (!access.allowed && access.sign_in);
     return `<article class="goal${expanded ? " goal-open" : ""}" id="goal-${id}" data-ticket-id="${id}">
       <div class="goal-row" data-open-goal="${id}">
         <div class="goal-vote">${voteControls(goal, "goal")}</div>
         <div class="goal-copy">
-          <h3><button class="goal-title" id="title-${id}" type="button" data-action="toggle-inline-goal" data-id="${id}"
-            aria-expanded="${expanded}" aria-controls="details-${id}">${escape(goal.title)}</button></h3>
+          <div class="goal-title-row">
+            <h3><button class="goal-title" id="title-${id}" type="button" data-action="toggle-inline-goal" data-id="${id}"
+              aria-expanded="${expanded}" aria-controls="details-${id}">${escape(goal.title)}</button></h3>
+            ${proposal ? `<span class="goal-question-actions prompt-tools">
+              <button type="button" class="ticket-edit-link" data-action="edit-ticket" data-id="${id}"${canEdit ? "" : ' disabled title="You do not have permission to edit this ticket."'}>Edit</button>
+              <a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View history</a>
+            </span>` : ""}
+          </div>
           ${goal.description ? `<p class="goal-summary">${escape(goal.description)}</p>` : ""}
           ${questionMeta(goal)}
         </div>
@@ -1152,24 +1239,16 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
 }
 
-function editInPlace(goal, suggestion = "", error = "", field = "description") {
-  const saved = inlineEdit?.id === goal.id && inlineEdit.field === field ? inlineEdit : { ...goal };
-  const description = [saved.description, suggestion].filter(Boolean).join("\n\n");
-  inlineEdit = { ...saved, field, description: description.length <= 2500 ? description : saved.description,
-    error: description.length > 2500 ? "Shorten the goal before adding this suggestion." : error };
-  if (field !== "description" && !Object.hasOwn(inlineEdit, "roadmapEditor")) {
-    inlineEdit.roadmapEditor = startRoadmapEditor(goal.roadmap || "", previewRoadmaps[goal.id]);
-  }
+function editInPlace(goal) {
+  inlineEdit = { ...goal, roadmapEditor: startRoadmapEditor(goal.roadmap || "", previewRoadmaps[goal.id]) };
   openGoal = goal.id;
   openSource = null;
   renderGoals();
-  const editor = field === "roadmap" ? goalReading.querySelector(".goal-edit-form [data-roadmap-start]") :
-    document.getElementById(`edit-ticket-${goal.id}`)?.elements.description;
-  editor?.focus({ preventScroll: field !== "roadmap" });
+  document.getElementById(`edit-ticket-${goal.id}`)?.elements.description.focus();
 }
 
-function focusTicketEdit(id, field) {
-  goalReading.querySelector(`[data-edit-field="${field}"][data-id="${CSS.escape(id)}"]`)?.focus();
+function focusTicketEdit(id) {
+  goalReading.querySelector(`[data-action="edit-ticket"][data-id="${CSS.escape(id)}"]`)?.focus();
 }
 
 function setView(mode) {
@@ -1549,6 +1628,32 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "propose") return canWrite() && openDraft();
   if (action === "close-proposal") return proposal.close();
+  if (action === "ai-roadmap") {
+    const goal = goals.find((item) => item.id === id);
+    if (goal && inlineEdit?.id === id && editable(goal) && canWrite()) openRoadmapDraft(goal);
+    return;
+  }
+  if (action === "close-ai-roadmap") return aiRoadmapDialog.close();
+  if (action === "copy-ai-roadmap-prompt") return copyRoadmapPrompt(button);
+  if (action === "evidence-vote") {
+    if (mutating || !canWrite()) return;
+    mutating = button.disabled = true;
+    try {
+      const value = button.getAttribute("aria-pressed") === "true" ? 0 : Number(button.dataset.voteValue);
+      const feed = await request("api/workers/evidence-vote", {
+        goal_id: button.dataset.goal, revision: Number(button.dataset.revision), worker_id: id, value,
+      });
+      workerReviewVersion++;
+      updateGoalWorkers(feed.workers, { events: feed.events, githubAssignmentState });
+      document.getElementById(button.id)?.focus({ preventScroll: true });
+      announce(value ? "Evidence vote recorded." : "Evidence vote removed.");
+    } catch (error) {
+      announce(error.message);
+    } finally {
+      mutating = button.disabled = false;
+    }
+    return;
+  }
   if (action === "show-parent-comment") {
     const parent = document.getElementById(`comment-${id}`);
     if (parent) {
@@ -1592,32 +1697,21 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "roadmap-template") {
-    if (button.form !== proposalForm || proposalForm.elements.roadmap.value.trim()) return;
-    proposalRoadmapEditor = startRoadmapEditor();
-    proposalRoadmap.innerHTML = `<fieldset class="ticket-edit-section"><legend>Roadmap</legend>${roadmapInputs(proposalRoadmapEditor, "", escape)}</fieldset>`;
-    proposalRoadmap.querySelector("[data-roadmap-start]").focus();
-    return;
-  }
   if (action === "edit-ticket") {
     if (view === "history") return;
     const goal = goals.find((item) => item.id === id);
     if (!goal || (!readOnly() && (!canWrite() || !editable(goal)))) return;
-    editInPlace(goal, "", "", "ticket");
-    return;
-  }
-  if (action === "edit-goal") {
-    const goal = goals.find((item) => item.id === id);
-    if (goal && editable(goal) && canWrite()) {
-      editInPlace(goal, "", "", button.dataset.editField);
+    if (!readingView()) {
+      history.pushState(null, "", `#roadmap/${encodeURIComponent(id)}`);
+      applyLocation();
     }
+    editInPlace(goal);
     return;
   }
   if (action === "cancel-goal-edit") {
-    const field = inlineEdit?.field;
     inlineEdit = null;
     renderGoals();
-    focusTicketEdit(id, field);
+    focusTicketEdit(id);
     return;
   }
   if (action === "edit-direction") {
@@ -1656,9 +1750,9 @@ document.addEventListener("click", async (event) => {
       goals = board.goals;
       renderGoals();
       const focus = goalReading.querySelector(`[data-ticket-review] [data-action="${action}"]`) ??
-        goalReading.querySelector("[data-ticket-review]");
+        goalReading.querySelector("[data-ticket-review], .ticket-results h2");
       focus?.focus({ preventScroll: true });
-      announce(submitting ? "Submitted for review." : queued ? "Revision approved for dispatch." : "Task paused.");
+      announce(submitting ? "Submitted for review." : queued ? (goal.approval_required ? "Revision approved and queued." : "Ticket queued.") : "Ticket paused.");
     } catch (error) {
       announce(error.message);
     } finally {
@@ -1668,7 +1762,13 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "volunteer-agent") {
     const goal = goals.find((item) => item.id === id);
-    if (!goal || !available(goal) || goalPipelineStatus(goal) !== "queued") return;
+    if (!goal) return;
+    const stage = goalPipelineStatus(goal);
+    if (stage === "proposal") {
+      if (!readOnly() && canWrite()) openRoadmapDraft(goal, true);
+      return;
+    }
+    if (!available(goal) || stage !== "queued") return;
     if (!readOnly()) {
       if (canWrite()) await workerUI.connect(goal);
       return;
@@ -1796,6 +1896,49 @@ arenaWorkspace.addEventListener("input", (event) => {
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
+  if (form === aiRoadmapForm) {
+    event.preventDefault();
+    const draft = aiRoadmapDraft;
+    const roadmap = form.elements.roadmap.value.trim();
+    if (!draft || mutating || !canWrite()) return;
+    if (!roadmap) {
+      aiRoadmapStatus.textContent = "Paste the generated roadmap.";
+      form.elements.roadmap.focus();
+      return;
+    }
+    const { id, revision } = draft.goal;
+    if (!draft.proposal) {
+      if (inlineEdit?.id !== id) return;
+      inlineEdit.roadmap = roadmap;
+      inlineEdit.roadmapEditor = startRoadmapEditor(roadmap);
+      aiRoadmapDialog.close();
+      renderGoals();
+      goalReading.querySelector(".goal-edit-form [data-roadmap-start]")?.focus();
+      return;
+    }
+    const description = form.elements.description.value.trim();
+    if (!description) {
+      aiRoadmapStatus.textContent = "Paste the generated ticket prompt.";
+      form.elements.description.focus();
+      return;
+    }
+    const submit = form.querySelector('[type="submit"]');
+    mutating = submit.disabled = true;
+    try {
+      const board = await request("api/goals/draft", { id, description, revision, roadmap });
+      goals = board.goals;
+      if (inlineEdit?.id === id) inlineEdit = null;
+      aiRoadmapDialog.close();
+      renderGoals();
+      goalReading.querySelector(".ticket-results h2")?.focus({ preventScroll: true });
+      announce("Draft saved.");
+    } catch (error) {
+      aiRoadmapStatus.textContent = error.message;
+    } finally {
+      mutating = submit.disabled = false;
+    }
+    return;
+  }
   if (form.matches(".issue-editor")) {
     event.preventDefault();
     const state = issueState(form.dataset.issue);
@@ -1885,7 +2028,6 @@ document.addEventListener("submit", async (event) => {
   const directionId = form.dataset.direction;
   const isGoalEdit = form.matches(".goal-edit-form");
   if (isGoalEdit && inlineEdit?.id !== goalId) return;
-  const editField = isGoalEdit ? inlineEdit.field : null;
   // Textareas normalize line endings even when untouched. Preserve the original bytes on unrelated edits.
   if (isGoalEdit && roadmap && inlineEdit.roadmap?.replace(/\r\n?/g, "\n") === roadmap.value) {
     data.roadmap = inlineEdit.roadmap;
@@ -1894,17 +2036,16 @@ document.addEventListener("submit", async (event) => {
     const submit = form.querySelector('[type="submit"]');
     mutating = submit.disabled = true;
     try {
-      const board = await request("api/goals", { ...data, queued: false });
+      const board = await request("api/goals", { ...data, evidence: "", queued: false });
       goals = board.goals;
-      const draft = goals.find(({ id }) => id === board.created)?.approval_required;
       clearGoalFilters();
       taskSourceFilter.reset();
       proposal.close();
       const url = new URL(location.href);
-      url.hash = draft ? `#roadmap/${encodeURIComponent(board.created)}` : `#goal-${board.created}`;
+      url.hash = `#roadmap/${encodeURIComponent(board.created)}/status`;
       history.pushState(null, "", url);
       applyLocation();
-      announce(draft ? "Draft saved." : "Ticket created for discussion.");
+      announce("Proposal posted.");
     } catch (error) {
       proposalStatus.hidden = false;
       proposalStatus.textContent = error.message;
@@ -1940,11 +2081,11 @@ document.addEventListener("submit", async (event) => {
     goals = board.goals;
     renderGoals();
     if (isGoalEdit) {
-      focusTicketEdit(goalId, editField);
+      focusTicketEdit(goalId);
     } else {
       document.getElementById("like-" + (directionId ?? board.created))?.focus();
     }
-    announce(isGoalEdit ? "Goal updated." : directionId ? "Comment updated." : "Comment posted.");
+    announce(isGoalEdit ? "Ticket updated." : directionId ? "Comment updated." : "Comment posted.");
   } catch (error) {
     if (isGoalEdit) {
       inlineEdit.error = error.message;

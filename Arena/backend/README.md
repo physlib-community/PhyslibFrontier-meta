@@ -22,6 +22,10 @@ Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:88
 | `/api/access`, `/auth/github/*`, `/api/issue-write` | Browser sign-in, session capabilities, and optional issue edits |
 | `/api/workers*`, `/api/issue-claims*` | Claim invitations, reservations, worker reports and native result decisions |
 
+`GET /briefs/<goal-id>.txt?revision=N&view=draft` returns a public brief for drafting both a prompt and roadmap. `view=roadmap` returns a brief for revising the roadmap. Both include the saved ticket and the highest-liked discussion comments on that revision.
+
+`POST /api/goals` accepts a proposal without `evidence`. `POST /api/goals/draft` takes `id`, `revision`, `description`, and `roadmap`. A signed-in contributor can save the first draft on a current native proposal. Arena records a new revision and its editor, preserving the original proposer and any existing answer criteria. If the criteria are empty, the draft can supply them from its Markdown `# Acceptance criteria` section, up to 2,500 characters. The proposer can supply missing criteria through `POST /api/goals/edit` before review. A stale revision or an already drafted, queued, or reviewed ticket returns `409`. [Agent workflow](../AGENT_WORKFLOW.md)
+
 With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses a shared assignment lock for goal pairing, reporting, and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). The intended `PhyslibArena_agents` runner and `PhyslibArena_CLI` are API clients. Agent execution lives with the runner.
 
 ## Frontier Activity and hosting
@@ -37,6 +41,8 @@ With GitHub sign-in enabled, a native Arena goal (a goal without a catalog sourc
 A native claim covers the whole approved ticket revision, including its prompt and roadmap. A volunteer requests an invitation; their agent redeems it and reports progress. To submit a result, the agent sends `status: evidence-ready` with its result and checks in `summary` or a public HTTPS `evidence_url`. Submission freezes that attempt. Its ticket stays **in progress** during review. The agent can also end its assignment without a submission.
 
 A configured maintainer with a different verified GitHub account from the claimant reviews the submitted evidence. `POST /api/workers/review` takes `goal_id`, `revision`, `worker_id`, `decision`, `reason`, and `previous_review_id` (null for the first decision, otherwise the latest integer decision ID). **Accept** marks that ticket revision **done**. **Request changes** and **Reopen** return it to **queued** for a fresh attempt. These actions use `accept`, `request-changes`, and `reopen`, respectively. A fresh agent receives the previous submission and review reason alongside the same approved brief. `GET /api/workers` exposes the evidence, reviewer, reason, and decision history. Older submissions without a verified claimant account ID remain readable.
+
+`POST /api/workers/evidence-vote` takes `goal_id`, `revision`, `worker_id`, and `value` (`1` for meets request, `-1` for needs more evidence, `0` to remove a vote). The response and `GET /api/workers` return totals and the viewer’s vote. Queue status follows the maintainer’s decision. When the maintainer requests changes or reopens a result, the next claim carries the prior submission’s community totals alongside the review reason.
 
 A result decision records a human judgment. The reviewer can check a Lean file or other evidence independently. Automatic Lean checking and publishing native comments, edits, or decisions to GitHub remain planned. Verified GitHub identities for those records are stored in Arena.
 

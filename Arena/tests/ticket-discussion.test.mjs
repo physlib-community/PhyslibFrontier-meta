@@ -48,3 +48,19 @@ test("read-only replies retain the affordance and a deleted parent retains its c
   assert.match(html, /data-id="answer"><span aria-hidden="true">↳<\/span><span class="sr-only">In reply to<\/span> a deleted comment<\/button>/);
   assert.doesNotMatch(html, /class="direction-form reply-compose"/);
 });
+
+test("the plain comment composer preserves drafts and earlier feedback labels", () => {
+  const directions = [
+    { id: "approach", kind: "roadmap", text: "Try a finite-volume calculation.", likes: 3, question_revision: 3 },
+    { id: "check", kind: "evidence", text: "Give an independent check.", likes: 2, question_revision: 4 },
+  ];
+  const goal = { ...ticket, directions };
+  const html = discussion(goal, { draft: { text: "Try the large-volume limit", revision: 3 } });
+  assert.match(html, /Direction suggestion.*href="#question\/goal-a\/revision\/3"/);
+  assert.match(html, /Evidence request<\/span>/);
+  assert.match(html, /id="like-approach"[^>]*data-id="approach"/);
+  assert.match(html, /class="direction-form direction-compose" data-goal="goal-a" data-revision="3"/);
+  assert.match(html, /Try the large-volume limit<\/textarea>/);
+  assert.match(html, /type="submit">Comment<\/button>/);
+  assert.doesNotMatch(html, /name="kind"|cancel-feedback/);
+});

@@ -8,11 +8,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from github_auth import LOGIN as GITHUB_LOGIN
+from roadmap_progress import roadmap_acceptance_criteria
 
 
 ARENA_SEED_AUTHOR = "preview-author"
 MAX_ROADMAP_CHARS = 1_000_000
+MAX_EVIDENCE_CHARS = 2500
 DIRECTION_KINDS = ('discussion', 'prompt', 'feasibility')
+FEEDBACK_KINDS = ('roadmap', 'evidence')
 NATIVE_GOAL_TYPES = ('open-problems', 'established-results', 'library-merging')
 
 
@@ -48,7 +51,8 @@ CREATE TABLE IF NOT EXISTS directions (
     reply_to TEXT REFERENCES directions(id),
     deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
     question_revision INTEGER,
-    kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility'))
+    kind TEXT NOT NULL DEFAULT 'discussion' CHECK (kind IN ('discussion', 'prompt', 'feasibility')),
+    feedback_kind TEXT CHECK (feedback_kind IN ('roadmap', 'evidence'))
 );
 CREATE TABLE IF NOT EXISTS goal_revisions (
     goal_id TEXT NOT NULL REFERENCES goals(id),
@@ -111,7 +115,10 @@ CURRENT_APPROVAL_JOIN = '''
 '''
 
 CURRENT_GOAL = '''
-    SELECT goals.*, approval.approver_login, approval.approved_at FROM goals
+    SELECT goals.*, saved.revision AS saved_revision, saved.review_submitted_at,
+           approval.approver_login, approval.approved_at
+    FROM goals LEFT JOIN goal_revisions AS saved
+        ON saved.goal_id = goals.id AND saved.revision = goals.revision
 ''' + CURRENT_APPROVAL_JOIN + ' WHERE goals.id = ?'
 
 
@@ -142,7 +149,7 @@ def goal_fields(title: str, category: str, description: str, evidence: str, *, s
         checked_text(title, 'Goal title', 160),
         checked_text(category, 'Category', 64),
         checked_text(description, 'Prompt', 2500, optional=source_backed),
-        checked_text(evidence, 'Evidence', 2500, optional=True),
+        checked_text(evidence, 'Evidence', MAX_EVIDENCE_CHARS, optional=True),
     )
 
 
@@ -167,6 +174,12 @@ def approval_required(row: sqlite3.Row, hosted: bool) -> bool:
 
 def queued_for_dispatch(row: sqlite3.Row, needs_approval: bool) -> bool:
     return bool(row['queued'] and (not needs_approval or row['approved_at'] is not None))
+
+
+def can_draft_proposal(row: sqlite3.Row) -> bool:
+    return (row['saved_revision'] is not None and row['status'] == 'proposed' and not row['queued']
+            and not row['source_id'] and row['issue_number'] is None and not row['source_workspace']
+            and not row['roadmap'].strip() and row['review_submitted_at'] is None and row['approved_at'] is None)
 
 
 def approval_details(row: sqlite3.Row) -> dict | None:
@@ -221,6 +234,17 @@ class SourceVoteMoved(GoalConflict):
         self.goal_id = goal_id
 
 
+def ensure_direction_feedback(conn, columns):
+    if 'feedback_kind' not in columns:
+        # Keep the legacy kind constraint so older clients can still read the discussion.
+        conn.execute("ALTER TABLE directions ADD COLUMN feedback_kind TEXT "
+                     "CHECK (feedback_kind IN ('roadmap', 'evidence'))")
+    conn.execute('''
+                CREATE INDEX IF NOT EXISTS directions_discussion_by_revision ON directions (goal_id, question_revision)
+                WHERE deleted = 0 AND reply_to IS NULL
+    ''')
+
+
 class Board:
     def __init__(self, database: Path):
         self.database = database
@@ -267,6 +291,7 @@ class Board:
             if 'kind' not in direction_columns:
                 conn.execute("ALTER TABLE directions ADD COLUMN kind TEXT NOT NULL DEFAULT 'discussion' "
                              "CHECK (kind IN ('discussion', 'prompt', 'feasibility'))")
+            ensure_direction_feedback(conn, direction_columns)
             revision_columns = {column['name'] for column in conn.execute('PRAGMA table_info(goal_revisions)')}
             if 'sample_editor' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN sample_editor TEXT')
@@ -331,16 +356,34 @@ class Board:
                     'reply_to': row['reply_to'],
                     'deleted': bool(row['deleted']),
                     'question_revision': row['question_revision'],
-                    'kind': row['kind'],
+                    'kind': row['feedback_kind'] or row['kind'],
                     'can_edit': can_edit,
                     'can_delete': can_edit,
                     'likes': reactions['votes'],
                     'liked': reactions['voted'],
                     **reactions,
                 })
+            draft_contributors = {}
+            for draft in conn.execute('''
+                SELECT goals.id, goals.author_voter, goals.author_login, draft.editor_login, draft.sample_editor
+                FROM goals JOIN goal_revisions AS draft ON draft.goal_id = goals.id AND draft.revision = (
+                    SELECT MIN(revision) FROM goal_revisions
+                    WHERE goal_id = goals.id AND trim(roadmap, char(9, 10, 13, 32)) <> ''
+                )
+                JOIN goal_revisions AS proposal
+                    ON proposal.goal_id = goals.id AND proposal.revision = draft.revision - 1
+                WHERE COALESCE(goals.source_id, '') = '' AND goals.issue_number IS NULL AND goals.source_workspace = 0
+                    AND trim(proposal.roadmap, char(9, 10, 13, 32)) = ''
+            '''):
+                login, sample = draft['editor_login'], draft['sample_editor']
+                if login and GITHUB_LOGIN.fullmatch(login):
+                    draft_contributors[draft['id']] = [{'author_login': login, 'sample_author': None}]
+                elif (not login and sample and GITHUB_LOGIN.fullmatch(sample)
+                      and sample_author(draft['author_voter'], draft['author_login'])):
+                    draft_contributors[draft['id']] = [{'author_login': None, 'sample_author': sample}]
             goals = []
             for row in conn.execute('''
-                SELECT goals.*, initial.saved_at AS created_at, saved.review_submitted_at,
+                SELECT goals.*, initial.saved_at AS created_at, saved.revision AS saved_revision, saved.review_submitted_at,
                        approval.approver_login, approval.approved_at
                 FROM goals LEFT JOIN goal_revisions AS initial
                     ON initial.goal_id = goals.id AND initial.revision = 1
@@ -367,8 +410,10 @@ class Board:
                     'source_workspace': bool(row['source_workspace']),
                     'author_login': row['author_login'],
                     'sample_author': None if row['source_id'] else sample_author(row['author_voter'], row['author_login']),
+                    'draft_contributors': draft_contributors.get(row['id'], []),
                     'created_at': row['created_at'],
                     'can_edit': (owns_goal or can_edit_community) and not (needs_approval and queued and locked),
+                    'can_draft': can_draft_proposal(row),
                     'can_manage_queue': can_manage_queue,
                     'approval_required': needs_approval,
                     'can_approve': can_approve,
@@ -381,6 +426,22 @@ class Board:
                     'directions': directions.get(row['id'], []),
                 })
         return {'goals': goals}
+
+    def roadmap_feedback(self, goal_id: str, revision: int) -> list[dict]:
+        """Return the strongest community suggestions on one saved ticket revision."""
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        with closing(self.connect()) as conn:
+            rows = conn.execute('''
+                SELECT d.id, COALESCE(d.feedback_kind, d.kind) AS kind, d.text, (
+                    SELECT COUNT(*) FROM votes
+                    WHERE kind = 'direction' AND target_id = d.id AND value = 1
+                ) AS likes
+                FROM directions AS d
+                WHERE d.goal_id = ? AND d.question_revision = ? AND d.deleted = 0 AND d.reply_to IS NULL
+                ORDER BY likes DESC, d.rowid LIMIT 12
+            ''', (goal_id, revision)).fetchall()
+        return [dict(row) for row in rows]
 
     def question_activity(self) -> dict:
         """Latest public records for native questions; older boards can lack timestamps."""
@@ -642,6 +703,34 @@ class Board:
         if revision is not None and row['revision'] != revision:
             raise GoalConflict('This goal changed. Load the latest revision before saving.')
 
+    def draft_proposal(self, voter: str, goal_id: str, revision: int, description: str, roadmap: str,
+                       *, editor_login: str | None = None) -> None:
+        checked_text(voter, 'Voter', 128)
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        if revision is None:
+            raise ValueError('Choose the proposal revision to draft.')
+        description = checked_text(description, 'Prompt', 2500)
+        roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS)
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+            if current is None:
+                raise KeyError(goal_id)
+            self._check_current_revision(current, revision)
+            if not can_draft_proposal(current):
+                raise GoalConflict('This ticket is no longer open for its first draft.')
+            self._reviewed_goal(conn, current)
+            evidence = current['evidence']
+            if not evidence.strip():
+                generated = roadmap_acceptance_criteria(roadmap)
+                if len(generated) <= MAX_EVIDENCE_CHARS:
+                    evidence = generated
+            conn.execute('''
+                UPDATE goals SET description = ?, roadmap = ?, evidence = ?, revision = revision + 1 WHERE id = ?
+            ''', (description, roadmap, evidence, goal_id))
+            self._save_revision(conn, goal_id, editor_login)
+
     def edit_goal(self, voter: str, goal_id: str, title: str, category: str, description: str, evidence: str,
                   *, queued: bool | None = None, revision: int | None = None, goal_locked=None,
                   editor_login: str | None = None, roadmap: str | None = None, hosted=False) -> None:
@@ -764,8 +853,11 @@ class Board:
     def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
                       question_revision: int | None = None, kind: str = 'discussion', reply_to: str | None = None) -> str:
         check_revision(question_revision)
-        if kind not in DIRECTION_KINDS:
-            raise ValueError('Choose discussion, prompt, or feasibility for the comment.')
+        if kind not in (*DIRECTION_KINDS, *FEEDBACK_KINDS):
+            raise ValueError('Choose a valid comment type.')
+        feedback_kind = kind if kind in FEEDBACK_KINDS else None
+        if feedback_kind and question_revision is None:
+            raise ValueError('Choose the ticket revision this feedback addresses.')
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         text = checked_text(text, 'Comment', 1000)
@@ -786,10 +878,11 @@ class Board:
                 raise ValueError('That question revision is unavailable.')
             conn.execute('''
                 INSERT INTO directions (id, goal_id, text, author_voter, author_login, created_at,
-                                        question_revision, kind, reply_to)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        question_revision, kind, feedback_kind, reply_to)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (direction_id, goal_id, text, voter, author_login,
-                  datetime.now(timezone.utc).isoformat(), question_revision, kind, reply_to))
+                  datetime.now(timezone.utc).isoformat(), question_revision,
+                  'discussion' if feedback_kind else kind, feedback_kind, reply_to))
         return direction_id
 
     def edit_direction(self, voter: str, direction_id: str, text: str) -> None:

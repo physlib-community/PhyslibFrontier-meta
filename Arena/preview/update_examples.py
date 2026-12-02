@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from seed import (ADDED_EXAMPLES, ARENA_SEED_AUTHOR, Board, EXAMPLE_GOAL, add_example_claim, add_example_status, add_sample_upvotes,
                   check_example_artifact, insert_queue_example, roadmap_text, sample_owner)
-from board import dispatch_fields
+from board import dispatch_fields, ensure_direction_feedback
 
 
 # Fingerprints of saved revisions 1 and 2 and of the legacy comment ID/body/revision/kind
@@ -154,6 +154,7 @@ def update(database, roadmaps, *, apply=False):
             conn.execute("CREATE INDEX IF NOT EXISTS directions_by_parent ON directions (reply_to)")
         if "deleted" not in columns:
             conn.execute("ALTER TABLE directions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))")
+        ensure_direction_feedback(conn, columns)
         if not any(row["name"] == "sample_editor" for row in conn.execute("PRAGMA table_info(goal_revisions)")):
             conn.execute("ALTER TABLE goal_revisions ADD COLUMN sample_editor TEXT")
         summary = [update_ticket(conn, key, roadmaps[key]) for key in PUBLISHED]

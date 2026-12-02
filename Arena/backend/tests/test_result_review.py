@@ -103,6 +103,23 @@ class ResultReviewTests(unittest.TestCase):
         self.post(path, decide, self.reviewer, status=403)
         self.assertFalse(self.workers(self.reviewer)[agent['worker']['id']]['can_review'])
 
+    def test_participant_evidence_votes_are_advisory_and_follow_the_saved_submission(self):
+        agent = self.submit()
+        worker_id = agent['worker']['id']
+        path = '/api/workers/evidence-vote'
+        vote = {**self.scope, 'worker_id': worker_id, 'value': -1}
+        self.post(path, vote, token=agent['token'], status=401)
+        self.post(path, {**vote, 'revision': 2}, self.participant, status=409)
+        self.post(path, vote, self.participant)
+        self.assertEqual(self.workers(self.participant)[worker_id]['evidence_feedback']['vote'], -1)
+        public = self.workers()[worker_id]
+        self.assertEqual(public['evidence_feedback'], {'meets': 0, 'needs_more': 1, 'vote': 0})
+        self.assertEqual(public['reviews'], [])
+        self.post('/api/workers/invite', self.scope, self.claimant, status=409)
+
+        self.post('/api/workers/review', self.decision(agent, 'request-changes', 'Show the state table.'), self.reviewer)
+        self.assertEqual(self.pair()['previous_submission']['evidence_feedback'], {'meets': 0, 'needs_more': 1})
+
     def test_historical_evidence_remains_readable_after_new_revision(self):
         submitted = self.submit()
         change = self.decision(submitted, 'request-changes', 'Please state the boundary assumption.')

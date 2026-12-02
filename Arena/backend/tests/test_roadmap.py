@@ -122,6 +122,43 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual([row["roadmap"] for row in response["revisions"]], ["", *([saved["roadmap"]] * 3)])
         self.assertNotIn("Draft roadmap", response["revisions"][0]["brief"])
 
+    def test_planning_prompt_includes_ranked_feedback_for_the_pinned_revision(self):
+        board = Board(self.database)
+        request = self.request_client(board)
+        fields = dict(title="Ticket", category="Physics", description="Check the limit", evidence="Derive its value")
+        goal_id = board.propose("author", **fields)
+        suggestion = board.add_direction("reader", goal_id, "Start from equation 3",
+                                         question_revision=1, kind="roadmap")
+        board.add_direction("reader", goal_id, "Supply a numerical example", question_revision=1, kind="evidence")
+        comment = board.add_direction("reader", goal_id, "Ordinary comment", question_revision=1)
+        board.vote("supporter", "direction", suggestion, 1)
+        board.edit_goal("author", goal_id, **{**fields, "description": "New scope"}, revision=1)
+        board.add_direction("reader", goal_id, "Use a different method", question_revision=2, kind="roadmap")
+        board.add_direction("reader", goal_id, "Reply after the scope change", question_revision=2, reply_to=comment)
+
+        status, prompt = request(f"/briefs/{goal_id}.txt?revision=1&view=roadmap")
+        self.assertEqual(status, 200, prompt)
+        guidelines, context = prompt.split("\n\n", 1)
+        self.assertIn("# Acceptance criteria", guidelines)
+        context = json.loads(context)
+        self.assertEqual(context["prompt"], "Check the limit")
+        self.assertEqual(context["requested_evidence"], "Derive its value")
+        self.assertEqual([(row["kind"], row["text"], row["likes"]) for row in context["community_feedback"]], [
+            ("roadmap", "Start from equation 3", 1), ("evidence", "Supply a numerical example", 0),
+            ("discussion", "Ordinary comment", 0),
+        ])
+        status, draft = request(f"/briefs/{goal_id}.txt?revision=1&view=draft")
+        self.assertEqual(status, 200, draft)
+        instructions, draft_context = draft.split("\n\n", 1)
+        for heading in ("# Prompt", "# Approach", "# Steps", "# Acceptance criteria"):
+            self.assertIn(heading, instructions)
+        self.assertEqual(json.loads(draft_context), context)
+        status, brief = request(f"/briefs/{goal_id}.txt?revision=1")
+        self.assertEqual(status, 200, brief)
+        self.assertNotIn("Start from equation 3", brief)
+        self.assertEqual(request(f"/briefs/{goal_id}.txt?view=roadmap")[0], 400)
+        self.assertEqual(request(f"/briefs/{goal_id}.txt?view=draft")[0], 400)
+
     def test_public_pinned_brief_uses_only_the_named_saved_revision(self):
         board = Board(self.database)
         url = "https://github.com/leanprover-community/physlib/issues/83"

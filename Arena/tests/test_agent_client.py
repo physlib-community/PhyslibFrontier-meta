@@ -4,6 +4,7 @@ from contextlib import closing
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -121,10 +122,10 @@ class AgentClientTests(unittest.TestCase):
         return self.request("/api/workers/invite", {"goal_id": self.goal, "revision": 1},
                             cookie=self.volunteer, expected=201)
 
-    def command(self, *args, ticket=None, expected=0, plain=False):
+    def command(self, *args, ticket=None, expected=0, plain=False, env=None):
         result = subprocess.run(
             [sys.executable, "-B", str(self.client), "--state", str(self.state), *args],
-            input=ticket + "\n" if ticket else "", text=True, capture_output=True, timeout=8, check=False,
+            input=ticket + "\n" if ticket else "", text=True, capture_output=True, timeout=8, check=False, env=env,
         )
         for prefix in ("oracle_pair_", "oracle_retry_", "oracle_worker_"):
             self.assertFalse(prefix in result.stdout or prefix in result.stderr, "Credential in CLI output")
@@ -229,3 +230,49 @@ class AgentClientTests(unittest.TestCase):
         self.assertFalse(self.inspect_authenticated)
         self.assertFalse(self.state.parent.exists())
         self.assertIn("brief URL", self.command("inspect", brief_url + "&unexpected=query", expected=1))
+
+    def test_draft_roadmap_from_pinned_read_only_brief_without_claiming(self):
+        self.stop()
+        self.start(read_only=True)
+        path = f"/briefs/{self.goal}.txt?revision=1&view=roadmap"
+        url = f"http://127.0.0.1:{self.port}/arena{path}"
+        self.assertIn("public task brief URL", self.command("inspect", url, expected=1))
+        self.assertIn("revision-pinned roadmap brief URL",
+                      self.command("draft-roadmap", "--url", url.split("?", 1)[0], expected=1))
+
+        executable = self.host.path / "codex"
+        executable.write_text(f"#!{sys.executable}\n" + """
+import json
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+assert "OPENAI_API_KEY" not in os.environ
+Path(os.environ["ARENA_TEST_CAPTURE"]).write_text(json.dumps({
+    "arguments": args, "prompt": sys.stdin.read(), "cwd": str(Path.cwd()),
+}))
+Path(args[args.index("--output-last-message") + 1]).write_text(os.environ["ARENA_TEST_DRAFT"])
+print("Codex progress should not appear in the roadmap.")
+""")
+        executable.chmod(0o700)
+        capture = self.host.path / "capture.json"
+        markdown = "# Approach\nTest the stated identity.\n\n# Steps\n1. Check the conventions.\n\n# Acceptance criteria\nCompare with the source.\n"
+        env = {**os.environ, "PATH": str(self.host.path) + os.pathsep + os.environ["PATH"],
+               "OPENAI_API_KEY": "test-only", "ARENA_TEST_CAPTURE": str(capture), "ARENA_TEST_DRAFT": markdown}
+        self.assertEqual(self.command("draft-roadmap", "--url", url, env=env, plain=True), markdown)
+        handoff = json.loads(capture.read_text())
+        self.assertIn("Check the Ward identity.", handoff["prompt"])
+        self.assertEqual(handoff["prompt"], self.request(path).decode())
+        self.assertIn("read-only", handoff["arguments"])
+        self.assertEqual(handoff["arguments"][-1], "-")
+        self.assertTrue(Path(handoff["cwd"]).name.startswith("arena-roadmap-"))
+        self.assertFalse(self.inspect_authenticated)
+        self.assertFalse(self.state.parent.exists())
+        self.assertEqual(self.workers()["workers"], [])
+
+        for draft, error in (("# Steps\n1. Only steps.", "incomplete roadmap"),
+                             (markdown + "x" * 20_000, "longer than 20,000 characters")):
+            with self.subTest(error=error):
+                self.assertIn(error, self.command("draft-roadmap", "--url", url, expected=1,
+                                                  env={**env, "ARENA_TEST_DRAFT": draft}))

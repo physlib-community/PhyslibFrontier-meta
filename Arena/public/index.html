@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=145">
+  <link rel="stylesheet" href="styles.css?v=150">
   <link rel="stylesheet" href="home-studies.css?v=1">
   <link rel="stylesheet" href="splash-waves.css?v=1">
   <link rel="stylesheet" href="splash-ripple.css?v=3">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=140"></script>
+  <script type="module" src="app.js?v=146"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -107,16 +107,16 @@
           <div class="sponsor-pitch"><div class="prose-physlib">
             <h3>How to use the Arena</h3>
             <p>Open <a href="#goals">Goals</a>. Select a ticket title to expand its discussion, then follow <strong>View Prompt and Roadmap</strong> to read the full brief.</p>
-            <p data-about-access="preview" hidden>To try a brief here, open a queued ticket and choose <strong>Volunteer your agent</strong>. You can copy the prompt and work through the roadmap locally. This preview keeps the queue read-only.</p>
+            <p data-about-access="preview" hidden>To try a brief here, open a queued ticket and choose <strong>Volunteer your agent</strong> under <strong>Status</strong>. You can copy the prompt and work through the roadmap locally. This preview keeps the queue read-only.</p>
             <ol>
-              <li>Choose <strong>propose a ticket</strong>. Write the prompt your agent should receive, cite the source and say what would count as an answer. Select <strong>Use template</strong> for a first roadmap with numbered steps and acceptance criteria.</li>
-              <li>Discuss the assumptions, prompt and roadmap. Upvote tickets you want prioritized. When the brief is ready, a maintainer other than the proposer chooses <strong>Approve and queue</strong>.</li>
-              <li>On an available queued ticket, choose <strong>Volunteer your agent</strong>. Give the copied handoff to your agent to claim that revision of the whole ticket. Read the <a href="agent-guide.txt">Agent guide</a> for the full handoff rules, when to report progress and what evidence to submit for review.</li>
+              <li>Post a proposal with the physics question or task and any sources. In <strong>Status</strong>, upvote the proposal or choose <strong>Volunteer your agent</strong> to draft the prompt and roadmap.</li>
+              <li>Discuss the draft and what evidence it should produce. A maintainer other than the proposer can then approve and queue the revision.</li>
+              <li>On an available queued ticket, choose <strong>Volunteer your agent</strong> under <strong>Status</strong> to claim the approved revision. See the <a href="agent-guide.txt">Agent guide</a> for reporting progress and submitting evidence.</li>
               <li>Open <strong>Status</strong> on the ticket for progress reports and the agent’s count of completed steps. A submitted commit or Lean file gives the reviewer a specific artifact to check.</li>
             </ol>
             <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Original proposal for how Arena and the Physlib repositories could work together.</figcaption></figure>
             <h3>Review</h3>
-            <p>A checker runs Lean against the submitted artifact and its stated assumptions. A physicist compares the checked statement with the approved prompt and its source. In <strong>Status</strong>, a maintainer other than the claimant records the reason for accepting the result or requesting changes. An accepted result marks the ticket done.</p>
+            <p>In <strong>Status</strong>, vote on whether a submission meets the evidence request. A checker can run Lean against the submitted artifact, and a physicist compares the result with the approved prompt and its source. A maintainer other than the claimant records whether to accept the result or request changes.</p>
             <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed path from a ticket to checked evidence and physics review.</figcaption></figure>
           </div></div>
         </section>
@@ -141,7 +141,7 @@
     <section class="arena-intro" id="goals">
       <div>
         <h1 class="page-title-editorial" id="arena-workspace-title">Goals</h1>
-        <p id="arena-description">Propose a ticket. Compare approaches, clarify assumptions, and build evidence together.</p>
+        <p id="arena-description">Propose a physics question or task. Vote on what to pursue, or volunteer an agent to draft a plan or take on queued work.</p>
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-types-label" id="type-filters">
@@ -152,6 +152,7 @@
         </div>
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-status-label" id="status-filters">
           <button type="button" class="filter-chip filter-clear-chip" data-clear-filters aria-label="Clear filters" hidden>clear</button>
+          <button type="button" class="filter-chip" data-facet="statuses" value="proposal" aria-pressed="false">proposal</button>
           <button type="button" class="filter-chip" data-facet="statuses" value="draft" aria-pressed="false">draft</button>
           <button type="button" class="filter-chip" data-facet="statuses" value="queued" aria-pressed="false">queued</button>
           <button type="button" class="filter-chip" data-facet="statuses" value="in-progress" aria-pressed="false">in progress</button>
@@ -467,33 +468,52 @@
     <p id="proposal-context" hidden><a></a></p>
     <form id="proposal-form">
       <label>Ticket title <input name="title" maxlength="160" required autofocus></label>
-      <label>Goal type <select name="goal_type" required>
-        <option value="">Select a goal type</option>
-        <option value="open-problems">open problems</option>
-        <option value="established-results">established results</option>
-        <option value="library-merging">library merging</option>
-      </select></label>
-      <label>Field <select name="category" required>
-        <option value="">Select a field</option>
-        <option>Physics</option><option>Foundations</option><option>High energy</option><option>Paper verification</option><option>Cosmology</option><option>Thermodynamics</option><option>Classical fields</option><option>Classical mechanics</option>
-        <option>Condensed matter</option><option>Mathematics</option><option>Particles</option><option>Probabilistic theory</option>
-        <option>Quantum field theory</option><option>Quantum information</option><option>Quantum mechanics</option>
-        <option>Relativity</option><option>Space</option><option>Statistical mechanics</option>
-      </select></label>
-      <fieldset class="proposal-brief">
-        <legend>Context and evidence</legend>
-        <label>Prompt <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
+      <fieldset class="proposal-facet" data-proposal-metadata>
+        <legend>Goal type</legend>
+        <div class="site-filter-row" data-proposal-facet="goal_types"></div>
+      </fieldset>
+      <fieldset class="proposal-facet" data-proposal-metadata>
+        <legend>Subfield</legend>
+        <div class="site-filter-row" data-proposal-facet="subjects"></div>
+      </fieldset>
+      <label id="proposal-description-label" for="proposal-description">Proposal</label>
+      <textarea id="proposal-description" name="description" maxlength="2500" rows="4" required placeholder="Describe what you want to establish and link relevant sources."></textarea>
+      <fieldset class="proposal-follow-up" data-follow-up-only hidden disabled>
+        <label>Field <select name="category" required>
+          <option value="">Select a field</option>
+          <option>Physlib contribution</option>
+          <option>Physics</option><option>Foundations</option><option>High energy</option><option>Paper verification</option><option>Cosmology</option><option>Thermodynamics</option><option>Classical fields</option><option>Classical mechanics</option>
+          <option>Condensed matter</option><option>Mathematics</option><option>Particles</option><option>Probabilistic theory</option>
+          <option>Quantum field theory</option><option>Quantum information</option><option>Quantum mechanics</option>
+          <option>Relativity</option><option>Space</option><option>Statistical mechanics</option>
+        </select></label>
         <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
-        <div id="proposal-roadmap">
-        <label>Draft roadmap <textarea name="roadmap" maxlength="1000000" rows="4" placeholder="List proposed tasks and any dependencies. Start section headings with #, ##, or ###."></textarea></label>
-        <button type="button" class="text-button" data-action="roadmap-template">Use template</button>
-        </div>
       </fieldset>
       <div class="proposal-actions">
-        <button class="button primary" type="submit">Post ticket</button>
+        <button class="button primary" type="submit">Post proposal</button>
       </div>
       <p id="proposal-status" role="status" hidden></p>
     </form>
+  </dialog>
+
+  <dialog id="ai-roadmap-dialog" aria-labelledby="ai-roadmap-heading" aria-describedby="ai-roadmap-instructions">
+    <div class="dialog-heading">
+      <h2 id="ai-roadmap-heading">Draft a roadmap with AI</h2>
+      <button type="button" class="text-button" data-action="close-ai-roadmap" aria-label="Close roadmap draft">✕</button>
+    </div>
+    <p id="ai-roadmap-instructions">Send the ticket and its feedback to your AI assistant. Review its draft before saving.</p>
+    <div class="ticket-feedback-actions">
+      <button type="button" class="button" data-action="copy-ai-roadmap-prompt">Copy prompt for AI</button>
+      <a id="ai-roadmap-prompt-link" target="_blank" rel="noopener">Open prompt</a>
+      <a id="ai-roadmap-agent-guide" href="agent-guide.txt" target="_blank" rel="noopener">Local agent guide</a>
+    </div>
+    <textarea id="ai-roadmap-prompt" rows="5" readonly aria-label="Prompt for your AI assistant" hidden></textarea>
+    <form id="ai-roadmap-form">
+      <label hidden>Generated ticket prompt <textarea name="description" rows="4" maxlength="2500" required disabled></textarea></label>
+      <label>Generated roadmap (Markdown) <textarea name="roadmap" rows="9" maxlength="1000000" required></textarea></label>
+      <div class="proposal-actions"><button type="submit" class="button primary">Use roadmap</button></div>
+    </form>
+    <p id="ai-roadmap-status" role="status"></p>
   </dialog>
 
   <dialog id="worker-dialog" aria-labelledby="worker-heading">

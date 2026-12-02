@@ -242,6 +242,9 @@ html::-webkit-scrollbar { display: none; }
   [data-view="priorities"] .arena-intro { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; }
   [data-view="priorities"] .arena-intro > div:first-child { padding-bottom: 21px; }
 }
+@media (min-width: 64rem) {
+  [data-view="priorities"] .arena-intro { grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); }
+}
 .arena-intro .page-title-editorial { margin-bottom: 0; }
 #goal-filters { min-width: 0; align-self: end; row-gap: .875rem; }
 #goal-filters .goal-filter-group { display: none; }
@@ -269,7 +272,7 @@ html::-webkit-scrollbar { display: none; }
 [data-view="work"] #arena-description { display: none; }
 .arena-intro p { color: var(--muted); margin-top: 7px; }
 .workspace, #activity-content { padding-top: 20px; }
-.goal-brief-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }
+.goal-brief-action, .ticket-results [data-status-actions]:not(:empty) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }
 #workflow-example-brief { display: block; width: 100%; margin-top: 10px; }
 .workspace-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%); gap: 28px; align-items: start; }
 .goal-board { min-width: 0; }
@@ -288,10 +291,16 @@ html::-webkit-scrollbar { display: none; }
 #goal-workspace .goal-row:focus-visible { outline-offset: -3px; }
 #goal-workspace .goal-copy { min-width: 0; }
 #goal-workspace .goal h3 { margin: 0 0 .25rem; font-size: 1.0625rem; font-weight: 550; line-height: 1.45; letter-spacing: -.012em; overflow-wrap: anywhere; text-wrap: wrap; }
+#goal-workspace .goal-open .goal-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .75rem; }
+#goal-workspace .goal-open .goal-title-row h3 { flex: 1 1 12rem; min-width: 0; }
+#goal-workspace .goal-question-actions { margin-inline-start: auto; font-size: .8125rem; }
+#goal-workspace .goal-question-actions :is(.ticket-edit-link, .ticket-history-link) { color: var(--muted); text-decoration: none; white-space: nowrap; }
+#goal-workspace .goal-question-actions :is(.ticket-edit-link, .ticket-history-link):is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
 #goal-workspace .goal-title { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: start; }
 #goal-workspace .goal-title:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 #goal-workspace .goal-title:focus-visible, #agent-queue .queue-card-link:focus-visible { outline: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 #goal-workspace .goal-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: .5rem; color: var(--foreground); font-size: var(--goal-body-size); line-height: 1.65; overflow-wrap: anywhere; }
+#goal-workspace .goal-open .goal-summary { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-wrap; }
 #goal-workspace .goal-vote { display: grid; justify-items: center; gap: .1875rem; }
 #goal-workspace .goal-vote .vote-controls { display: flex; flex-direction: column; border: 0; background: transparent; }
 #goal-workspace .goal-vote .vote-button { width: 2.5rem; min-height: 2.5rem; border-radius: var(--radius); font-size: var(--goal-meta-size); }
@@ -338,8 +347,8 @@ html::-webkit-scrollbar { display: none; }
 }
 
 .ticket-heading { display: grid; justify-items: start; gap: .5rem; }
-.ticket-opener { display: flex; align-items: center; gap: .375rem; color: var(--muted); font-size: var(--goal-meta-size); }
-[data-ticket-review] { border-bottom: 1px solid var(--border); padding-bottom: .75rem; margin-bottom: 1rem; }
+.ticket-byline { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .875rem; max-width: 100%; color: var(--muted); font-size: var(--goal-meta-size); }
+.ticket-byline :is(.ticket-opener, .ticket-input) { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; min-width: 0; }
 .ticket-stages { display: grid; margin: 0; padding: 0; list-style: none; }
 .ticket-stages li { position: relative; display: flex; align-items: center; gap: .625rem; min-height: 2rem; color: var(--muted); font-size: var(--goal-meta-size); }
 .ticket-stages li::before { content: ""; z-index: 1; box-sizing: border-box; width: .7rem; height: .7rem; flex: none; border: 2px solid var(--muted); border-radius: 50%; background: var(--background); }
@@ -371,14 +380,21 @@ html::-webkit-scrollbar { display: none; }
   padding-top: clamp(1.25rem, 3vw, 2rem);
 }
 
-.roadmap-prose :is(h3, h4, h5) { margin: 0; font-weight: 600; line-height: 1.4; }
-.roadmap-prose h3 { font-size: 1.125rem; }
+.roadmap-prose :is(h4, h5) { margin: 0; font-weight: 600; line-height: 1.4; }
+.roadmap-prose h3.label-mono { margin: 0; color: var(--accent); font-size: .75rem; line-height: 1.625; }
 .roadmap-prose h4 { font-size: 1rem; }
 .roadmap-prose h5 { font-size: .9375rem; }
 .roadmap-prose > section {
   margin-top: 1rem;
   padding: clamp(.875rem, 2vw, 1.25rem);
   border: 1px solid var(--border);
+}
+.roadmap-prose > section:has(> h3.label-mono) { padding: 0; border: 0; }
+.roadmap-prose > h3.label-mono:not(:first-child),
+.roadmap-prose > section:has(> h3.label-mono):not(:first-child) {
+  margin-top: 1.25rem;
+  padding-top: .875rem;
+  border-top: 1px solid var(--border);
 }
 .roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; white-space: pre-wrap; }
 .roadmap-prose > section > :last-child { margin-bottom: 0; }
@@ -424,13 +440,14 @@ html::-webkit-scrollbar { display: none; }
 .result-review-form { display: grid; gap: .5rem; margin-top: .75rem; }
 .result-review-form label { display: grid; gap: .375rem; font-size: var(--goal-body-size); }
 .result-review-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.result-evidence-feedback { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.result-evidence-feedback .button { font-size: var(--goal-meta-size); }
+.result-evidence-feedback .button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .revision-roadmap { margin-top: .5rem; }
 .revision-roadmap p { margin-top: .375rem; }
 .ticket-history { width: 100%; border-collapse: collapse; margin-block: .75rem 1rem; font-size: var(--goal-body-size); }
 .ticket-history :is(th, td), .result-log > li { text-align: start; padding: .625rem .375rem; border-bottom: 1px solid var(--border); }
 .ticket-history th { color: var(--muted); font-size: var(--goal-meta-size); font-weight: 500; }
-.history-compare { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-.history-compare label { display: inline-flex; align-items: center; gap: .375rem; color: var(--muted); }
 .history-entry, .history-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
 .history-entry + .history-entry, .history-caption { margin-top: .375rem; font-size: var(--goal-body-size); }
 .history-entry small { color: var(--muted); }
@@ -464,6 +481,16 @@ html::-webkit-scrollbar { display: none; }
 .ticket-edit-section legend { padding-inline: .25rem; font-weight: 600; color: var(--foreground); }
 .goal-edit-form label { display: grid; gap: 3px; color: var(--muted); font-size: 13px; }
 .goal-edit-form :is(input, textarea, select) { min-width: 0; width: 100%; }
+.ticket-edit-form textarea:not([hidden]) {
+  field-sizing: content;
+  min-height: 4.5rem;
+  line-height: 1.6;
+  overflow-y: hidden;
+  resize: none;
+}
+.ticket-edit-form :is(textarea[name="roadmap"], textarea[data-roadmap-field="steps"]):not([hidden]) {
+  min-height: 7rem;
+}
 .goal-edit-form .button--blue-dark:disabled {
   border-color: transparent;
   background: var(--accent-tint);
@@ -675,6 +702,7 @@ dialog { width: min(540px, calc(100% - 24px)); max-height: calc(100% - 32px); co
 dialog::backdrop { background: rgb(0 0 0 / .38); }
 dialog h2 { font-size: 22px; letter-spacing: -.04em; }
 dialog p { color: var(--muted); font-size: 13px; margin: 7px 0; }
+.ticket-feedback-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem .75rem; font-size: .875rem; }
 #access-dialog { width: min(24rem, calc(100% - 2rem)); padding: 1.5rem; }
 #access-dialog .dialog-heading { min-height: 2rem; }
 #access-dialog [data-action="close-access"] { display: grid; place-items: center; width: 2rem; min-height: 2rem; color: var(--muted); }
@@ -684,9 +712,21 @@ dialog label { display: block; margin-top: 8px; font-size: 13px; }
 dialog input, dialog textarea, dialog select { display: block; width: 100%; margin-top: 4px; }
 .form-note { min-height: 16px; }
 .proposal-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-.proposal-brief { margin: 14px 0 0; padding: 0 10px 10px; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); }
-.proposal-brief legend { padding-inline: 4px; font-size: 14px; font-weight: 620; }
-.proposal-brief label:first-of-type { margin-top: 4px; }
+#proposal-form > :is(.proposal-actions, .proposal-facet, #proposal-description-label) { margin-top: .875rem; }
+.proposal-facet, .proposal-follow-up { min-width: 0; margin-inline: 0; padding: 0; border: 0; }
+.proposal-facet legend { padding: 0; margin-bottom: .375rem; font-size: .8125rem; }
+.proposal-facet .proposal-chip { position: relative; margin: 0; cursor: pointer; }
+.proposal-chip input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  clip-path: inset(50%);
+}
+.proposal-chip:hover .filter-chip { background: var(--filter-hover); }
+.proposal-chip input:checked + .filter-chip { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+.proposal-chip input:focus-visible + .filter-chip { outline: 2px solid var(--accent); outline-offset: 2px; }
 #worker-brief { margin-bottom: 8px; font: 12px/1.45 var(--mono); }
 .toast { position: fixed; right: 14px; bottom: 14px; z-index: 2; max-width: calc(100% - 28px); padding: 8px 12px; font-size: 13px; background: var(--github-button-bg); color: var(--github-button-fg); border-radius: var(--radius); }
 .toast:empty { padding: 0; }

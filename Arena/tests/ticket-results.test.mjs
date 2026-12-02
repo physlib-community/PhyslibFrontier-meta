@@ -34,14 +34,29 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(html, /<li class="contributor result-artifact">\s*<svg[^>]+>/);
   assert.match(html, /<a class="contributor-task" href="https:\/\/physics\.example\/work\/Wilson%20line\.lean\?raw=1"[^>]+>Wilson line\.lean<\/a>/);
   assert.match(html, /Claimed by contributor/);
+  assert.match(html, /status-chip">In progress<\/span>.*Approved by editor/s);
   assert.match(html, /Submitted by agent/);
   assert.match(html, /In review/);
   assert.match(html, /value="accept"/);
   assert.doesNotMatch(html, /Ticket version|<h[34][> ]|<ol[> ]/);
-  const accepted = render([{ ...submitted, reviews: [review("accept")] }]);
+  const accepted = render([{ ...submitted, reviews: [review("accept")] }], { stage: "done" });
   assert.match(accepted, /<ul class="result-log"[^>]*>.*Result accepted.*physicist.*Recorded reason/s);
   assert.match(accepted, /value="reopen"/);
+  assert.equal((accepted.match(/>Complete<\/span>/g) || []).length, 1);
   assert.doesNotMatch(render([{ ...submitted, reviews: [review("accept")] }], { readOnly: true }), /result-review-form/);
+});
+
+test("community feedback belongs to the exact submission and leaves the review decision visible", () => {
+  const current = { ...submitted, evidence_feedback: { meets: 3, needs_more: 4, vote: -1 } };
+  const earlier = { ...submitted, id: "earlier-attempt", revision: 2, evidence_feedback: { meets: 5, needs_more: 0, vote: 1 } };
+  const html = render([current, earlier]);
+  assert.match(html, /id="evidence-vote-attempt-no"\s+data-action="evidence-vote" data-id="attempt" data-goal="ticket" data-revision="3"\s+data-vote-value="-1" aria-pressed="true">Needs more evidence \(4\)/);
+  assert.match(html, /id="evidence-vote-earlier-attempt-yes"\s+data-action="evidence-vote" data-id="earlier-attempt" data-goal="ticket" data-revision="2"\s+data-vote-value="1" aria-pressed="true">Meets request \(5\)/);
+  assert.match(html, /value="accept"/);
+  const readOnly = render([current], { readOnly: true });
+  assert.match(readOnly, /Meets request \(3\) · Needs more evidence \(4\)/);
+  assert.doesNotMatch(readOnly, /data-action="evidence-vote"/);
+  assert.doesNotMatch(render([submitted]), /Needs more evidence/);
 });
 test("earlier submissions retain review feedback and link to their saved ticket", () => {
   for (const worker of [
@@ -60,7 +75,10 @@ test("earlier submissions retain review feedback and link to their saved ticket"
 test("status exists for a draft or queue entry and old result URLs target its section", () => {
   assert.equal(ticketTarget("#roadmap/ticket/results").section, "status");
   assert.equal(ticketTarget("#roadmap/ticket/status").section, "status");
-  assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null }, stage: "draft" }), /Awaiting maintainer approval/);
+  assert.match(render([], { ticket: { ...goal, queued: false }, stage: "proposal" }), /Proposal/);
+  assert.doesNotMatch(render([], { ticket: { ...goal, revision: 4, queued: false }, stage: "proposal" }), /Approved by/);
+  assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null,
+    review_submitted_at: "2026-12-02T00:00:00Z" }, stage: "draft" }), /Awaiting maintainer approval/);
   assert.match(render([], { stage: "queued" }), /Available for an agent to claim/);
   assert.match(render([submitted], { ticket: { ...goal, queued: false } }), /Ticket version 3/);
   assert.match(render([{ ...submitted, status: "working", online: false }]), /Assignment expired/);

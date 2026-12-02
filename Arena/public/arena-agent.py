@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claim and report on a Physlib Arena assignment from your own machine."""
+"""Draft a Physlib Arena roadmap, or claim and report on an assignment."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import tempfile
 from urllib.error import HTTPError, URLError
@@ -24,6 +25,10 @@ PAIRING_CODE = re.compile(r"oracle_pair_[A-Za-z0-9_-]{32}")
 WORKER_TOKEN = re.compile(r"oracle_worker_[A-Za-z0-9_-]{32}")
 BRIEF_PATH = re.compile(r"/briefs/[A-Za-z0-9_-]+\.txt\Z")
 BRIEF_REVISION = re.compile(r"revision=[1-9][0-9]{0,18}\Z")
+ROADMAP_QUERY = re.compile(r"revision=[1-9][0-9]{0,18}&view=roadmap\Z")
+ROADMAP_HEADINGS = ["Approach", "Steps", "Acceptance criteria"]
+MAX_DRAFT_CHARS = 20_000
+DRAFT_TIMEOUT_SECONDS = 300
 ACTIVE = ("online", "working", "blocked")
 TERMINAL = ("evidence-ready", "done")
 WORKER_FIELDS = (
@@ -54,10 +59,12 @@ class PrivateArguments(argparse.ArgumentParser):
         super().error(redact(message))
 
 
-def endpoint(value, *, brief=False):
+def endpoint(value, *, kind="report"):
     try:
         url = urlsplit(value)
-        if brief:
+        if kind == "roadmap":
+            expected = BRIEF_PATH.search(url.path) and ROADMAP_QUERY.fullmatch(url.query)
+        elif kind == "brief":
             expected = BRIEF_PATH.search(url.path) and ("?" not in value or BRIEF_REVISION.fullmatch(url.query))
         else:
             expected = url.path.endswith("/api/workers/report") and "?" not in value
@@ -70,7 +77,7 @@ def endpoint(value, *, brief=False):
             return url
     except ValueError:
         pass
-    label = "public task brief" if brief else "report"
+    label = {"brief": "public task brief", "roadmap": "revision-pinned roadmap brief", "report": "report"}[kind]
     raise AgentError(f"Use an HTTPS Arena {label} URL, or a loopback HTTP URL for local tests.")
 
 
@@ -142,14 +149,65 @@ def report(url, token, body):
     return result
 
 
-def inspect_brief(url):
-    scheme = endpoint(url, brief=True).scheme
+def inspect_brief(url, *, kind="brief"):
+    scheme = endpoint(url, kind=kind).scheme
     req = Request(url, headers={"Accept": "text/plain"})
     try:
         text = redact(open_arena(req, scheme, "text/plain").decode("utf-8"))
     except UnicodeError:
         raise AgentError("Arena returned a brief that was not UTF-8 text.") from None
     return "".join(c for c in text if c.isprintable() or c in ("\n", "\t"))
+
+
+def validate_roadmap(raw):
+    try:
+        markdown = raw.decode("utf-8").replace("\r\n", "\n").strip()
+    except UnicodeDecodeError:
+        raise AgentError("Codex returned a draft that was not UTF-8 text.") from None
+    if len(markdown) > MAX_DRAFT_CHARS or len(raw) > MAX_DRAFT_CHARS * 4:
+        raise AgentError(f"Codex returned a draft longer than {MAX_DRAFT_CHARS:,} characters.")
+    if (any(not c.isprintable() and c not in ("\n", "\t") for c in markdown)
+            or CREDENTIAL.search(unquote(markdown))):
+        raise AgentError("Codex returned a draft containing control characters or an Arena credential.")
+    sections = re.split(r"^# (.+)$", markdown, flags=re.MULTILINE)
+    if (sections[0] or sections[1::2] != ROADMAP_HEADINGS
+            or not all(section.strip() for section in sections[2::2])
+            or not re.search(r"^1\.[ \t]+\S", sections[4], flags=re.MULTILINE)):
+        raise AgentError("Codex returned an incomplete roadmap. Expected Approach, numbered Steps, and Acceptance criteria.")
+    return markdown + "\n"
+
+
+def draft_roadmap(url):
+    prompt = inspect_brief(url, kind="roadmap")
+    if not prompt.strip():
+        raise AgentError("Arena returned an empty roadmap brief.")
+    print("Generating a roadmap with your local Codex CLI…", file=sys.stderr, flush=True)
+    env = dict(os.environ)
+    for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"):
+        env.pop(name, None)
+    try:
+        with tempfile.TemporaryDirectory(prefix="arena-roadmap-") as directory:
+            output = Path(directory) / "roadmap.md"
+            try:
+                result = subprocess.run(
+                    ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+                     "--ignore-user-config", "--ignore-rules", "--disable", "shell_tool", "--disable", "unified_exec",
+                     "--disable", "apps", "--disable", "plugins", "--disable", "hooks",
+                     "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+                     "-c", 'forced_login_method="chatgpt"', "--output-last-message", str(output), "-"],
+                    cwd=directory, env=env, input=prompt.encode("utf-8"), stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=DRAFT_TIMEOUT_SECONDS, check=False,
+                )
+            except FileNotFoundError:
+                raise AgentError("Install the Codex CLI and sign in with ChatGPT to generate a draft.") from None
+            if result.returncode:
+                raise AgentError(f"Codex exited with status {result.returncode}. Check `codex login status` and try again.")
+            with output.open("rb") as stream:
+                return validate_roadmap(stream.read(MAX_DRAFT_CHARS * 4 + 1))
+    except subprocess.TimeoutExpired:
+        raise AgentError("Codex timed out while drafting the roadmap. Run the command again to retry.") from None
+    except OSError:
+        raise AgentError("Could not run Codex or read its local roadmap draft.") from None
 
 
 def require_private(info, kind):
@@ -350,6 +408,8 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="read a public Arena brief without claiming it")
     inspect.add_argument("url", help="public text brief URL")
+    draft = commands.add_parser("draft-roadmap", help="generate Markdown for a public ticket with local Codex")
+    draft.add_argument("--url", required=True, help="revision-pinned roadmap text brief URL")
     claim = commands.add_parser("claim", help="redeem an Arena invitation")
     claim.add_argument("--url", required=True, help="the report URL in the Arena handoff")
     claim.add_argument("--name", required=True, help="public agent name")
@@ -372,6 +432,9 @@ def main():
         if args.command == "inspect":
             print(inspect_brief(args.url), end="")
             return 0
+        if args.command == "draft-roadmap":
+            print(draft_roadmap(args.url), end="")
+            return 0
         path = args.state.expanduser().absolute()
         with locked_state(path):
             result = operate(args, path)
@@ -384,7 +447,9 @@ def main():
               file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("Arena agent: Interrupted. Use status or retry to check the saved request.", file=sys.stderr)
+        message = ("Roadmap drafting interrupted." if args.command == "draft-roadmap" else
+                   "Interrupted. Use status or retry to check the saved request.")
+        print(f"Arena agent: {message}", file=sys.stderr)
         return 130
     return 0
 

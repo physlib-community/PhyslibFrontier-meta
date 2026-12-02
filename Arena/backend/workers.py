@@ -90,6 +90,12 @@ CREATE TABLE IF NOT EXISTS worker_reviews (
     reviewed_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS worker_reviews_by_attempt ON worker_reviews(worker_id, id);
+CREATE TABLE IF NOT EXISTS worker_evidence_votes (
+    worker_id TEXT NOT NULL REFERENCES oracle_workers(id),
+    voter_id TEXT NOT NULL,
+    value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+    PRIMARY KEY (worker_id, voter_id)
+);
 '''
 
 
@@ -205,6 +211,25 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
         'updated_at': _timestamp(worker['updated_at']),
         'online': active and not archived and worker['updated_at'] > now - ONLINE_SECONDS,
     }
+
+
+def _votable_evidence(worker: sqlite3.Row) -> bool:
+    return (worker['status'] == 'evidence-ready' and worker['revision'] is not None
+            and not worker['token_hash'].startswith('arena-example:'))
+
+
+def _evidence_feedback(conn, *, voter_id=None, worker_id=None):
+    query = '''
+        SELECT worker_id, SUM(value = 1) AS meets, SUM(value = -1) AS needs_more,
+               COALESCE(MAX(CASE WHEN voter_id = ? THEN value END), 0) AS vote
+        FROM worker_evidence_votes
+    '''
+    params = (voter_id,)
+    if worker_id is not None:
+        query += ' WHERE worker_id = ?'
+        params += (worker_id,)
+    return {row['worker_id']: {key: row[key] for key in ('meets', 'needs_more', 'vote')}
+            for row in conn.execute(query + ' GROUP BY worker_id', params)}
 
 
 class Workers:
@@ -359,7 +384,13 @@ class Workers:
                         ORDER BY r.id DESC LIMIT 1
                     ''', (goal_id, revision)).fetchone()
                     if previous_submission:
+                        previous_id = previous_submission['worker_id']
+                        feedback = _evidence_feedback(conn, worker_id=previous_id).get(previous_id)
                         result['previous_submission'] = dict(previous_submission)
+                        if feedback:
+                            result['previous_submission']['evidence_feedback'] = {
+                                key: feedback[key] for key in ('meets', 'needs_more')
+                            }
                 changed = True
             else:
                 previous = conn.execute('SELECT * FROM oracle_workers WHERE token_hash = ?', (token_hash,)).fetchone()
@@ -441,7 +472,32 @@ class Workers:
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ''', (worker_id, previous, decision, reason, reviewer_id, reviewer_login, time.time()))
 
-    def get(self, *, reviewer_id: str | None = None) -> dict:
+    def vote_evidence(self, payload: dict, *, voter_id: str) -> None:
+        worker_id = _text(payload.get('worker_id'), 'Submission', 128, required=True)
+        goal_id = _text(payload.get('goal_id'), 'Ticket', 128, required=True)
+        voter_id = _text(voter_id, 'Voter', 128, required=True)
+        revision = payload.get('revision')
+        value = payload.get('value')
+        if type(revision) is not int or revision < 1:
+            raise WorkerError('Choose the ticket revision for this submission.')
+        if type(value) is not int or value not in (-1, 0, 1):
+            raise WorkerError('Choose whether the submission meets the evidence requested.')
+        with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            worker = conn.execute('SELECT * FROM oracle_workers WHERE id = ?', (worker_id,)).fetchone()
+            if (worker is None or not _votable_evidence(worker) or worker['goal_id'] != goal_id
+                    or worker['revision'] != revision):
+                raise WorkerError('That submission is unavailable for this ticket revision.', 409)
+            if value:
+                conn.execute('''
+                    INSERT INTO worker_evidence_votes (worker_id, voter_id, value) VALUES (?, ?, ?)
+                    ON CONFLICT (worker_id, voter_id) DO UPDATE SET value = excluded.value
+                ''', (worker_id, voter_id, value))
+            else:
+                conn.execute('DELETE FROM worker_evidence_votes WHERE worker_id = ? AND voter_id = ?',
+                             (worker_id, voter_id))
+
+    def get(self, *, reviewer_id: str | None = None, voter_id: str | None = None) -> dict:
         now = time.time()
         with closing(self._connect()) as conn, conn:
             conn.execute('BEGIN')
@@ -455,6 +511,7 @@ class Workers:
                     'reviewer_login': None if sample else row['reviewer_login'], 'reviewed_at': _timestamp(row['reviewed_at']),
                     **({'sample_reviewer': row['reviewer_login']} if sample else {}),
                 })
+            feedback = _evidence_feedback(conn, voter_id=voter_id)
             workers = []
             for row in conn.execute('SELECT * FROM oracle_workers ORDER BY updated_at DESC, id'):
                 worker = _public(row, now)
@@ -463,6 +520,8 @@ class Workers:
                 worker['can_review'] = bool(row['status'] == 'evidence-ready' and reviewer_id and row['claimant_id']
                                             and row['claimant_id'] != reviewer_id
                                             and (not history or history[-1]['decision'] == 'accept'))
+                if _votable_evidence(row):
+                    worker['evidence_feedback'] = feedback.get(row['id'], {'meets': 0, 'needs_more': 0, 'vote': 0})
                 workers.append(worker)
             events = []
             for row in conn.execute('''

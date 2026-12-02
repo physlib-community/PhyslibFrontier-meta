@@ -1,3 +1,8 @@
+const feedbackKinds = {
+  roadmap: "Direction suggestion",
+  evidence: "Evidence request",
+};
+
 function commentThreads(directions) {
   const byId = new Map(directions.map(comment => [comment.id, comment]));
   const children = new Map();
@@ -46,7 +51,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     </form>`;
   }
 
-  function commentRow({ comment, parent }, { id: goalId, reply, readOnly, editingDirection }) {
+  function commentRow({ comment, parent }, { id: goalId, revision, reply, readOnly, editingDirection }) {
     const id = escape(comment.id);
     const classes = parent ? "direction-row direction-reply" : "direction-row";
     if (comment.deleted) {
@@ -61,6 +66,9 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     const likeAction = comment.liked ? "Remove like" : "Like comment";
     const likes = `${comment.likes} ${comment.likes === 1 ? "like" : "likes"}`;
     const disabled = readOnly ? " disabled" : "";
+    const feedback = Object.hasOwn(feedbackKinds, comment.kind) ? feedbackKinds[comment.kind] : null;
+    const olderVersion = feedback && Number.isInteger(comment.question_revision) && revision !== comment.question_revision
+      ? `<a href="#question/${encodeURIComponent(goalId)}/revision/${comment.question_revision}">Ticket version ${comment.question_revision}</a>` : "";
     return `<li class="${classes}">
       <div class="direction-comment" id="comment-${id}">
         <div class="comment-byline">${commentAuthor(comment)}
@@ -72,6 +80,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
               <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 4-5 5 5 5M3 9h7c4 0 7 2 7 6"/></svg>
             </button>
           </span>
+          ${feedback ? `<span class="site-tag">${feedback}</span>${olderVersion}` : ""}
           ${comment.edited_at ? '<span>Edited</span>' : ""}
         </div>
         ${replyReference}
@@ -93,7 +102,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
         </header>
         <p class="discussion-notice" role="status" hidden></p>
         <ul class="direction-list">
-          ${commentThreads(goal.directions).map(row => commentRow(row, { id, reply, readOnly, editingDirection })).join("")}
+          ${commentThreads(goal.directions).map(row => commentRow(row, { id, revision: goal.revision, reply, readOnly, editingDirection })).join("")}
         </ul>
         <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
           <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly ? " disabled" : ""}>${escape(draft?.text)}</textarea>

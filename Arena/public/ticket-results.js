@@ -80,7 +80,24 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     return `<a href="#question/${encodeURIComponent(goal.id)}/revision/${worker.revision}">Ticket version ${worker.revision}</a>`;
   }
 
-  function submission(goal, worker, earlier, mixed) {
+  function submissionFeedback(goal, worker, readOnly) {
+    const feedback = worker.evidence_feedback;
+    if (!feedback) return "";
+    const { meets, needs_more: needsMore, vote } = feedback;
+    if (readOnly) {
+      return meets || needsMore ? `<p class="result-meta">Meets request (${escape(meets)}) · Needs more evidence (${escape(needsMore)})</p>` : "";
+    }
+    const id = escape(worker.id);
+    const button = (key, label, value, count) => `<button type="button" class="button" id="evidence-vote-${id}-${key}"
+      data-action="evidence-vote" data-id="${id}" data-goal="${escape(goal.id)}" data-revision="${escape(worker.revision)}"
+      data-vote-value="${value}" aria-pressed="${vote === value}">${label} (${escape(count)})</button>`;
+    return `<div class="result-evidence-feedback" role="group" aria-label="Did this submission provide the requested evidence?">
+      ${button("yes", "Meets request", 1, meets)}
+      ${button("no", "Needs more evidence", -1, needsMore)}
+    </div>`;
+  }
+
+  function submission(goal, worker, earlier, mixed, readOnly) {
     const previous = worker.reviews?.at(-1);
     const evidence = sourceURL(worker.evidence_url);
     const [title, kind] = evidence ? evidenceLabel(evidence) : ["Agent submission", "file"];
@@ -97,6 +114,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       <div class="result-artifact-detail">
         <div class="history-entry result-meta">${name ? `<span>Submitted by ${name}</span>` : ""}${earlier ? versionLink(goal, worker) : ""}${mixed && isSample(worker) ? `<span>Sample</span>` : ""}${count ? `<span>Agent reported ${count}</span>` : ""}</div>
         ${worker.summary ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
+        ${submissionFeedback(goal, worker, readOnly)}
       </div>
     </li>`;
   }
@@ -190,25 +208,29 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     const second = at => Math.floor((Date.parse(at) || 0) / 1000);
     log.sort((a, b) => second(a.at) - second(b.at));
     const mixed = anySample && anyLive;
-    const artifacts = current.map(worker => submission(goal, worker, false, mixed))
-      .concat(earlier.map(worker => submission(goal, worker, true, mixed)));
+    const artifacts = current.map(worker => submission(goal, worker, false, mixed, readOnly))
+      .concat(earlier.map(worker => submission(goal, worker, true, mixed, readOnly)));
     const forms = current.filter(worker => !readOnly && worker.can_review && approval?.revision === worker.revision)
       .map(worker => reviewForm(goal, worker, worker.reviews?.at(-1)));
-    const state = { draft: "Draft", queued: "Queued", "in-progress": "In progress", done: "Complete" }[stage];
+    const state = { proposal: "Proposal", draft: "Draft", queued: "Queued", "in-progress": "In progress", done: "Complete" }[stage];
     let summary = "";
-    if (stage === "draft" && goal.approval_required) summary = "Awaiting maintainer approval.";
+    if (stage === "draft" && goal.review_submitted_at) summary = "Awaiting maintainer approval.";
     if (stage === "queued") summary = "Available for an agent to claim.";
-    const showState = state && !current.length && feedState === "ready";
+    const hasCompletedSubmission = stage === "done" && current.some(worker => latestDecision(worker) === "accept");
+    const showState = state && feedState === "ready" && !hasCompletedSubmission;
+    const approver = approval?.approver_login ? githubProfile(approval.approver_login) : "";
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
-      ${showState || (anySample && !mixed) ? `<div class="history-entry result-context">${showState ? `<span class="filter-chip status-chip">${state}</span>${summary ? `<span>${summary}</span>` : ""}` : ""}${anySample && !mixed ? "<span>Sample activity</span>" : ""}</div>` : ""}
+      ${showState || approver || (anySample && !mixed) ? `<div class="history-entry result-context">${showState ? `<span class="filter-chip status-chip">${state}</span>` : ""}${approver ? `<span class="history-entry">Approved by ${approver}</span>` : ""}${summary && showState ? `<span>${summary}</span>` : ""}${anySample && !mixed ? "<span>Sample activity</span>" : ""}</div>` : ""}
       ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
       ${log.length ? `<ul class="result-log" aria-label="Activity log">${log.map(row => logRow(row, mixed)).join("")}</ul>` : ""}
       ${forms.join("")}`;
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const focusedWorker = focused?.matches(".result-review-form textarea") && focused.form.dataset.worker;
+    const focusedVote = focused?.matches('[data-action="evidence-vote"]') && region.contains(focused) ? focused.id : null;
     region.innerHTML = html;
     rendered.set(region, html);
+    if (focusedVote) document.getElementById(focusedVote)?.focus({ preventScroll: true });
     for (const form of region.querySelectorAll("form")) {
       const draft = drafts.get(form.dataset.worker);
       if (draft?.previous === form.dataset.previous) form.elements.reason.value = draft.reason;

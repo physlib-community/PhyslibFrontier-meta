@@ -5,7 +5,7 @@ function publicHandoff(ticket) {
   return `Read ${revisionBriefURL(ticket)} and follow its prompt and roadmap.`;
 }
 
-function picker(panel, { eligible, connect, announce }, scoped) {
+export function createActivityTicketPicker(panel, { eligible, connect, announce }) {
   const select = panel.querySelector("select");
   const handoff = panel.querySelector(".issue-copy input");
   const copy = panel.querySelector("[data-copy-ticket]");
@@ -23,8 +23,7 @@ function picker(panel, { eligible, connect, announce }, scoped) {
     const ticket = selected();
     const ready = ticket && eligible(ticket);
     copy.disabled = !ready || busy;
-    handoff.value = ready ? publicHandoff(ticket) : scoped ? "" : `Follow ${agentGuideURL} to get started.`;
-    handoff.hidden = scoped && !ready;
+    handoff.value = ready ? publicHandoff(ticket) : `Follow ${agentGuideURL} to get started.`;
     handoff.scrollLeft = 0;
     menu.refresh();
   }
@@ -61,35 +60,16 @@ function picker(panel, { eligible, connect, announce }, scoped) {
     if (key !== optionsKey) {
       const previous = select.value;
       const rows = tickets.map((ticket, index) => {
-        const row = new Option(scoped ? ticket.title : `${index + 1}. ${ticket.title}`, ticket.id);
+        const row = new Option(`${index + 1}. ${ticket.title}`, ticket.id);
         if (ticket.upvotes > 0) row.dataset.upvotes = ticket.upvotes;
         return row;
       });
-      select.replaceChildren(...(scoped ? rows : [new Option("Pick for me", "auto"), ...rows]));
+      select.replaceChildren(new Option("Pick for me", "auto"), ...rows);
       if (tickets.some(ticket => ticket.id === previous)) select.value = previous;
       optionsKey = key;
     }
-    select.disabled = !tickets.length || (scoped && !eligible(tickets[0]));
+    select.disabled = !tickets.length;
     notice.textContent = message || "";
     paint();
-  };
-}
-
-export function createTicketPickers(activity, actions) {
-  const scoped = activity.cloneNode(true);
-  scoped.removeAttribute("id");
-  const heading = scoped.querySelector("h3");
-  heading.id = "ticket-volunteer-heading";
-  scoped.setAttribute("aria-labelledby", heading.id);
-  scoped.querySelector("select").id = "status-volunteer-ticket";
-  const updateActivity = picker(activity, actions, false);
-  const updateScoped = picker(scoped, actions, true);
-  return {
-    activity: updateActivity,
-    status(region, ticket, message) {
-      if (!region) return;
-      if (scoped.parentElement !== region) region.append(scoped);
-      updateScoped([ticket], message);
-    },
   };
 }
