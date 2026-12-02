@@ -104,6 +104,27 @@ test("expired assignments and their dated reports are flat chronological rows", 
   assert.doesNotMatch(html, /Earlier assignments|<h[34][> ]|<ol[> ]/);
 });
 
+test("preserves the exact legacy Wilson report and omits its illustrative placeholder names", () => {
+  const ticket = { ...goal, id: "preview-compactification", approval: null };
+  const placeholder = { id: "4e18a79e14e9926b29bccaf2", goal_id: ticket.id, revision: 2, status: "blocked",
+    owner: "Example contributor", name: "Example agent", updated_at: "2026-12-01T23:33:48Z", online: false,
+    summary: "Illustrative report: waiting for the character-table convention before comparing multiplicities." };
+  const event = { ...placeholder, worker_id: placeholder.id, recorded_at: placeholder.updated_at };
+  const html = render([placeholder], { ticket, events: [event] });
+  assert.match(html, /Sample activity/);
+  assert.match(html, /Agent blocked.*Waiting for the character-table convention.*Assignment expired/s);
+  assert.match(html, /Last seen <time datetime="2026-12-01T23:33:48Z"/);
+  assert.doesNotMatch(html, /Example agent|Example contributor|Illustrative report/);
+  assert.match(render([{ ...placeholder, id: "different-attempt" }], { ticket }), /Example agent.*Illustrative report/s);
+});
+
+test("approval precedes reports with the same displayed second", () => {
+  const ticket = { ...goal, approval: { ...goal.approval, approved_at: "2026-12-01T12:00:00.500Z" } };
+  const html = render([{ ...submitted, status: "working", online: true, claimed_at: submitted.updated_at }], { ticket });
+  assert(html.indexOf("Approved for dispatch") < html.indexOf("Assignment claimed"));
+  assert(html.indexOf("Assignment claimed") < html.indexOf("Agent report"));
+});
+
 test("text, files, repositories, commits, and pull requests use their recorded evidence", () => {
   const text = render([{ ...submitted, evidence_url: "" }]);
   assert.match(text, /Agent submission/);

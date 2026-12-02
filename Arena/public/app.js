@@ -1,7 +1,7 @@
 import { roadmapInputs, roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
-import { createArenaProfile } from "./arena-profile.js?v=1";
+import { createArenaProfile } from "./arena-profile.js?v=2";
 import { createTicketPickers } from "./issue-picker.js?v=18";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=9";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=10";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=18";
@@ -1398,8 +1398,9 @@ function isBoardView() {
 }
 
 function refreshBoard() {
-  if (document.hidden || readOnly() || !isBoardView()) return;
-  loadGoals({ background: true });
+  if (document.hidden || readOnly()) return;
+  if (view === "profile" && access.user) profile.show(access, { background: true });
+  else if (isBoardView()) loadGoals({ background: true });
 }
 
 document.addEventListener("click", async (event) => {

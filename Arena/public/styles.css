@@ -407,6 +407,7 @@ html::-webkit-scrollbar { display: none; }
 .result-claimant { grid-area: claimant; overflow-wrap: anywhere; }
 .result-artifact .result-claimant a { white-space: normal; overflow: visible; }
 .result-artifact .contributor-kind { grid-area: state; justify-self: start; }
+.result-artifact .site-tag-accent { color: color-mix(in srgb, var(--accent) 85%, var(--foreground)); }
 .result-artifact .contributor-count { grid-area: date; min-width: 0; }
 .result-artifact-detail { grid-area: detail; min-width: 0; }
 .result-summary { margin-top: .25rem; font-size: var(--goal-body-size); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

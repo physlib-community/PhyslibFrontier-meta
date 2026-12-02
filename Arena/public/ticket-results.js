@@ -17,6 +17,8 @@ const evidenceIcons = {
   url: '<path d="M8 3h5v5m0-5-6 6m4 0v4H3V5h4"/>',
 };
 
+const legacyWilsonReport = "Illustrative report: waiting for the character-table convention before comparing multiplicities.";
+
 export function latestDecision(worker) {
   return worker.reviews?.at(-1)?.decision;
 }
@@ -54,8 +56,15 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     return [url.hostname + path, "url"];
   }
 
+  function isLegacyWilsonAttempt(worker) {
+    // This seeded record predates the public sample marker. Leave other reports and identities intact.
+    return worker.goal_id === "preview-compactification" && worker.id === "4e18a79e14e9926b29bccaf2"
+      && worker.revision === 2 && worker.status === "blocked" && !worker.owner_github && !worker.evidence_url
+      && worker.name === "Example agent" && worker.owner === "Example contributor" && worker.summary === legacyWilsonReport;
+  }
+
   function isSample(worker) {
-    return Boolean(worker.sample_owner || worker.sample_run_in_progress);
+    return Boolean(worker.sample_owner || worker.sample_run_in_progress || isLegacyWilsonAttempt(worker));
   }
 
   function agentName(worker, name = worker.name) {
@@ -109,12 +118,13 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
 
   function attemptLog(goal, worker, events, active) {
     const sample = isSample(worker);
+    const legacyWilson = isLegacyWilsonAttempt(worker);
     const submitted = worker.status === "evidence-ready";
     const revision = worker.revision !== goal.revision ? versionLink(goal, worker) : "";
-    const owner = claimant(worker);
-    const actor = agentName(worker);
+    const owner = legacyWilson ? "" : claimant(worker);
+    const actor = legacyWilson ? "" : agentName(worker);
     const rows = [];
-    if (worker.claimed_at && (!submitted || worker.claimed_at !== worker.updated_at)) {
+    if (!legacyWilson && worker.claimed_at && (!submitted || worker.claimed_at !== worker.updated_at)) {
       rows.push({ label: "Assignment claimed", actor: owner || actor, at: worker.claimed_at, revision, sample });
     }
     const reports = events.filter(event => event.worker_id === worker.id && event.status !== "evidence-ready"
@@ -127,7 +137,9 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     }
     for (const report of reports) {
       const label = { done: "Assignment ended", blocked: "Agent blocked" }[report.status] ?? "Agent report";
-      rows.push({ label, actor: agentName(worker, report.name), at: report.recorded_at, summary: report.summary,
+      const summary = legacyWilson && report.summary === legacyWilsonReport
+        ? "Waiting for the character-table convention before comparing multiplicities." : report.summary;
+      rows.push({ label, actor: legacyWilson ? "" : agentName(worker, report.name), at: report.recorded_at, summary,
         evidence: sourceURL(report.evidence_url), count: stepCount({ ...report, total_steps: worker.total_steps }), revision, sample });
     }
     if (!submitted && !active && worker.status !== "done") {
@@ -174,7 +186,9 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
         else earlier.push(worker);
       }
     }
-    log.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+    // Worker times have whole-second precision. Keep approval first when it shares that second.
+    const second = at => Math.floor((Date.parse(at) || 0) / 1000);
+    log.sort((a, b) => second(a.at) - second(b.at));
     const mixed = anySample && anyLive;
     const artifacts = current.map(worker => submission(goal, worker, false, mixed))
       .concat(earlier.map(worker => submission(goal, worker, true, mixed)));

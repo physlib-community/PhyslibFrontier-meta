@@ -11,8 +11,9 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
   let session;
   let pending;
   let activeTab;
+  let renderedWork;
 
-  function render() {
+  function render(background = false) {
     const {login, role} = snapshot;
     const tabs = Object.keys(sections).filter(key => Array.isArray(snapshot[key]));
     const tab = tabs.includes(activeTab) ? activeTab : "tasks";
@@ -24,22 +25,32 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
       const date = row.date ? `<time datetime="${escape(row.date)}">${escape(formatDate(row.date))}</time>` : "";
       return `<li><a href="${link}">${escape(row.title)}</a><span class="profile-work-meta">${[escape(meta), date].filter(Boolean).join(" · ")}</span></li>`;
     });
-    root.innerHTML = `<header class="profile-page-heading"><div><h1 class="page-title-editorial">Your profile</h1>
+    const work = rows.length ? `<ul class="profile-work-list" aria-label="${sections[tab][0]}">${rows.join("")}</ul>` :
+      `<p class="profile-empty">${sections[tab][1]}${tab === "tasks" || tab === "assignments" ? ' <a href="#goals">Browse Goals</a>' : ""}</p>`;
+    if (background) {
+      const current = root.querySelector(".profile-work-list, .profile-empty");
+      if (work === renderedWork || !current || current.contains(document.activeElement)) return;
+      current.outerHTML = work;
+    } else {
+      root.innerHTML = `<header class="profile-page-heading"><div><h1 class="page-title-editorial">Your profile</h1>
       <div class="profile-identity">${githubProfile(login, {chip: true})}<span>${escape(role)}</span></div></div>
       <button type="button" class="text-button" data-action="github-logout">Sign out</button></header>
       <nav class="site-page-tabs profile-tabs" aria-label="Your Arena work">${tabs.map(key =>
         `<a class="site-nav-type" href="#profile/${key}"${key === tab ? ' aria-current="page"' : ""}>${sections[key][0]}</a>`).join("")}</nav>
-      ${rows.length ? `<ul class="profile-work-list" aria-label="${sections[tab][0]}">${rows.join("")}</ul>` : `<p class="profile-empty">${sections[tab][1]}${tab === "tasks" || tab === "assignments" ? ' <a href="#goals">Browse Goals</a>' : ""}</p>`}`;
+      ${work}`;
+    }
+    renderedWork = work;
   }
 
   function clear() {
     pending = null;
     session = null;
     snapshot = null;
+    renderedWork = null;
     root.replaceChildren();
   }
 
-  async function show(access) {
+  async function show(access, {background = false} = {}) {
     activeTab = location.hash.split("/")[1] || "tasks";
     if (session !== access.user?.login) clear();
     if (!access.user) {
@@ -49,18 +60,18 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
       return;
     }
     session = access.user.login;
-    if (snapshot) return render();
-    if (pending) return;
-    root.innerHTML = '<h1 class="page-title-editorial">Your profile</h1><p role="status">Loading your work…</p>';
+    if (snapshot && !background) return render();
+    if (pending || (background && !snapshot)) return;
+    if (!snapshot) root.innerHTML = '<h1 class="page-title-editorial">Your profile</h1><p role="status">Loading your work…</p>';
     const attempt = request("api/profile");
     pending = attempt;
     try {
       const profile = await attempt;
       if (pending !== attempt) return;
       snapshot = profile;
-      render();
+      render(background);
     } catch (error) {
-      if (pending !== attempt) return;
+      if (pending !== attempt || background) return;
       root.innerHTML = `<h1 class="page-title-editorial">Your profile</h1><p role="status">${escape(error.message)}
         <button type="button" class="text-button" data-profile-retry>Try again</button></p>`;
       root.querySelector("[data-profile-retry]").onclick = () => show(access);
