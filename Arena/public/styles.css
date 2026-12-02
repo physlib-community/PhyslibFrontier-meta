@@ -374,16 +374,24 @@ html::-webkit-scrollbar { display: none; }
 .roadmap-prose h3 { font-size: 1.125rem; }
 .roadmap-prose h4 { font-size: 1rem; }
 .roadmap-prose h5 { font-size: .9375rem; }
-.roadmap-prose section { margin-top: 1.75rem; }
-.roadmap-prose section:has(> :is(h4, h5)) { margin-top: 1.125rem; }
+.roadmap-prose > section {
+  margin-top: 1rem;
+  padding: clamp(.875rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+}
 .roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; white-space: pre-wrap; }
+.roadmap-prose > section > :last-child { margin-bottom: 0; }
 .roadmap-prose pre { overflow-x: auto; margin-block: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-secondary); }
 .goal-details .draft-empty, .roadmap-dependencies { color: var(--muted); }
 .goal-roadmap textarea { width: 100%; min-width: 0; }
 .ticket-results { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
-.ticket-results :is(.result-artifacts, .result-log) { list-style: none; margin: .5rem 0 .75rem; padding: 0; }
-.ticket-results .result-artifacts:has(+ .result-log) { margin-bottom: 0; }
-.ticket-results .result-artifacts + .result-log { margin-top: 0; }
+.ticket-results :is(.result-artifacts, .result-log) {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0 clamp(.625rem, 1.7vw, 1rem);
+  border: 1px solid var(--border);
+}
+.ticket-results :is(.result-artifacts, .result-log) > li:last-child { border-bottom: 0; }
 .result-context { margin-top: .5rem; }
 .result-context, .result-claimant, .result-meta, .result-log-time { color: var(--muted); font-size: var(--goal-meta-size); }
 .contributor.result-artifact {
@@ -400,7 +408,6 @@ html::-webkit-scrollbar { display: none; }
 .result-artifact .contributor-kind { grid-area: state; justify-self: start; }
 .result-artifact .contributor-count { grid-area: date; min-width: 0; }
 .result-artifact-detail { grid-area: detail; min-width: 0; }
-.contributor.result-artifact:last-child { border-bottom: 1px solid var(--border); }
 .result-summary { margin-top: .25rem; font-size: var(--goal-body-size); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .result-log-byline { font-size: var(--goal-body-size); overflow-wrap: anywhere; }
 .result-log-time { margin-inline-start: auto; }
