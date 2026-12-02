@@ -131,7 +131,6 @@ html { scroll-padding-top: 66px; }
 .goal-brief-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; font-size: .875rem; }
 #workflow-example-brief { display: block; width: 100%; margin-top: 10px; }
 .workspace-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%); gap: 28px; align-items: start; }
-.goals-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .goal-board { min-width: 0; }
 /* Goals workspace: question list, interest voting, and approach discussion.
    Shared colors and controls come from physlib-theme.css in both themes. */
@@ -287,10 +286,9 @@ a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 .agent-queue .queue-copy { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; border-top: 1px solid var(--border); }
 .agent-queue .issue-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
 .agent-queue .issue-copy p { margin: 0; font-size: 12px; line-height: 1.4; text-wrap: wrap; }
-.task-source-filter { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 9px; }
-.task-source-filter input { flex: 1 1 10rem; width: auto; min-width: 0; margin: 0; }
-.task-source-filter select { width: auto; max-width: 100%; margin: 0; }
-.task-source-filter :is(input, select) { min-height: 34px; }
+.goal-search-actions { display: flex; align-items: stretch; gap: .5rem; margin-bottom: 9px; }
+.task-source-filter { display: flex; flex: 0 1 32rem; min-width: 0; margin: 0; }
+.task-source-filter input { width: 100%; min-width: 0; margin: 0; }
 .task-source-status { margin: 0; padding: 10px 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .task-source-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 12px; align-items: center; min-height: 43px; border-bottom: 1px solid var(--border); padding: 5px 0; font-size: 13px; overflow-wrap: anywhere; }
 .task-source-row:first-child { border-top: 1px solid var(--border); }
