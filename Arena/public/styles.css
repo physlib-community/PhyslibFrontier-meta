@@ -592,11 +592,4 @@ a.contributor-task { color: var(--accent); }
   .worker-card a { min-height: 0; }
 }
 
-.question-history { margin: 0 0 2rem; }
-.question-history h2 { font-size: 1.25rem; margin: 0 0 .75rem; }
-.question-history ol { list-style: none; margin: 0; padding: 0; }
-.question-history li { display: grid; gap: .25rem; padding: .65rem 0; border-top: 1px solid var(--border); }
-.question-history li a { color: var(--accent); width: fit-content; overflow-wrap: anywhere; }
-.question-history li small, .question-history p { color: var(--muted); }
-.question-history li p { margin: 0; overflow-wrap: anywhere; }
 .prompt-history, .direction-comment { scroll-margin-top: 5rem; }

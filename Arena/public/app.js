@@ -367,28 +367,6 @@ function focusTicket(id, discussion = false) {
   else target?.scrollIntoView({ block: "nearest" });
 }
 
-async function loadQuestionActivity() {
-  const container = document.getElementById("question-activity-records");
-  try {
-    const { records, has_more } = await request("api/question-activity");
-    const rows = records.map((record) => {
-      const revision = record.kind === "revision";
-      const action = revision ? `Ticket revision ${record.target}` : record.edited ? "Edited comment" : "Discussion comment";
-      const time = record.recorded_at
-        ? `<time datetime="${escape(record.recorded_at)}">${escape(formatDate(record.recorded_at))}</time>` : "Date unavailable";
-      const url = `#question/${encodeURIComponent(record.goal_id)}/${record.kind}/${encodeURIComponent(record.target)}`;
-      return `<li><small>${escape(action)} · ${time}</small><a href="${escape(url)}">${escape(record.title)}</a>
-        ${record.excerpt ? `<p>${escape(record.excerpt)}</p>` : ""}</li>`;
-    });
-    const expanded = container.querySelector("details")?.open;
-    const extra = rows.length > 4 ? `<details ${expanded ? "open" : ""}><summary class="site-disclosure">${siteChevron()}More ticket activity</summary><ol>${rows.slice(4).join("")}</ol></details>` : "";
-    container.innerHTML = rows.length ? `<ol>${rows.slice(0, 4).join("")}</ol>${extra}${has_more ? "<p>Showing the latest 20 records.</p>" : ""}`
-      : '<p>No ticket revisions or discussion yet. <a href="#goals">Browse tickets</a></p>';
-  } catch {
-    container.innerHTML = '<p>Ticket activity could not load. <button class="text-button" type="button" data-action="retry-question-activity">Try again</button></p>';
-  }
-}
-
 function scrollToActivityRecord() {
   const record = activityTarget();
   if (!record) return;
@@ -1099,7 +1077,6 @@ function setView(mode) {
     loadGoals();
   }
   if (working) {
-    loadQuestionActivity();
     globeUI.show();
     issuesModule ||= import("./issue-picker.js?v=8").then(({ initIssuePicker }) => initIssuePicker({ request, announce }));
     issuesModule.then((showIssues) => showIssues()).catch(() => {});
@@ -1249,7 +1226,6 @@ document.addEventListener("click", async (event) => {
     applyLocation();
     return;
   }
-  if (action === "retry-question-activity") return loadQuestionActivity();
   if (action === "retry-goals") return loadGoals();
   if (action === "retry-sources") return loadTaskSources(taskSourceOffset, taskSourceBack);
   if (action === "issue-editor") {
@@ -1799,9 +1775,6 @@ setInterval(async () => {
     goals = board.goals;
     goalFeedState = "ready";
     renderGoals();
-    if (view === "work" && !document.getElementById("question-activity-records").contains(document.activeElement)) {
-      loadQuestionActivity();
-    }
   } catch {
     // Keep the last board visible until the next successful refresh.
   }
