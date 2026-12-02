@@ -1,6 +1,6 @@
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=3";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=2";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=3";
 import { agentGuideURL, initWorkers, workerAge, writePreparedBrief } from "./workers-ui.js?v=18";
 
 const goalList = document.querySelector("#goal-list");
@@ -965,7 +965,7 @@ function renderGoalReading() {
     goal, issue, view, goalFeedState, readOnly: readOnly(),
     edit: inlineEdit?.id === goal?.id ? inlineEdit : null,
     page: ticketTarget(), record: activityTarget(),
-    details: goal && (view === "ticket" || issue) ? goalDetails(goal) : "",
+    details: goal && (view !== "history" || issue) ? goalDetails(goal) : "",
     metadata: issue ? questionMeta(goal) + voteControls(goal, "goal") : "",
   });
   if (issue) loadOpenIssue();
@@ -1209,7 +1209,7 @@ async function loadGoals() {
     const page = ticketTarget();
     if (activityTarget()) scrollToActivityRecord();
     else if (page?.kind === "roadmap") ticketReader.scrollToRoadmap(page);
-    else if (readingView() || (view === "priorities" && openGoal && needsInlineFocus && !focusedListId)) focusTicket(openGoal);
+    else if (readingView() || (view === "priorities" && openGoal && needsInlineFocus && !focusedListId)) focusTicket(openGoal, page?.kind === "discussion");
   } catch {
     goalFeedState = "error";
     if (readingView()) renderGoalReading();

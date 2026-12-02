@@ -128,12 +128,12 @@ export function createTicketReader(root, {
       ? `<span>Revision ${escape(currentApproval.revision)} approved${approvedBy(currentApproval)}</span>`
       : goal.approval_required ? `<span>Revision ${escape(goal.revision)} awaits maintainer approval.</span>` : "";
     const canApproveRevision = Boolean(goal.description && goal.evidence);
-    const queueAction = view === "roadmap" && !edit && goal.approval_required && !readOnly &&
+    const queueAction = view !== "history" && !edit && goal.approval_required && !readOnly &&
       (goal.queued ? goal.can_manage_queue : goal.can_approve)
       ? `<button type="button" class="button ${goal.queued ? "" : "button--blue-dark"}" data-action="toggle-goal-queue" data-id="${escape(goal.id)}" data-revision="${escape(goal.revision)}"${goal.queued || canApproveRevision ? "" : " disabled"}>${goal.queued ? "Pause dispatch" : "Approve revision " + escape(goal.revision)}</button>`
-      : !readOnly && view !== "roadmap" && goal.can_approve
+      : !readOnly && view === "history" && goal.can_approve
         ? `<a href="#roadmap/${encodeURIComponent(goal.id)}">Review revision ${escape(goal.revision)}</a>` : "";
-    const note = view === "roadmap" && goal.approval_required && (goal.can_edit || goal.can_approve)
+    const note = view !== "history" && goal.approval_required && (goal.can_edit || goal.can_approve)
       ? !canApproveRevision ? "<span>A prompt and answer criteria are required for approval.</span>" :
         goal.can_edit && currentApproval ? "<span>Saving edits returns this ticket to draft.</span>" : "" : "";
     return `<div class="ticket-progress" tabindex="-1">
@@ -156,26 +156,19 @@ export function createTicketReader(root, {
 
   function ticketNavigation(goal, view, page) {
     const key = encodeURIComponent(goal.id);
-    const section = !page?.section || page.section === "prompt" ? "prompt" : "steps";
-    const link = (label, path, part) => {
-      const selected = part ? view === "roadmap" && section === part : view === "ticket";
-      return `<li><a class="site-nav-link site-sidebar-link" href="#${path}"${part ? ` data-roadmap-section="${part}"` : ""}${selected ? ' aria-current="location"' : ""}>${label}</a></li>`;
-    };
-    return `<aside class="page-editorial-sidebar ticket-sidebar"><nav aria-label="Ticket"><ul>
-      ${link("Prompt", `roadmap/${key}/prompt`, "prompt")}
-      ${link("Roadmap", `roadmap/${key}/steps`, "steps")}
-      ${link("Discussion", `discussion/${key}`)}
-    </ul></nav></aside>`;
+    const section = page?.section && page.section !== "prompt" ? "steps" : "prompt";
+    const link = (label, part) => `<li><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view === "roadmap" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
+    return `<nav aria-label="Ticket sections"><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}</ul></nav>`;
   }
 
   function ticketActions(goal, view, issue, page, record) {
     const onHistoryList = view === "history" && !page?.from && !record;
     const history = goal && !issue
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${onHistoryList ? ' aria-current="page"' : ""}>View history</a>` : "";
-    return `<nav class="ticket-actions" aria-label="Ticket actions"><a class="button button--blue-dark site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Back to Goals</a>${history}</nav>`;
+    return `<nav class="ticket-actions" aria-label="Ticket actions"><a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>${history}</nav>`;
   }
 
-  function roadmapArticle(goal, edit, id, readOnly) {
+  function roadmapArticle(goal, edit, id, readOnly, details) {
     const href = `#roadmap/${encodeURIComponent(goal.id)}`;
     const promptEdit = edit?.field === "description" ? edit : null;
     const roadmapEdit = edit?.field === "roadmap" ? edit : null;
@@ -197,7 +190,7 @@ export function createTicketReader(root, {
     if (hasLeadHeading) leadEnd += 1;
     const lead = rendered.slice(0, leadEnd).join("");
     const body = rendered.slice(leadEnd).join("");
-    return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
+    return `<article class="goal-roadmap ticket-page" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" data-roadmap-document>
       <header class="draft-heading"><h1 id="roadmap-title-${id}" tabindex="-1">${escape(goal.title)}</h1></header>
       <section class="reader-prompt" aria-labelledby="prompt-${id}">
         ${ticketPrompt(goal, promptEdit, id, Boolean(roadmapEdit), readOnly)}
@@ -217,6 +210,7 @@ export function createTicketReader(root, {
           <ul><li><a href="${href}/prompt">Prompt</a></li>${contents.join("")}</ul></nav>` : ""}
         ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
       </section>
+      ${details}
     </article>`;
   }
 
@@ -408,7 +402,7 @@ export function createTicketReader(root, {
 
   function render({ goal, issue, view, goalFeedState, readOnly, edit, page, record, details, metadata }) {
     const history = view === "history" && !issue;
-    const roadmap = view === "roadmap" && !issue;
+    const roadmap = !issue && !history;
     const label = roadmap ? "Roadmap" : history ? "History" : "Discussion";
     root.setAttribute("aria-label", `Ticket ${label.toLowerCase()}`);
     root.setAttribute("aria-busy", String(goalFeedState === "loading"));
@@ -425,7 +419,7 @@ export function createTicketReader(root, {
     document.title = `${goal.title} · ${label} · Physlib Arena`;
     const historyHeading = page?.from ? `Compare versions ${page.from} and ${page.to}` :
       record?.kind === "revision" ? `Version ${escape(record.target)}` : "Edit history";
-    const article = roadmap ? roadmapArticle(goal, edit, id, readOnly) : `
+    const article = roadmap ? roadmapArticle(goal, edit, id, readOnly, details) : `
       <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
         <header class="${issue ? "ticket-page-header" : "draft-heading"}">
           <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
@@ -435,8 +429,8 @@ export function createTicketReader(root, {
           <div data-history-reader>Loading history…</div></section>` : details}
       </article>`;
     progressMarkup = ticketProgress(goal, { view, readOnly, edit });
-    root.innerHTML = `${actions}<div class="ticket-layout${issue ? " ticket-layout-issue" : ""}">
-      ${issue ? "" : ticketNavigation(goal, view, page)}
+    root.innerHTML = `<div class="ticket-layout">
+      <aside class="page-editorial-sidebar ticket-sidebar">${actions}${issue ? "" : ticketNavigation(goal, view, page)}</aside>
       <aside class="ticket-status" aria-label="Ticket status">${progressMarkup}</aside>${article}</div>`;
     if (history) loadRevisionHistory(root.querySelector("[data-history-reader]"), goal.id, page, record);
   }

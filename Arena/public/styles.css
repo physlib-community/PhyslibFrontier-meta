@@ -173,12 +173,11 @@ html { scroll-padding-top: 66px; }
 #goal-reading { width: 100%; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
 #goal-reading h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.012em; }
-.ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+.ticket-actions { display: grid; justify-items: start; gap: .375rem; margin-bottom: 1rem; font-size: var(--goal-body-size); }
 .ticket-page-header { display: grid; justify-items: start; gap: .625rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
 .ticket-page-header .question-footer { margin-top: 0; }
 .ticket-layout { display: grid; grid-template: "nav document status" auto / minmax(7.5rem, 1fr) minmax(0, 76ch) minmax(9rem, 1fr); gap: clamp(1rem, 2.5vw, 2.5rem); align-items: start; }
 .ticket-layout > article { grid-area: document; min-width: 0; }
-.ticket-layout-issue { grid-template-areas: "document status"; grid-template-columns: minmax(0, 76ch) minmax(9rem, 1fr); justify-content: center; }
 .ticket-sidebar, .ticket-status { position: sticky; top: 5rem; }
 .ticket-sidebar.page-editorial-sidebar { grid-area: nav; display: block; padding: 0; }
 .ticket-sidebar nav { position: static; max-height: calc(100vh - 6rem); padding: 0; }
@@ -198,10 +197,8 @@ html { scroll-padding-top: 66px; }
 .ticket-work button { max-width: 100%; white-space: normal; }
 @media (max-width: 47.99rem) {
   .ticket-layout { grid-template-areas: "nav status" "document document"; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ticket-layout-issue { grid-template-areas: "status" "document"; grid-template-columns: minmax(0, 1fr); }
   .ticket-sidebar, .ticket-status { position: static; }
   .ticket-status { justify-self: end; }
-  .ticket-layout-issue .ticket-status { justify-self: start; }
 }
 .ticket-page .goal-details { margin-top: 1.5rem; }
 .ticket-page .goal-details p { font-size: .9375rem; line-height: 1.65; }
