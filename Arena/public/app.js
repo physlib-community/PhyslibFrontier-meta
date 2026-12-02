@@ -99,24 +99,38 @@ function clearGoalFilters() {
 let goals = [];
 const ticketSort = document.querySelector("#ticket-sort");
 const ticketSortSummary = ticketSort.querySelector("summary");
-const ticketSortLabel = ticketSortSummary.querySelector("[data-sort-label]");
-const ticketSortComparators = {
-  "most-comments": (a, b) => b.directions.length - a.directions.length,
-  "fewest-comments": (a, b) => a.directions.length - b.directions.length,
-  "most-upvotes": (a, b) => (b.upvotes ?? 0) - (a.upvotes ?? 0),
-  "fewest-upvotes": (a, b) => (a.upvotes ?? 0) - (b.upvotes ?? 0),
-  newest: (a, b) => compareTicketCreation(a, b, -1),
-  oldest: (a, b) => compareTicketCreation(a, b, 1),
+const sortDirectionButton = document.querySelector("#ticket-sort-direction");
+const sortDescriptions = {
+  comments: ["Most comments first", "Fewest comments first"],
+  upvotes: ["Most upvotes first", "Fewest upvotes first"],
+  recent: ["Newest first", "Oldest first"],
 };
-let ticketSortOrder = "most-comments";
+let ticketSortKey = "comments";
+let ascending = false;
+
+function updateSortControls() {
+  ticketSortSummary.textContent = ticketSortKey;
+  ticketSortSummary.setAttribute("aria-label", `Sort tickets by ${ticketSortKey}`);
+  const [descendingLabel, ascendingLabel] = sortDescriptions[ticketSortKey];
+  const current = ascending ? ascendingLabel : descendingLabel;
+  const next = ascending ? descendingLabel : ascendingLabel;
+  sortDirectionButton.title = `${current}. Switch to ${next.toLowerCase()}.`;
+  sortDirectionButton.setAttribute("aria-label", sortDirectionButton.title);
+  sortDirectionButton.querySelector("svg").dataset.direction = ascending ? "up" : "down";
+}
+
+sortDirectionButton.addEventListener("click", () => {
+  ascending = !ascending;
+  updateSortControls();
+  renderGoals();
+});
 ticketSort.addEventListener("click", (event) => {
   const option = event.target.closest("[data-sort]");
   if (!option) return;
   ticketSort.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
   option.setAttribute("aria-current", "true");
-  ticketSortOrder = option.dataset.sort;
-  ticketSortLabel.textContent = option.textContent;
-  ticketSortSummary.setAttribute("aria-label", `Sort tickets, ${option.textContent}`);
+  ticketSortKey = option.dataset.sort;
+  updateSortControls();
   ticketSort.open = false;
   ticketSortSummary.focus();
   renderGoals();
@@ -131,7 +145,10 @@ document.addEventListener("click", (event) => {
   if (ticketSort.open && !ticketSort.contains(event.target)) ticketSort.open = false;
 });
 
-function compareTicketCreation(a, b, direction) {
+function compareTickets(a, b) {
+  const direction = ascending ? 1 : -1;
+  if (ticketSortKey === "comments") return direction * (a.directions.length - b.directions.length);
+  if (ticketSortKey === "upvotes") return direction * ((a.upvotes ?? 0) - (b.upvotes ?? 0));
   const first = Date.parse(a.created_at);
   const second = Date.parse(b.created_at);
   if (Number.isNaN(first)) return Number.isNaN(second) ? 0 : 1;
@@ -1216,7 +1233,7 @@ function renderGoals() {
     const text = [goal.title, goal.category, goal.description, goal.evidence, ...goal.directions.map((entry) => entry.text)].join(" ").toLowerCase();
     return matchesGoalFilters(goal) && query.every((term) => text.includes(term));
   });
-  published.sort(ticketSortComparators[ticketSortOrder]);
+  published.sort(compareTickets);
   const matchingCount = published.length;
   const selected = goals.find((goal) => goal.id === openGoal);
   if (selected && !published.includes(selected)) published.unshift(selected);

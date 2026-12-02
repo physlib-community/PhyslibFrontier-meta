@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=102">
+  <link rel="stylesheet" href="styles.css?v=103">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=94"></script>
+  <script type="module" src="app.js?v=95"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -132,7 +132,7 @@
           <button type="button" class="filter-chip" data-facet="folders" value="ClassicalMechanics" aria-label="classical mechanics" title="classical mechanics" aria-pressed="false">classical-mech</button>
           <button type="button" class="filter-chip" data-facet="folders" value="CondensedMatter" aria-label="condensed matter" title="condensed matter" aria-pressed="false">cond-mat</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Cosmology" title="cosmology" aria-pressed="false">cosmology</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="Electromagnetism" aria-label="electromagnetism" title="electromagnetism" aria-pressed="false">e + m</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="Electromagnetism" aria-label="electromagnetism" title="electromagnetism" aria-pressed="false">em</button>
           <button type="button" class="filter-chip" data-facet="folders" value="FluidDynamics" aria-label="fluid dynamics" title="fluid dynamics" aria-pressed="false">fluids</button>
           <button type="button" class="filter-chip" data-facet="folders" value="LatticeQFT" aria-label="lattice quantum field theory" title="lattice quantum field theory" aria-pressed="false">lattice-qft</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Mathematics" aria-label="mathematics" title="mathematics" aria-pressed="false">math</button>
@@ -144,7 +144,7 @@
           <button type="button" class="filter-chip" data-facet="folders" value="QuantumInfo" aria-label="quantum information" title="quantum information" aria-pressed="false">quant-info</button>
           <button type="button" class="filter-chip" data-facet="folders" value="QuantumMechanics" aria-label="quantum mechanics" title="quantum mechanics" aria-pressed="false">qm</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Relativity" title="relativity" aria-pressed="false">relativity</button>
-          <button type="button" class="filter-chip" data-facet="folders" value="SpaceAndTime" aria-label="space and time" title="space and time" aria-pressed="false">space + time</button>
+          <button type="button" class="filter-chip" data-facet="folders" value="SpaceAndTime" aria-label="space and time" title="space and time" aria-pressed="false">space+time</button>
           <button type="button" class="filter-chip" data-facet="folders" value="StatisticalMechanics" aria-label="statistical mechanics" title="statistical mechanics" aria-pressed="false">stat-mech</button>
           <button type="button" class="filter-chip" data-facet="folders" value="StringTheory" aria-label="string theory" title="string theory" aria-pressed="false">strings</button>
           <button type="button" class="filter-chip" data-facet="folders" value="Thermodynamics" aria-label="thermodynamics" title="thermodynamics" aria-pressed="false">thermo</button>
@@ -168,17 +168,19 @@
             <input class="filter-group-radio" type="radio" name="filter-group" id="filter-by-status" aria-controls="status-filters">
             <label id="goal-filter-status-label" for="filter-by-status">status</label>
           </div>
-          <details class="article-sort" id="ticket-sort">
-            <summary class="site-disclosure" aria-label="Sort tickets, most comments"><span data-sort-label>most comments</span><svg class="site-chevron" data-direction="down" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></summary>
-            <div class="article-sort-menu">
-              <button type="button" data-sort="most-comments" aria-current="true">most comments</button>
-              <button type="button" data-sort="fewest-comments">fewest comments</button>
-              <button type="button" data-sort="most-upvotes">most upvotes</button>
-              <button type="button" data-sort="fewest-upvotes">fewest upvotes</button>
-              <button type="button" data-sort="newest">newest</button>
-              <button type="button" data-sort="oldest">oldest</button>
-            </div>
-          </details>
+          <div class="ticket-order" role="group" aria-label="Ticket sorting">
+            <details class="article-sort" id="ticket-sort">
+              <summary class="site-disclosure" aria-label="Sort tickets by comments" title="Choose how to sort tickets">comments</summary>
+              <div class="article-sort-menu">
+                <button type="button" data-sort="comments" aria-current="true">comments</button>
+                <button type="button" data-sort="upvotes">upvotes</button>
+                <button type="button" data-sort="recent">recent</button>
+              </div>
+            </details>
+            <button type="button" id="ticket-sort-direction" class="site-arrow" aria-controls="goal-list" aria-label="Most comments first. Switch to fewest first." title="Most comments first. Switch to fewest first.">
+              <svg class="site-chevron" data-direction="down" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </section>
