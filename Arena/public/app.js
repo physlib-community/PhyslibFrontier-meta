@@ -355,9 +355,11 @@ function activityTarget(hash = location.hash) {
 }
 
 function ticketTarget(hash = location.hash) {
-  const match = /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|[1-9]\d*))?$/.exec(hash);
+  const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);
+  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
+    if (diff) return { kind: "history", goal: decodeURIComponent(diff[1]), from: Number(diff[2]), to: Number(diff[3]) };
     if (match[3] && match[1] !== "roadmap") return null;
     return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] };
   } catch {
@@ -928,8 +930,10 @@ function ticketNavigation(goal, active) {
   </ul></nav></aside>`;
 }
 
-function ticketHistoryLink(goal) {
-  return `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${view === "history" ? ' aria-current="page"' : ""}>History</a>`;
+function ticketActions(goal) {
+  const history = goal && !isGithubIssue(goal.source_id)
+    ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}"${view === "history" ? ' aria-current="page"' : ""}>View history</a>` : "";
+  return `<nav class="ticket-actions" aria-label="Ticket actions"><a class="button button--blue-dark site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Back to Goals</a>${history}</nav>`;
 }
 
 function roadmapArticle(goal, edit, id, href) {
@@ -953,7 +957,7 @@ function roadmapArticle(goal, edit, id, href) {
   const lead = rendered.slice(0, leadEnd).join("");
   const body = rendered.slice(leadEnd).join("");
   return `<article class="goal-roadmap" id="roadmap-${id}" aria-labelledby="roadmap-title-${id}" data-ticket-id="${id}" tabindex="-1">
-    <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1>${ticketHistoryLink(goal)}</header>
+    <header class="draft-heading"><h1 id="roadmap-title-${id}">${escape(goal.title)}</h1></header>
     <section class="reader-roadmap" aria-labelledby="draft-roadmap-${id}">
     <header class="draft-heading"><h2 id="draft-roadmap-${id}">Roadmap</h2>
       ${edit ? "" : `<button type="button" class="text-button" data-action="edit-goal" data-id="${id}" data-edit-field="roadmap" ${editable(goal) ? "" : "hidden"}>Edit roadmap</button>`}
@@ -1043,57 +1047,95 @@ function goalDetails(goal, { inline = false } = {}) {
 
 const historyFields = [
   ["title", "Title"], ["description", "Prompt"], ["evidence", "Answer criteria"],
-  ["roadmap", "Prompt and Roadmap"], ["category", "Category"], ["queued", "Queue state"]
+  ["roadmap", "Roadmap"], ["category", "Category"], ["source", "Source"], ["queued", "Queue state"]
 ];
 
 function revisionValue(revision, field) {
+  if (field === "source") return [revision.source?.label, revision.source?.url].filter(Boolean).join("\n");
   if (field === "queued") return revision.queued ? "Queued" : "Draft";
   return revision[field] || "";
 }
 
-async function loadRevisionHistory(list, goalId) {
+function changedFields(older, newer) {
+  return historyFields.filter(([key]) => revisionValue(older, key) !== revisionValue(newer, key));
+}
+
+function revisionDiff(older, newer) {
+  const fields = changedFields(older, newer);
+  return fields.length ? `<dl class="revision-fields">${fields.map(([key, label]) => {
+    const before = revisionValue(older, key);
+    const after = revisionValue(newer, key);
+    return `<dt>${label}</dt><dd>${before ? `<del>${escape(before)}</del>` : ""}${after ? `<ins>${escape(after)}</ins>` : ""}</dd>`;
+  }).join("")}</dl>` : "<p>These versions have identical content.</p>";
+}
+
+function savedRevision(row) {
+  return `<dl class="revision-fields">${historyFields.map(([key, label]) => {
+    const value = revisionValue(row, key);
+    return value ? `<dt>${label}</dt><dd>${escape(value)}</dd>` : "";
+  }).join("")}</dl>`;
+}
+
+async function loadRevisionHistory(container, goalId) {
   try {
     const { revisions } = await request(`api/goals/revisions?${new URLSearchParams({ id: goalId })}`);
-    if (!list.isConnected) return;
-    list.innerHTML = "";
-    for (const [index, revision] of revisions.entries()) {
+    if (!container.isConnected) return;
+    if (!revisions.length) {
+      container.textContent = "No saved edits yet.";
+      return;
+    }
+    const key = encodeURIComponent(goalId);
+    const historyURL = `#history/${key}`;
+    const versionURL = (n) => `#question/${key}/revision/${n}`;
+    const diffURL = (from, to) => `${historyURL}/diff/${from}/${to}`;
+    const byVersion = new Map(revisions.map((r) => [r.revision, r]));
+    const page = ticketTarget();
+    const record = activityTarget();
+    if (record?.kind === "revision" || page?.from) {
+      const latest = byVersion.get(Number(record?.target ?? page?.to));
+      const earlier = page?.from ? byVersion.get(page.from) : null;
+      if (!latest || (page?.from && (!earlier || earlier.revision >= latest.revision))) {
+        container.textContent = "This saved version or comparison is unavailable.";
+        return;
+      }
+      const versionLink = (r) => `<a href="${versionURL(r.revision)}">Version ${r.revision}</a>`;
+      container.innerHTML = earlier
+        ? `<p class="history-caption">${versionLink(earlier)} → ${versionLink(latest)}</p>${revisionDiff(earlier, latest)}`
+        : `<p class="history-caption">Version ${latest.revision}${latest.saved_at ? ` · ${escape(formatDate(latest.saved_at))}` : ""} ${latest.editor_login ? githubProfile(latest.editor_login, { chip: true }) : ""}</p>${savedRevision(latest)}`;
+      return;
+    }
+    const multiple = revisions.length > 1;
+    const rows = revisions.map((row, index) => {
       const previous = revisions[index + 1];
-      const fields = historyFields.filter(([key]) => previous
-        ? revisionValue(revision, key) !== revisionValue(previous, key) : revisionValue(revision, key));
-      const label = previous ? fields.map(([, name]) => name).join(", ") || "Ticket saved"
-        : revision.revision === 1 ? "Ticket opened" : "Earliest saved version";
-      const row = document.createElement("li");
-      const url = `#question/${encodeURIComponent(goalId)}/revision/${revision.revision}`;
-      row.innerHTML = `<details data-revision="${revision.revision}">
-        <summary class="site-disclosure">${siteChevron()}<span>${escape(label)}</span></summary>
-        <dl class="revision-fields"></dl></details>
-        <div class="comment-byline">${revision.saved_at ? `<a href="${url}"><time datetime="${escape(revision.saved_at)}">${escape(formatDate(revision.saved_at))}</time></a>` : `<a href="${url}">Version ${revision.revision}</a>`}
-        ${revision.editor_login ? githubProfile(revision.editor_login, { chip: true }) : ""}</div>`;
-      const details = row.querySelector("details");
-      details.addEventListener("toggle", () => {
-        const values = details.querySelector("dl");
-        if (!details.open || values.childElementCount) return;
-        for (const [key, name] of fields) {
-          const before = previous && revisionValue(previous, key);
-          const after = revisionValue(revision, key);
-          values.insertAdjacentHTML("beforeend", `<dt>${name}</dt><dd>${before ? `<del>${escape(before)}</del>` : ""}
-            ${after ? `<ins>${escape(after)}</ins>` : ""}</dd>`);
-        }
-      });
-      list.append(row);
-    }
-    const linked = activityTarget();
-    if (linked?.kind === "revision" && linked.goal === goalId) {
-      const row = list.querySelector(`details[data-revision="${CSS.escape(linked.target)}"]`);
-      if (row) {
-        row.open = true;
-        row.querySelector("summary").focus({ preventScroll: true });
-        row.scrollIntoView({ block: "nearest" });
-      } else announce("This saved edit is unavailable.");
-    }
-    if (!revisions.length) list.innerHTML = "<li>No saved edits yet.</li>";
+      const fields = previous ? changedFields(previous, row).map(([, label]) => label) : [];
+      const summary = previous ? fields.join(", ") || "Ticket saved" : row.revision === 1 ? "Ticket opened" : "Earliest saved version";
+      const n = row.revision;
+      return `<tr>${multiple ? `<td><input type="radio" name="older" value="${n}" aria-label="Use version ${n} as earlier version" ${index === 1 ? "checked" : ""}></td>
+        <td><input type="radio" name="newer" value="${n}" aria-label="Use version ${n} as later version" ${index === 0 ? "checked" : ""}></td>` : ""}
+        <td><div class="history-entry"><a href="${versionURL(n)}" aria-label="Open version ${n}${row.saved_at ? ` from ${escape(formatDate(row.saved_at))}` : ""}">${row.saved_at ? `<time datetime="${escape(row.saved_at)}">${escape(formatDate(row.saved_at))}</time>` : `Version ${n}`}</a>
+        ${index === 0 ? "<small>current</small>" : ""}${row.editor_login ? githubProfile(row.editor_login, { chip: true }) : ""}</div>
+        <div class="history-entry">${escape(summary)}${previous ? `<a href="${diffURL(previous.revision, n)}">Compare with previous</a>` : ""}</div></td></tr>`;
+    }).join("");
+    container.innerHTML = `<form class="history-compare"><table class="ticket-history"><thead><tr>${multiple ? '<th scope="col">From</th><th scope="col">To</th>' : ""}
+      <th scope="col">Saved edit</th></tr></thead><tbody>${rows}</tbody></table>
+      ${multiple ? '<button class="button button--blue-dark" type="submit">Compare selected versions</button>' : ""}</form>`;
+    if (!multiple) return;
+    const form = container.querySelector("form");
+    const constrainRange = () => {
+      const from = Number(form.elements.older.value);
+      const to = Number(form.elements.newer.value);
+      for (const radio of form.querySelectorAll("input")) {
+        radio.disabled = radio.name === "older" ? Number(radio.value) >= to : Number(radio.value) <= from;
+      }
+    };
+    form.addEventListener("change", constrainRange);
+    constrainRange();
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      location.hash = diffURL(form.elements.older.value, form.elements.newer.value);
+    });
   } catch {
-    list.innerHTML = '<li>History could not load. <button class="text-button" data-action="retry-goals">Try again</button></li>';
+    container.innerHTML = 'History could not load. <button class="text-button" data-action="retry-goals">Try again</button>';
   }
 }
 
@@ -1253,7 +1295,7 @@ function renderGoalReading() {
     const notice = goalFeedState === "error"
       ? 'This ticket could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button>'
       : goalFeedState === "loading" ? "Loading ticket…" : "This ticket is unavailable.";
-    goalReading.innerHTML = `<p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p><p>${notice}</p>`;
+    goalReading.innerHTML = `${ticketActions(null)}<p>${notice}</p>`;
     return;
   }
   const id = escape(goal.id);
@@ -1264,16 +1306,15 @@ function renderGoalReading() {
   const edit = inlineEdit?.id === goal.id ? inlineEdit : null;
   const article = roadmap ? roadmapArticle(goal, edit, id, roadmapLink) : `
     <article class="ticket-page" id="goal-${id}" data-ticket-id="${id}" aria-labelledby="ticket-title-${id}">
-      ${issue ? `<p class="reading-back"><a class="site-back" href="#goals" data-back-to-goals>${siteChevron("left")}Goals</a></p>` : ""}
       <header class="${issue ? "ticket-page-header" : "draft-heading"}">
         <h1 id="ticket-title-${id}" tabindex="-1">${escape(goal.title)}</h1>
-        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ticketHistoryLink(goal)}
+        ${issue ? `${questionMeta(goal)}${voteControls(goal, "goal")}` : ""}
       </header>
-      ${view === "history" && !issue ? '<section><h2>Edit history</h2><ol class="ticket-history"><li>Loading history…</li></ol></section>' : goalDetails(goal)}
+      ${view === "history" && !issue ? '<section><h2>Edit history</h2><div data-history-reader>Loading history…</div></section>' : goalDetails(goal)}
     </article>`;
-  goalReading.innerHTML = `<div class="ticket-layout">${issue ? "" : ticketNavigation(goal, view)}
+  goalReading.innerHTML = `${ticketActions(goal)}<div class="ticket-layout">${issue ? "" : ticketNavigation(goal, view)}
     ${article}<aside class="ticket-status" aria-label="Ticket status">${ticketProgress(goal)}</aside></div>`;
-  if (view === "history" && !issue) loadRevisionHistory(goalReading.querySelector(".ticket-history"), goal.id);
+  if (view === "history" && !issue) loadRevisionHistory(goalReading.querySelector("[data-history-reader]"), goal.id);
   if (issue) loadOpenIssue();
 }
 
@@ -2024,7 +2065,7 @@ function applyLocation({ focusDiscussion = false } = {}) {
   openGoal = record?.goal ?? page?.goal ?? (fragment.startsWith("#goal-") ? fragment.slice(6) : null);
   if (openGoal) openSource = null;
   if (view !== requested) setView(requested);
-  if ((requested === "priorities" || readingView()) && (previousView !== requested || previousGoal !== openGoal || record)) {
+  if ((requested === "priorities" || readingView()) && (previousView !== requested || previousGoal !== openGoal || record || requested === "history")) {
     renderGoals();
   }
   if (requested === "about") {

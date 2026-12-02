@@ -173,7 +173,7 @@ html { scroll-padding-top: 66px; }
 #goal-reading { width: 100%; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
 #goal-reading h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.012em; }
-#goal-reading .reading-back { margin-bottom: 1rem; font-size: var(--goal-body-size); }
+.ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
 .ticket-page-header { display: grid; justify-items: start; gap: .625rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
 .ticket-page-header .question-footer { margin-top: 0; }
 .ticket-layout { display: grid; grid-template: "nav document status" auto / minmax(7.5rem, 1fr) minmax(0, 76ch) minmax(9rem, 1fr); gap: clamp(1rem, 2.5vw, 2.5rem); align-items: start; }
@@ -182,7 +182,7 @@ html { scroll-padding-top: 66px; }
 .ticket-sidebar.page-editorial-sidebar { grid-area: nav; display: block; padding: 0; }
 .ticket-sidebar nav { position: static; padding: 0; }
 .ticket-status { grid-area: status; }
-.ticket-layout .draft-heading:has(> h1) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; margin-bottom: 1rem; }
+.ticket-layout .draft-heading:has(> h1) { margin-bottom: 1rem; }
 .ticket-history-link { font-size: var(--goal-body-size); }
 .ticket-stages { display: grid; margin: 0; padding: 0; list-style: none; }
 .ticket-stages li { position: relative; display: flex; align-items: center; gap: .625rem; min-height: 2rem; color: var(--muted); font-size: var(--goal-meta-size); }
@@ -225,9 +225,14 @@ html { scroll-padding-top: 66px; }
 .goal-roadmap textarea { width: 100%; min-width: 0; }
 .revision-roadmap { margin-top: .5rem; }
 .revision-roadmap p { margin-top: .375rem; }
-.ticket-history { list-style: none; margin: 0; padding: 0; }
-.ticket-history li { border-bottom: 1px solid var(--border); padding-block: .75rem; }
-.ticket-history details > summary { color: var(--foreground); font-size: var(--goal-body-size); cursor: pointer; }
+.ticket-history { width: 100%; border-collapse: collapse; margin-block: .75rem 1rem; font-size: var(--goal-body-size); }
+.ticket-history :is(th, td) { text-align: start; padding: .625rem .375rem; border-bottom: 1px solid var(--border); }
+.ticket-history th { color: var(--muted); font-size: var(--goal-meta-size); font-weight: 500; }
+.ticket-history td:has(input) { width: 3rem; vertical-align: top; }
+.ticket-history input { accent-color: var(--accent); }
+.history-entry, .history-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+.history-entry + .history-entry, .history-caption { margin-top: .375rem; font-size: var(--goal-body-size); }
+.history-entry small { color: var(--muted); }
 .revision-fields { margin: .75rem 0; }
 .revision-fields dt { margin-block-start: .75rem; font-size: var(--goal-meta-size); font-weight: 600; }
 .revision-fields dd { margin: .25rem 0 .625rem; white-space: pre-wrap; overflow-wrap: anywhere; }
