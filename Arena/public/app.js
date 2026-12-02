@@ -1,8 +1,8 @@
 import { initActivityTickets } from "./issue-picker.js?v=13";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=4";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=4s";
 import { initGlobe } from "./globe.js?v=11";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=9";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=9s";
 import { initWorkers, promptWithRoadmap, workerAge } from "./workers-ui.js?v=19";
 
 const goalList = document.querySelector("#goal-list");

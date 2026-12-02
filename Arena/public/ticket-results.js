@@ -82,7 +82,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       }
     }
     if (!region) return;
-    const html = hasSubmissions ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">Submitted work</h2>
+    const html = hasSubmissions ? `<h2 id="results-${escape(goal.id)}" tabindex="-1">Status</h2>
       ${current.map(worker => submission(goal, worker, readOnly, false)).join("")}
       ${earlier.length ? `<h3>Earlier submissions</h3>${earlier.map(worker => submission(goal, worker, readOnly, true)).join("")}` : ""}` : "";
     if (rendered.get(region) === html) return;

@@ -3,12 +3,12 @@ import { previewRoadmaps } from "./preview-roadmaps.js?v=5";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);
-  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|discussion|results|[1-9]\d*))?$/.exec(hash);
+  const match = diff || /^#(roadmap|discussion|history)\/([^/]+)(?:\/(prompt|steps|discussion|results|status|[1-9]\d*))?$/.exec(hash);
   if (!match) return null;
   try {
     if (diff) return { kind: "history", goal: decodeURIComponent(diff[1]), from: Number(diff[2]), to: Number(diff[3]) };
     if (match[3] && match[1] !== "roadmap") return null;
-    return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] };
+    return { kind: match[1], goal: decodeURIComponent(match[2]), section: match[3] === "status" ? "results" : match[3] };
   } catch {
     return null;
   }
@@ -163,7 +163,7 @@ export function createTicketReader(root, {
     const key = encodeURIComponent(goal.id);
     const section = view === "ticket" ? "discussion" : sectionLink(page?.section);
     const link = (label, part) => `<li${part === "results" ? " hidden" : ""}><a class="site-nav-link site-sidebar-link" href="#roadmap/${key}/${part}" data-roadmap-section="${part}"${view !== "history" && section === part ? ' aria-current="location"' : ""}>${label}</a></li>`;
-    return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Submitted work", "results")}${link("Discussion", "discussion")}</ul></nav>`;
+    return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Status", "results")}${link("Discussion", "discussion")}</ul></nav>`;
   }
 
   function ticketActions(goal, view, issue, page, record, { readOnly, signInToEdit, edit }) {
@@ -174,7 +174,7 @@ export function createTicketReader(root, {
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
     let editAction = "";
-    if (goal && !issue && !edit) {
+    if (goal && !issue && !edit && view !== "history") {
       const reason = readOnly ? "Editing is unavailable in this read-only Arena." :
         !signInToEdit && !editable(goal) ? "You do not have permission to edit this ticket." : "";
       const label = reason || (signInToEdit ? "Sign in to edit the current ticket" : "Edit the current ticket");
@@ -184,7 +184,6 @@ export function createTicketReader(root, {
   }
 
   function roadmapArticle(goal, edit, id, readOnly, details, actions) {
-    const href = `#roadmap/${encodeURIComponent(goal.id)}`;
     const promptEdit = edit && edit.field !== "roadmap" ? edit : null;
     const roadmapEdit = edit?.field === "roadmap" ? edit : null;
     const parts = roadmapEdit || !goal.roadmap?.trim() ? [] : seededRoadmap(goal) ?? authoredRoadmap(goal.roadmap);
@@ -193,8 +192,6 @@ export function createTicketReader(root, {
       sections.slice(1).every((section) => section.level > 1);
     const contentsLevel = sections.reduce((level, section) => hasLeadHeading && section.level === 1
       ? level : Math.min(level, section.level), Infinity);
-    const contents = sections.map((section, index) => section.level === contentsLevel
-      ? `<li><a href="${href}/${index + 1}">${escape(section.title)}</a></li>` : "").filter(Boolean);
     let number = 0;
     const rendered = parts.map(({ title, level, step, body: text }) => {
       if (!title) return text;
@@ -223,8 +220,6 @@ export function createTicketReader(root, {
           <button class="text-button" type="button" data-action="cancel-goal-edit" data-id="${id}">Cancel</button></div>
         </form>` : `
         ${lead ? `<div class="roadmap-prose">${lead}</div>` : ""}
-        ${contents.length ? `<nav class="roadmap-contents" aria-label="Roadmap contents"><h3>Contents</h3>
-          <ul><li><a href="${href}/prompt">Prompt</a></li>${contents.join("")}</ul></nav>` : ""}
         ${body || !lead ? `<div class="roadmap-prose">${body || '<p class="draft-empty">No roadmap yet.</p>'}</div>` : ""}`}
       </section>
       <section class="ticket-results" aria-labelledby="results-${id}" data-result-submissions hidden></section>

@@ -228,7 +228,7 @@ html { scroll-padding-top: 66px; }
 .ticket-layout .draft-heading:has(> h1) { margin-bottom: 1rem; }
 .ticket-edit-link { padding: 0; border: 0; background: none; font: inherit; }
 .ticket-edit-link:disabled { color: var(--muted); text-decoration: none; }
-.ticket-edit-link, .ticket-history-link { color: var(--accent); font-size: var(--goal-body-size); text-decoration: underline; text-underline-offset: .15em; }
+.ticket-edit-link, .ticket-history-link { color: var(--muted); font-size: var(--goal-body-size); text-decoration: underline; text-underline-offset: .15em; }
 .ticket-heading { display: grid; justify-items: start; gap: .5rem; }
 .ticket-opener { display: flex; align-items: center; gap: .375rem; color: var(--muted); font-size: var(--goal-meta-size); }
 .ticket-stages { display: grid; margin: 0; padding: 0; list-style: none; }
