@@ -666,6 +666,11 @@ dialog { width: min(540px, calc(100% - 24px)); max-height: calc(100% - 32px); co
 dialog::backdrop { background: rgb(0 0 0 / .38); }
 dialog h2 { font-size: 22px; letter-spacing: -.04em; }
 dialog p { color: var(--muted); font-size: 13px; margin: 7px 0; }
+#access-dialog { width: min(24rem, calc(100% - 2rem)); padding: 1.5rem; }
+#access-dialog .dialog-heading { min-height: 2rem; }
+#access-dialog [data-action="close-access"] { display: grid; place-items: center; width: 2rem; min-height: 2rem; color: var(--muted); }
+#access-dialog #access-description { margin: .5rem 0 1.25rem; font-size: .875rem; line-height: 1.55; }
+#github-sign-in { width: 100%; min-height: 44px; padding: 10px 16px; font-size: .875rem; }
 dialog label { display: block; margin-top: 8px; font-size: 13px; }
 dialog input, dialog textarea, dialog select { display: block; width: 100%; margin-top: 4px; }
 .form-note { min-height: 16px; }

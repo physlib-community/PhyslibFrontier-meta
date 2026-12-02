@@ -4,7 +4,7 @@ import { createTicketPickers } from "./issue-picker.js?v=18";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=8";
 import { initGlobe } from "./globe.js?v=14";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=6";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=16";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=17";
 import { initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=21";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -20,7 +20,7 @@ if (["atlas", "panorama", "library", "proof", "waves"].includes(homeVariant)) {
 } else if (homeVariant !== "corner") {
   const ripple = splash.querySelector("[data-splash-travelling-ripple]");
   if (ripple) {
-    import("./splash-ripple.js?v=3").then(({ initSplashRipple }) => {
+    import("./splash-ripple.js?v=4").then(({ initSplashRipple }) => {
       const globe = splash.querySelector(".arena-splash-globe");
       splash.dataset.home = "ripple";
       globe.hidden = true;

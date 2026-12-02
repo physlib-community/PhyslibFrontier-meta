@@ -1,8 +1,6 @@
 const timeStep = 1000 / 120;
 const waveSpeed = 155;
 const wakeDuration = 3400;
-const baselinePeriod = 7200;
-const baselineSlope = .45;
 
 function smoothstep(start, end, value) {
   const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
@@ -97,26 +95,29 @@ function createGrid(width, height) {
   const bottom = height - top;
   const columns = Math.max(1, Math.round((right - left) / 27));
   const rows = Math.max(1, Math.round((bottom - top) / 27));
-  const baselineAmplitude = Math.min(17, top * .57, left * 2);
+  const mass = { x: width * .73, y: height * .51, radius: Math.min(11, Math.max(7, width * .027)) };
+  const softening = Math.min(157, width * .26, height * .38);
 
   function addLine(lines, x1, y1, x2, y2) {
     const segments = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 5));
-    const vertices = new Float32Array((segments + 1) * 6);
+    const vertices = new Float32Array((segments + 1) * 4);
     for (let segment = 0; segment <= segments; segment++) {
       const p = segment / segments;
       const x = x1 + (x2 - x1) * p;
       const y = y1 + (y2 - y1) * p;
-      const amplitude = baselineAmplitude * smoothstep(width * .21, width * .82, x);
-      const phase = Math.PI * 2 * 1.26 * (x + baselineSlope * y) / width;
-      const pointerAmplitude = 36 * (.39 + .61 * smoothstep(width * .25, width * .57, x));
-      const i = segment * 6;
-      vertices[i] = x;
-      vertices[i + 1] = y;
-      vertices[i + 2] = amplitude;
-      vertices[i + 3] = phase;
-      // Reserve room for both displacements so the full grid stays on the canvas.
-      vertices[i + 4] = Math.max(0, Math.min(pointerAmplitude, Math.min(x, width - x) - amplitude * baselineSlope - 2));
-      vertices[i + 5] = Math.max(0, Math.min(pointerAmplitude, Math.min(y, height - y) - amplitude - 2));
+      const dx = x - mass.x;
+      const dy = y - mass.y;
+      // Pull vertices inward along the gradient of a softened gravitational potential.
+      const pull = .67 / (1 + (dx * dx + dy * dy) / (softening * softening)) ** 1.5;
+      const u = x - dx * pull;
+      const v = y - dy * pull;
+      const pointerAmplitude = 36 * (.39 + .61 * smoothstep(width * .25, width * .57, u)) * (1 - pull);
+      const i = segment * 4;
+      vertices[i] = u;
+      vertices[i + 1] = v;
+      // Keep the moving grid inside the canvas while the binary wake uses the full area.
+      vertices[i + 2] = Math.max(0, Math.min(pointerAmplitude, Math.min(u, width - u) - 2));
+      vertices[i + 3] = Math.max(0, Math.min(pointerAmplitude, Math.min(v, height - v) - 2));
     }
     lines.push(vertices);
   }
@@ -130,7 +131,7 @@ function createGrid(width, height) {
     const lines = i === 0 || i === rows ? edges : i % 4 === 0 ? major : regular;
     addLine(lines, left, y, right, y);
   }
-  return { regular, major, edges };
+  return { regular, major, edges, mass };
 }
 
 export function initSplashRipple(canvas) {
@@ -148,8 +149,6 @@ export function initSplashRipple(canvas) {
   let frame = 0;
   let themeChanged = true;
   let inViewport = false;
-  let baselineTime = 0;
-  let lastPaintTime;
 
   function resetWake() {
     field = undefined;
@@ -165,7 +164,6 @@ export function initSplashRipple(canvas) {
   function pause() {
     cancelAnimationFrame(frame);
     frame = 0;
-    lastPaintTime = undefined;
     resetWake();
   }
 
@@ -196,6 +194,12 @@ export function initSplashRipple(canvas) {
       }
       surface.gradient = lineGradient(muted);
       surface.edgeGradient = lineGradient(accent);
+      const { x, y, radius } = surface.grid.mass;
+      const massFill = ctx.createRadialGradient(x - radius * .26, y - radius * .3, 0, x, y, radius);
+      massFill.addColorStop(0, `color-mix(in srgb, ${accent} 43%, white)`);
+      massFill.addColorStop(.55, accent);
+      massFill.addColorStop(1, `color-mix(in srgb, ${accent} 75%, #052d55)`);
+      surface.massFill = massFill;
       surface.accent = accent;
       surface.font = `12px ${styles.getPropertyValue("--mono").trim() || "monospace"}`;
       themeChanged = false;
@@ -221,23 +225,21 @@ export function initSplashRipple(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function drawLines(lines, lineWidth, strength, phase) {
+  function drawLines(lines, lineWidth, strength) {
     ctx.lineWidth = lineWidth;
     ctx.beginPath();
     for (const vertices of lines) {
-      for (let i = 0; i < vertices.length; i += 6) {
+      for (let i = 0; i < vertices.length; i += 4) {
         const u = vertices[i];
         const v = vertices[i + 1];
-        // A slow traveling wave displaces the grid across its direction of travel.
-        const baseline = phase === undefined ? 0 : vertices[i + 2] * Math.sin(vertices[i + 3] - phase);
-        let x = u - baselineSlope * baseline;
-        let y = v + baseline;
+        let x = u;
+        let y = v;
         if (field) {
           const { front } = field;
           const dx = field.sample(front, u + 5, v) - field.sample(front, u - 5, v);
           const dy = field.sample(front, u, v + 5) - field.sample(front, u, v - 5);
-          x += Math.tanh(dx) * vertices[i + 4] * strength;
-          y += Math.tanh(dy) * vertices[i + 5] * strength;
+          x += Math.tanh(dx) * vertices[i + 2] * strength;
+          y += Math.tanh(dy) * vertices[i + 3] * strength;
         }
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -253,19 +255,7 @@ export function initSplashRipple(canvas) {
       return;
     }
     updateSurface();
-    const motion = !reducedMotion.matches;
-    if (!motion || time >= activeUntil) resetWake();
-    let phase;
-    if (motion) {
-      const elapsed = lastPaintTime === undefined ? 0 : time - lastPaintTime;
-      if (!field && elapsed > 0 && elapsed < 1000 / 30 - 1) {
-        schedule();
-        return;
-      }
-      baselineTime = (baselineTime + Math.min(elapsed, 100)) % baselinePeriod;
-      phase = Math.PI * 2 * baselineTime / baselinePeriod;
-      lastPaintTime = time;
-    } else lastPaintTime = undefined;
+    if (reducedMotion.matches || time >= activeUntil) resetWake();
 
     const strength = smoothstep(0, 450, activeUntil - time);
     ctx.clearRect(0, 0, surface.width, surface.height);
@@ -274,11 +264,16 @@ export function initSplashRipple(canvas) {
       drawDigits(strength);
     }
     ctx.strokeStyle = surface.gradient;
-    drawLines(surface.grid.regular, .72, strength, phase);
-    drawLines(surface.grid.major, 1.05, strength, phase);
+    drawLines(surface.grid.regular, .72, strength);
+    drawLines(surface.grid.major, 1.05, strength);
     ctx.strokeStyle = surface.edgeGradient;
-    drawLines(surface.grid.edges, 1.05, strength, phase);
-    if (motion) schedule();
+    drawLines(surface.grid.edges, 1.05, strength);
+    const mass = surface.grid.mass;
+    ctx.fillStyle = surface.massFill;
+    ctx.beginPath();
+    ctx.arc(mass.x, mass.y, mass.radius, 0, Math.PI * 2);
+    ctx.fill();
+    if (field) schedule();
   }
 
   function schedule() {

@@ -155,7 +155,7 @@ export function createTicketReader(root, {
     const blocked = action && !goal.queued && !ready;
     const note = blocked ? "Add a prompt and answer criteria first." :
       edit && (submitted || approval) ? "Saving edits returns this ticket to draft." : "";
-    return `<section class="goal-brief-action" data-ticket-review tabindex="-1" aria-labelledby="ticket-review-${id}">
+    return `<section class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" aria-labelledby="ticket-review-${id}">
       <strong id="ticket-review-${id}">${status}</strong>
       ${action ? `<button type="button" class="button${goal.queued || blocked ? "" : " button--blue-dark"}" data-action="${action}" data-id="${id}" data-revision="${revision}"${action === "toggle-goal-queue" ? ` data-queued="${!goal.queued}"` : ""}${blocked ? ` disabled aria-describedby="ticket-review-note-${id}"` : ""}>${label}</button>` : ""}
       ${note ? `<span id="ticket-review-note-${id}">${note}</span>` : ""}
