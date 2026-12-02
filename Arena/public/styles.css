@@ -118,10 +118,10 @@ html { scroll-padding-top: 66px; }
   position: absolute;
   content: "";
   bottom: 0;
-  left: 0;
-  width: min(120%, 110cqh);
+  right: 0;
+  width: min(114%, 110cqh);
   aspect-ratio: 1;
-  transform: translate(-14%, 14%);
+  transform: translate(15%, 15%);
   background: url("roadmap-light.webp") center / contain no-repeat;
 }
 [data-theme="dark"] .arena-splash-globe::before { background-image: url("roadmap-dark.webp"); }
@@ -135,7 +135,7 @@ html { scroll-padding-top: 66px; }
   .arena-splash-hero h1 { max-width: none; font-size: clamp(2.1rem, 8.5vw, 3.4rem); }
   .arena-splash-hero p { max-width: 32ch; }
   .arena-splash-hero::before { mask-image: linear-gradient(to bottom, #000, transparent 100%); }
-  .arena-splash-globe::before { top: 50%; bottom: auto; left: 50%; width: min(100%, 100cqh); transform: translate(-50%, -50%); }
+  .arena-splash-globe::before { width: min(100%, 110cqh); }
 }
 
 .arena-intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; padding-bottom: 21px; border-bottom: 1px solid var(--border); }

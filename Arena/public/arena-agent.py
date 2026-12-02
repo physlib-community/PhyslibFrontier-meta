@@ -102,6 +102,7 @@ def open_arena(req, scheme, content_type):
     # Local tests should stay on loopback even if the user's shell sets a proxy.
     proxy = ProxyHandler({}) if scheme == "http" else ProxyHandler()
     opener = build_opener(proxy, NoRedirects())
+    opener.addheaders = [("User-Agent", "PhyslibArena/1.0 (+https://physcode.org/arena/)")]
     try:
         with opener.open(req, timeout=15) as response:
             if response.headers.get_content_type() != content_type:
