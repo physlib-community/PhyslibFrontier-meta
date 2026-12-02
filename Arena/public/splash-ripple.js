@@ -1,6 +1,8 @@
 const timeStep = 1000 / 120;
 const waveSpeed = 155;
 const wakeDuration = 3400;
+const baselinePeriod = 7200;
+const baselineSlope = .45;
 
 function smoothstep(start, end, value) {
   const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
@@ -88,25 +90,47 @@ class WaveField {
 function createGrid(width, height) {
   const regular = [];
   const major = [];
-  const step = 27;
+  const edges = [];
+  const left = Math.min(24, width * .12);
+  const top = Math.min(32, height * .15);
+  const right = width - left;
+  const bottom = height - top;
+  const columns = Math.max(1, Math.round((right - left) / 27));
+  const rows = Math.max(1, Math.round((bottom - top) / 27));
+  const baselineAmplitude = Math.min(17, top * .57, left * 2);
 
-  function addLine(x1, y1, x2, y2, index) {
-    const segments = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 5);
-    const vertices = new Float32Array((segments + 1) * 3);
+  function addLine(lines, x1, y1, x2, y2) {
+    const segments = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 5));
+    const vertices = new Float32Array((segments + 1) * 6);
     for (let segment = 0; segment <= segments; segment++) {
       const p = segment / segments;
       const x = x1 + (x2 - x1) * p;
       const y = y1 + (y2 - y1) * p;
-      vertices[segment * 3] = x;
-      vertices[segment * 3 + 1] = y;
-      vertices[segment * 3 + 2] = 36 * (.39 + .61 * smoothstep(width * .25, width * .57, x));
+      const amplitude = baselineAmplitude * smoothstep(width * .21, width * .82, x);
+      const phase = Math.PI * 2 * 1.26 * (x + baselineSlope * y) / width;
+      const pointerAmplitude = 36 * (.39 + .61 * smoothstep(width * .25, width * .57, x));
+      const i = segment * 6;
+      vertices[i] = x;
+      vertices[i + 1] = y;
+      vertices[i + 2] = amplitude;
+      vertices[i + 3] = phase;
+      // Reserve room for both displacements so the full grid stays on the canvas.
+      vertices[i + 4] = Math.max(0, Math.min(pointerAmplitude, Math.min(x, width - x) - amplitude * baselineSlope - 2));
+      vertices[i + 5] = Math.max(0, Math.min(pointerAmplitude, Math.min(y, height - y) - amplitude - 2));
     }
-    (index % 4 === 0 ? major : regular).push(vertices);
+    lines.push(vertices);
   }
 
-  for (let x = -step, i = 0; x <= width + step; x += step, i++) addLine(x, -70, x, height + 70, i);
-  for (let y = -step * 4, i = 0; y <= height + step * 4; y += step, i++) addLine(-50, y, width + 50, y, i);
-  return { regular, major };
+  for (let i = 0; i <= columns; i++) {
+    const x = left + (right - left) * i / columns;
+    addLine(i % 4 === 0 ? major : regular, x, top, x, bottom);
+  }
+  for (let i = 0; i <= rows; i++) {
+    const y = top + (bottom - top) * i / rows;
+    const lines = i === 0 || i === rows ? edges : i % 4 === 0 ? major : regular;
+    addLine(lines, left, y, right, y);
+  }
+  return { regular, major, edges };
 }
 
 export function initSplashRipple(canvas) {
@@ -123,6 +147,9 @@ export function initSplashRipple(canvas) {
   let activeUntil = 0;
   let frame = 0;
   let themeChanged = true;
+  let inViewport = false;
+  let baselineTime = 0;
+  let lastPaintTime;
 
   function resetWake() {
     field = undefined;
@@ -131,8 +158,15 @@ export function initSplashRipple(canvas) {
   }
 
   function visible() {
-    return !document.hidden && !splash.hidden && !canvas.hidden &&
+    return inViewport && !document.hidden && !splash.hidden && !canvas.hidden &&
       canvas.clientWidth > 0 && canvas.clientHeight > 0 && getComputedStyle(canvas).visibility === "visible";
+  }
+
+  function pause() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    lastPaintTime = undefined;
+    resetWake();
   }
 
   function updateSurface() {
@@ -152,12 +186,16 @@ export function initSplashRipple(canvas) {
       const accent = styles.getPropertyValue("--accent").trim() || "#0a72d6";
       const muted = styles.getPropertyValue("--muted").trim() || "#758fab";
       const dark = document.documentElement.dataset.theme === "dark";
-      const gradient = ctx.createLinearGradient(0, 0, width, 0);
-      gradient.addColorStop(0, `color-mix(in srgb, ${muted} 4%, transparent)`);
-      gradient.addColorStop(.33, `color-mix(in srgb, ${muted} 10%, transparent)`);
-      gradient.addColorStop(.58, `color-mix(in srgb, ${accent} ${dark ? 38 : 23}%, transparent)`);
-      gradient.addColorStop(1, `color-mix(in srgb, ${accent} ${dark ? 54 : 39}%, transparent)`);
-      surface.gradient = gradient;
+      function lineGradient(leftColor) {
+        const gradient = ctx.createLinearGradient(0, 0, width, 0);
+        gradient.addColorStop(0, `color-mix(in srgb, ${leftColor} 4%, transparent)`);
+        gradient.addColorStop(.33, `color-mix(in srgb, ${leftColor} 10%, transparent)`);
+        gradient.addColorStop(.58, `color-mix(in srgb, ${accent} ${dark ? 38 : 23}%, transparent)`);
+        gradient.addColorStop(1, `color-mix(in srgb, ${accent} ${dark ? 54 : 39}%, transparent)`);
+        return gradient;
+      }
+      surface.gradient = lineGradient(muted);
+      surface.edgeGradient = lineGradient(accent);
       surface.accent = accent;
       surface.font = `12px ${styles.getPropertyValue("--mono").trim() || "monospace"}`;
       themeChanged = false;
@@ -183,22 +221,23 @@ export function initSplashRipple(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function drawLines(lines, lineWidth, strength) {
+  function drawLines(lines, lineWidth, strength, phase) {
     ctx.lineWidth = lineWidth;
     ctx.beginPath();
     for (const vertices of lines) {
-      for (let i = 0; i < vertices.length; i += 3) {
+      for (let i = 0; i < vertices.length; i += 6) {
         const u = vertices[i];
         const v = vertices[i + 1];
-        let x = u;
-        let y = v;
+        // A slow traveling wave displaces the grid across its direction of travel.
+        const baseline = phase === undefined ? 0 : vertices[i + 2] * Math.sin(vertices[i + 3] - phase);
+        let x = u - baselineSlope * baseline;
+        let y = v + baseline;
         if (field) {
           const { front } = field;
           const dx = field.sample(front, u + 5, v) - field.sample(front, u - 5, v);
           const dy = field.sample(front, u, v + 5) - field.sample(front, u, v - 5);
-          const amount = vertices[i + 2] * strength;
-          x += Math.tanh(dx) * amount;
-          y += Math.tanh(dy) * amount;
+          x += Math.tanh(dx) * vertices[i + 4] * strength;
+          y += Math.tanh(dy) * vertices[i + 5] * strength;
         }
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -210,11 +249,24 @@ export function initSplashRipple(canvas) {
   function paint(time) {
     frame = 0;
     if (!visible()) {
-      resetWake();
+      pause();
       return;
     }
     updateSurface();
-    if (reducedMotion.matches || time >= activeUntil) resetWake();
+    const motion = !reducedMotion.matches;
+    if (!motion || time >= activeUntil) resetWake();
+    let phase;
+    if (motion) {
+      const elapsed = lastPaintTime === undefined ? 0 : time - lastPaintTime;
+      if (!field && elapsed > 0 && elapsed < 1000 / 30 - 1) {
+        schedule();
+        return;
+      }
+      baselineTime = (baselineTime + Math.min(elapsed, 100)) % baselinePeriod;
+      phase = Math.PI * 2 * baselineTime / baselinePeriod;
+      lastPaintTime = time;
+    } else lastPaintTime = undefined;
+
     const strength = smoothstep(0, 450, activeUntil - time);
     ctx.clearRect(0, 0, surface.width, surface.height);
     if (field) {
@@ -222,9 +274,11 @@ export function initSplashRipple(canvas) {
       drawDigits(strength);
     }
     ctx.strokeStyle = surface.gradient;
-    drawLines(surface.grid.regular, .72, strength);
-    drawLines(surface.grid.major, 1.05, strength);
-    if (field) schedule();
+    drawLines(surface.grid.regular, .72, strength, phase);
+    drawLines(surface.grid.major, 1.05, strength, phase);
+    ctx.strokeStyle = surface.edgeGradient;
+    drawLines(surface.grid.edges, 1.05, strength, phase);
+    if (motion) schedule();
   }
 
   function schedule() {
@@ -268,13 +322,19 @@ export function initSplashRipple(canvas) {
   hero.addEventListener("pointercancel", clearPointer, pointerOptions);
   window.addEventListener("resize", schedule, { signal: listeners.signal });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) resetWake();
+    if (document.hidden) pause();
     else schedule();
   }, { signal: listeners.signal });
   reducedMotion.addEventListener("change", schedule, { signal: listeners.signal });
 
   const resize = new ResizeObserver(schedule);
   resize.observe(canvas);
+  const intersection = new IntersectionObserver(([entry]) => {
+    inViewport = entry.isIntersecting;
+    if (inViewport) schedule();
+    else pause();
+  });
+  intersection.observe(canvas);
   const changes = new MutationObserver(() => {
     themeChanged = true;
     schedule();
@@ -288,7 +348,8 @@ export function initSplashRipple(canvas) {
   return () => {
     listeners.abort();
     resize.disconnect();
+    intersection.disconnect();
     changes.disconnect();
-    cancelAnimationFrame(frame);
+    pause();
   };
 }
