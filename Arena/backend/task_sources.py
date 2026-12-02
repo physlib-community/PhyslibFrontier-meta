@@ -22,6 +22,7 @@ TASK_FOLDERS = frozenset({
     "SpaceAndTime", "StatisticalMechanics", "StringTheory", "Thermodynamics", "Units",
 })
 TASK_SUBJECTS = {
+    "physics": (),  # Match the explicit archive code below, never a word in a title.
     "astrophysics": ("astrophysics", "astrophysical", "astronomy", "cosmology", "stellar structure",
                      "gravitational waves"),
     "condensed-matter": ("condensed matter", "solid state", "superconductivity", "superconductor",
@@ -98,6 +99,14 @@ def with_task_facets(task):
         metadata.append(facet_text(subfield))
     subjects = (match_subjects(facet_labels(task, "subjects"))
                 or match_subjects(metadata) or match_subjects([facet_text(task["title"])]))
+
+    archive_labels = [subfield]
+    for key in ("subjects", "labels"):
+        if isinstance(task.get(key), list):
+            archive_labels.extend(task[key])
+    if any(isinstance(label, str) and re.fullmatch(r"physics(?:\.[a-z-]+)?", label.strip(), re.I)
+           for label in archive_labels):
+        subjects.append("physics")
 
     # Classify goal types from explicit labels supplied by the source.
     goal_labels = {re.sub(r"^(?:goal type|goal|type) ", "", label)

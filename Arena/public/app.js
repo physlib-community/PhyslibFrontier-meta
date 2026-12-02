@@ -42,6 +42,7 @@ const researchGoals = new Map([
   ["preview-null-cone", { goal_types: ["established-results"], subjects: ["relativity"], folders: ["Relativity"] }],
 ]);
 const subjectByCategory = new Map([
+  ["Physics", "physics"],
   ["Condensed matter", "condensed-matter"],
   ["Cosmology", "astrophysics"],
   ["Quantum field theory", "high-energy-theory"],
@@ -73,7 +74,8 @@ function goalFacets(item) {
   const sourceId = item.source_id ?? item.id;
   return {
     goal_types: item.goal_types ?? known?.goal_types ?? [],
-    subjects: (item.subjects ?? known?.subjects ?? (subject ? [subject] : [])).map((id) => subfieldAliases.get(id) ?? id),
+    subjects: (item.subjects ?? known?.subjects ?? (subject ? [subject] : [])).map((id) =>
+      /^physics\.[a-z-]+$/i.test(id) ? "physics" : subfieldAliases.get(id) ?? id),
     folders: item.folders ?? known?.folders ?? (sourceId === "issue-738" ? ["ClassicalMechanics"] : []),
     statuses: [goalPipelineStatus(item)],
   };
