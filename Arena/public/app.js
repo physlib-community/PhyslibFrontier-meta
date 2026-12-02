@@ -1002,16 +1002,19 @@ function goalDetails(goal, { inline = false } = {}) {
         ${goal.directions.map((direction) => `<li class="direction-row">
           <div class="direction-comment" id="comment-${escape(direction.id)}">
           <div class="comment-byline">${commentAuthor(direction)}
-            ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
+            <span class="comment-time-reaction">
+              ${direction.created_at ? `<time datetime="${escape(direction.created_at)}">${escape(formatDate(direction.created_at))}</time>` : ""}
+              <button type="button" class="text-button comment-like" id="like-${escape(direction.id)}" data-action="vote" data-kind="direction" data-id="${escape(direction.id)}" data-vote-value="1" aria-pressed="${direction.liked}" aria-label="Like comment, ${direction.likes} ${direction.likes === 1 ? "like" : "likes"}" title="${direction.liked ? "Remove like" : "Like comment"}"><svg width="16" height="16" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${direction.likes}</button>
+            </span>
             ${direction.edited_at ? '<span>Edited</span>' : ""}</div>
           ${editingDirection?.id === direction.id ? `<form class="direction-form" data-goal="${id}" data-direction="${escape(direction.id)}">
             <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editingDirection.text)}</textarea>
             <button class="button" type="submit">Save</button><button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${escape(direction.id)}">Cancel</button></form>` : `
-            <p class="direction-text">${escape(direction.text)}</p><div class="comment-actions">
-            <button type="button" class="text-button comment-like" id="like-${escape(direction.id)}" data-action="vote" data-kind="direction" data-id="${escape(direction.id)}" data-vote-value="1" aria-pressed="${direction.liked}" aria-label="Like comment, ${direction.likes} ${direction.likes === 1 ? "like" : "likes"}" title="Like comment"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#site-thumbsup"/></svg> ${direction.likes}</button>
+            <p class="direction-text">${escape(direction.text)}</p>
+            ${direction.can_edit || direction.can_delete ? `<div class="comment-actions">
             ${direction.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${escape(direction.id)}" data-goal="${id}">Edit</button>` : ""}
             ${direction.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction"
-              data-id="${escape(direction.id)}" data-goal="${id}" aria-label="Delete comment">Delete</button>` : ""}</div>`}
+              data-id="${escape(direction.id)}" data-goal="${id}" aria-label="Delete comment">Delete</button>` : ""}</div>` : ""}`}
           </div>
         </li>`).join("")}
       </ul>
@@ -1396,8 +1399,19 @@ function setAccess(next) {
   access = next;
   accessButton.hidden = Boolean(access.user);
   account.hidden = !access.user;
+  if (account.hidden) account.open = false;
   document.querySelector("#account-login").innerHTML = access.user ? githubProfile(access.user.login) : "";
 }
+
+document.addEventListener("click", (event) => {
+  if (account.open && !account.contains(event.target)) account.open = false;
+});
+account.addEventListener("keydown", (event) => {
+  if (account.open && event.key === "Escape") {
+    account.open = false;
+    account.querySelector("summary").focus();
+  }
+});
 
 function askForAccess() {
   const configured = access.required && Boolean(access.sign_in);
