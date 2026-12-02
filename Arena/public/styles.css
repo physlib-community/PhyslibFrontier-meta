@@ -10,6 +10,7 @@
 }
 html { scroll-padding-top: 66px; }
 #goal-filters:focus-visible { outline: none; }
+#arena-about-title:focus { outline: none; }
 .arena-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--border); background: var(--background); }
 .arena-header-inner { display: flex; align-items: center; gap: clamp(8px, 2.2vw, 23px); min-height: 55px; }
 .arena-wordmark {
