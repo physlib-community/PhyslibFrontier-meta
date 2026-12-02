@@ -1,5 +1,5 @@
 import { initGlobe } from "./globe.js?v=11";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=2";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=3";
 import { agentGuideURL, initWorkers, workerAge, writePreparedBrief } from "./workers-ui.js?v=18";
 
 const goalList = document.querySelector("#goal-list");

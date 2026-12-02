@@ -1,4 +1,4 @@
-@import url("physlib-theme.css?v=11");
+@import url("physlib-theme.css?v=12");
 
 :root {
   --library-core: var(--accent);
@@ -166,8 +166,8 @@ html { scroll-padding-top: 66px; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--goal-body-size); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
 #goal-workspace .goal-details > .directions { margin: 0; padding: 0; border: 0; }
-.discussion-heading { display: flex; align-items: baseline; gap: .75rem; }
-:is(#goal-workspace, #goal-reading) .discussion-heading a { font-size: .8125rem; }
+.discussion-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+:is(#goal-workspace, #goal-reading) .discussion-heading a { font-size: .8125rem; text-align: end; }
 .draft-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
 #goal-reading { width: 100%; max-width: 76ch; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }

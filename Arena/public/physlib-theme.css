@@ -237,7 +237,6 @@ details[open] > .site-disclosure > .site-chevron { transform: rotate(90deg); }
   display: flex;
   flex-direction: column;
   min-width: 130px;
-  margin-top: 4px;
   padding: 4px 0;
   border: 1px solid var(--border);
   background: var(--surface);

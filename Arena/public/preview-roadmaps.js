@@ -7,7 +7,10 @@ export const previewRoadmaps = {
     "broad": "Do old black holes have firewalls?",
     "approach": "Isolate the finite-dimensional entropy step in AMPS §2. Factor the global state across A and BC when the BC marginal is pure, then apply strong subadditivity.",
     "alternative": "Use strong subadditivity and Araki–Lieb to bound S(A) − S(AB) + S(B) by 2 S(BC), then specialize the bound to a pure BC marginal.",
-    "comment": "The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?",
+    "discussion": [
+      "The entropy argument needs a specified tensor factorization and the same B in both reductions. Can we isolate that conditional statement before debating what it says about the horizon?",
+      "Does the prompt require the same outgoing packet B in both entropy calculations? If we state that explicitly, we can try the inequality on one joint state. Otherwise the two marginals could describe different systems."
+    ],
     "tasks": [
       {
         "title": "Represent the joint state and marginals",
@@ -44,7 +47,11 @@ export const previewRoadmaps = {
     "broad": "Can we derive the exact MSSM spectrum from heterotic string compactification?",
     "approach": "Treat the published cohomology and Wilson-line character tables as inputs. Encode each character by two exponents modulo 3 and retain tensor-product pairs whose sum is (0, 0).",
     "alternative": "Compute each multiplet's invariant multiplicity by averaging its tensor-product character over the nine group elements.",
-    "comment": "A character calculation assumes the geometric inputs from the compactification. Can we start by checking just the invariant projection for the 10, with the two input tables cited explicitly?",
+    "discussion": [
+      "Is the ticket asking us to derive the whole spectrum, or to check which states in the 10 survive the Wilson line? The second looks feasible with the tables in Eqs. (27) and (28). For the first, we’d also have to derive the cohomology.",
+      "I’d narrow the prompt to the projection. Could the roadmap spell out how the two tables label the generators of ℤ₃ × ℤ₃? We need that convention to tell which characters cancel.",
+      "Could we keep Eq. (29) out of the inputs? I’d trust the check if the doublet and triplet counts came from the first two tables and we only opened Eq. (29) to compare."
+    ],
     "tasks": [
       {
         "title": "Transcribe the cohomology characters",
@@ -76,7 +83,9 @@ export const previewRoadmaps = {
     "broad": "Can we formalize the null-cone quantization and its finite-dimensional causal-diamond claim?",
     "approach": "Work with the classical focusing constraint in §3.2. Use v = ρ/ρ_S on the expanding segment, integrate the shear equation for the affine slope, and compare the resulting clock integral with the shear-free case.",
     "alternative": "Work directly in the affine parameter u. Establish when ρ is increasing from the initial data, then compare fixed-area crossing times on that regular interval.",
-    "comment": "The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?",
+    "discussion": [
+      "The affine slope can reach zero even with positive area, so v may fail as a coordinate. Can we check the clock on one expanding segment and state exactly where the change of variables is valid?"
+    ],
     "tasks": [
       {
         "title": "State the expanding-segment assumptions",

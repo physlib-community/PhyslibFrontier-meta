@@ -23,7 +23,7 @@ def seed(directory, roadmaps):
             """, (key, ticket["title"], ticket["category"], ticket["broad"], "", owner,
                   ticket["source"]["title"], ticket["source"]["url"]))
             board._save_revision(conn, key, None)
-        board.add_direction(owner, key, ticket["comment"], question_revision=1,
+        board.add_direction(owner, key, ticket["discussion"][0], question_revision=1,
                             kind="feasibility" if key == "preview-null-cone" else "prompt")
         roadmap = "\n\n".join(
             f"{number}. {task['title']}\n{task['output']}"
@@ -32,10 +32,10 @@ def seed(directory, roadmaps):
         )
         board.edit_goal(owner, key, ticket["title"], ticket["category"], ticket["question"], ticket["evidence"],
                         queued=key in ("preview-amps", "preview-compactification"), revision=1, roadmap=roadmap)
-        if key != "preview-null-cone":
-            board.add_direction(owner, key, ticket["alternative"], question_revision=2, kind="feasibility")
+        for number, comment in enumerate(ticket["discussion"][1:]):
+            board.add_direction(owner, key, comment, question_revision=2,
+                                kind="feasibility" if number == 0 else "discussion")
         if key == "preview-compactification":
-            board.add_direction(owner, key, ticket["review"], question_revision=2)
             invitation = workers.invite(key, revision=2, brief=ticket["question"], owner="Example contributor")
             workers.report(invitation["pairing_code"], {"name": "Example agent", "status": "blocked",
                            "summary": "Illustrative report: waiting for the character-table convention before comparing multiplicities."})
