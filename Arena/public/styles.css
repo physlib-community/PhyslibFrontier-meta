@@ -173,6 +173,11 @@ html { scroll-padding-top: 66px; }
 #goal-reading { width: 100%; margin-inline: auto; overflow-wrap: anywhere; }
 #goal-reading h1 { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; line-height: 1.14; letter-spacing: -.04em; }
 #goal-reading h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.012em; }
+#about .sponsor-pitch .prose-physlib h3 { border-top: 0; padding-top: 0; margin-block: 1.5rem .75rem; }
+#about .sponsor-pitch .prose-physlib > h3:first-child { margin-top: 0; }
+#about .prose-physlib figure { text-align: center; }
+#about .prose-physlib figure img { margin-inline: auto; }
+
 .ticket-actions { display: grid; justify-items: start; gap: .375rem; margin-bottom: 1rem; font-size: var(--goal-body-size); }
 .ticket-page-header { display: grid; justify-items: start; gap: .625rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
 .ticket-page-header .question-footer { margin-top: 0; }
