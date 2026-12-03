@@ -11,20 +11,22 @@ const submitted = {
   summary: "Four projected multiplicities.", updated_at: "2026-12-01T12:00:00Z",
   can_review: true, reviews: [],
 };
-function render(workers, { ticket = goal, stage = "in-progress", events = [], readOnly = false } = {}) {
-  const region = { querySelectorAll: () => [] };
+function render(workers, { ticket = goal, stage = "in-progress", events = [], readOnly = false, checkpoints = [] } = {}) {
+  const region = { querySelector: () => null, querySelectorAll: () => [] };
+  const context = {};
   const root = {
-    querySelector: selector => selector === "[data-result-submissions]" ? region : null,
+    querySelector: selector => selector === "[data-result-submissions]" ? region : context,
     addEventListener() {},
   };
   const ui = createTicketResults(root, {
     escape: value => String(value ?? ""), sourceURL: value => value,
     githubProfile: login => login, formatDate: String,
+    revisionBriefURL: (_goal, checkpoint) => `briefs/ticket.txt?revision=3&checkpoint=${checkpoint}`,
   });
   globalThis.document = { activeElement: null };
-  try { ui.refresh(ticket, workers, readOnly, { stage, events }); }
+  try { ui.refresh(ticket, workers, readOnly, { stage, events, checkpoints }); }
   finally { delete globalThis.document; }
-  return region.innerHTML;
+  return context.innerHTML + region.innerHTML;
 }
 function review(decision) {
   return { id: 1, decision, reason: "Recorded reason", reviewer_login: "physicist", reviewed_at: submitted.updated_at };
@@ -35,12 +37,13 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(html, /<a class="contributor-task" href="https:\/\/physics\.example\/work\/Wilson%20line\.lean\?raw=1"[^>]+>Wilson line\.lean<\/a>/);
   assert.match(html, /Claimed by contributor/);
   assert.match(html, /status-chip">In progress<\/span>.*Approved by editor/s);
-  assert.match(html, /Submitted by agent/);
+  assert.match(html, /Agent agent/);
   assert.match(html, /In review/);
   assert.match(html, /value="accept"/);
   assert.doesNotMatch(html, /Ticket version|<h[34][> ]|<ol[> ]/);
   const accepted = render([{ ...submitted, reviews: [review("accept")] }], { stage: "done" });
-  assert.match(accepted, /<ul class="result-log"[^>]*>.*Result accepted.*physicist.*Recorded reason/s);
+  assert.match(accepted, /<ul class="result-verdicts"[^>]*>.*Result accepted.*physicist.*Recorded reason/s);
+  assert.equal((accepted.match(/Result accepted/g) || []).length, 1);
   assert.match(accepted, /value="reopen"/);
   assert.equal((accepted.match(/>Complete<\/span>/g) || []).length, 1);
   assert.doesNotMatch(render([{ ...submitted, reviews: [review("accept")] }], { readOnly: true }), /result-review-form/);
@@ -51,26 +54,36 @@ test("community feedback belongs to the exact submission and leaves the review d
   const earlier = { ...submitted, id: "earlier-attempt", revision: 2, evidence_feedback: { meets: 5, needs_more: 0, vote: 1 } };
   const html = render([current, earlier]);
   assert.match(html, /id="evidence-vote-attempt-no"\s+data-action="evidence-vote" data-id="attempt" data-goal="ticket" data-revision="3"\s+data-vote-value="-1" aria-pressed="true">Needs more evidence \(4\)/);
-  assert.match(html, /id="evidence-vote-earlier-attempt-yes"\s+data-action="evidence-vote" data-id="earlier-attempt" data-goal="ticket" data-revision="2"\s+data-vote-value="1" aria-pressed="true">Meets request \(5\)/);
+  assert.doesNotMatch(html, /evidence-vote-earlier-attempt/);
   assert.match(html, /value="accept"/);
   const readOnly = render([current], { readOnly: true });
   assert.match(readOnly, /Meets request \(3\) · Needs more evidence \(4\)/);
   assert.doesNotMatch(readOnly, /data-action="evidence-vote"/);
   assert.doesNotMatch(render([submitted]), /Needs more evidence/);
 });
-test("earlier submissions retain review feedback and link to their saved ticket", () => {
+test("Status records current review changes and excludes earlier revisions", () => {
   for (const worker of [
     { ...submitted, reviews: [review("request-changes")] },
     { ...submitted, reviews: [review("accept"), review("reopen")] },
-    { ...submitted, revision: 2 },
   ]) {
     const html = render([worker]);
-    assert.doesNotMatch(html, /Earlier submissions|<h[34][> ]|<ol[> ]/);
-    assert.match(html, /Wilson line\.lean/);
-    assert(html.includes("Ticket version " + worker.revision));
-    if (worker.reviews.length) assert.match(html, /Recorded reason/);
-    assert.doesNotMatch(html, /result-review-form|In review/);
+    assert.match(html, /Recorded reason/);
+    assert.doesNotMatch(html, /Earlier submissions|result-review-form|In review/);
   }
+  assert.doesNotMatch(render([{ ...submitted, revision: 2 }]), /Wilson line|Ticket version|Earlier submissions/);
+});
+
+test("only available checkpoints have a scoped volunteer action", () => {
+  const checkpoints = [
+    { checkpoint: 1, title: "Accepted work", state: "accepted", depends_on: [], worker_id: submitted.id },
+    { checkpoint: 2, title: "Available work", state: "available", depends_on: [1] },
+    { checkpoint: 3, title: "Blocked work", state: "blocked", depends_on: [2] },
+  ];
+  const html = render([{ ...submitted, checkpoint: 1, reviews: [review("accept")] }], { checkpoints });
+  assert.match(html, /Accepted work[\s\S]+Wilson line\.lean/);
+  assert.match(html, /data-checkpoint="2"/);
+  assert.match(html, /Requires checkpoints 2\./);
+  assert.doesNotMatch(html, /data-checkpoint="[13]"/);
 });
 test("status exists for a draft or queue entry and old result URLs target its section", () => {
   assert.equal(ticketTarget("#roadmap/ticket/results").section, "status");
@@ -79,8 +92,8 @@ test("status exists for a draft or queue entry and old result URLs target its se
   assert.doesNotMatch(render([], { ticket: { ...goal, revision: 4, queued: false }, stage: "proposal" }), /Approved by/);
   assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null,
     review_submitted_at: "2026-12-02T00:00:00Z" }, stage: "draft" }), /Awaiting maintainer approval/);
-  assert.match(render([], { stage: "queued" }), /Available for an agent to claim/);
-  assert.match(render([submitted], { ticket: { ...goal, queued: false } }), /Ticket version 3/);
+  assert.match(render([], { stage: "queued" }), /status-chip">Queued<\/span>/);
+  assert.doesNotMatch(render([submitted], { ticket: { ...goal, queued: false } }), /In review/);
   assert.match(render([{ ...submitted, status: "working", online: false }]), /Assignment expired/);
 });
 
@@ -90,7 +103,7 @@ test("records count-only reports, sample attribution and terminal progress on th
   const events = [2, 1].map(n => ({ id: n, worker_id: run.id, status: "working", name: run.name, summary: "",
     evidence_url: null, completed_steps: n, recorded_at: `2026-12-01T1${n}:00:00Z` }));
   const active = render([run], { ticket: { ...goal, approval: null }, events });
-  assert.equal(active.match(/Sample activity/g)?.length, 1);
+  assert.doesNotMatch(active, /Sample activity/);
   assert.match(active, /Assignment claimed<\/strong><span>beam-notes/);
   assert.match(active, /1 of 3 roadmap steps complete/);
   assert.match(active, /2 of 3 roadmap steps complete/);
@@ -101,14 +114,15 @@ test("records count-only reports, sample attribution and terminal progress on th
     completed_steps: 2, total_steps: 3, reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }],
     { ticket: { ...goal, approval: null }, stage: "done", events });
   assert.match(done, /Result accepted<\/strong><span>review-notes/);
-  assert.equal(done.match(/site-tag-success">Complete<\/span>/g)?.length, 1);
-  assert.match(done, /Submitted by orbit-enumerator</);
+  assert.equal(done.match(/status-chip">Complete<\/span>/g)?.length, 1);
+  assert.match(done, /site-tag-success">Accepted<\/span>/);
+  assert.match(done, /Agent orbit-enumerator</);
   assert.doesNotMatch(done, /\(example\)|class="site-tag">Done/);
   assert.match(done, /2 of 3 roadmap steps complete/);
 });
 
 test("expired assignments and their dated reports are flat chronological rows", () => {
-  const worker = { ...submitted, revision: 2, status: "working", name: "analysis-agent", online: false,
+  const worker = { ...submitted, status: "working", name: "analysis-agent", online: false,
     summary: "Second check", evidence_url: null, completed_steps: 1, total_steps: 3, claimed_at: "2026-12-01T08:00:00Z" };
   const html = render([worker], { events: [{ ...worker, worker_id: worker.id, summary: "First check",
     completed_steps: 0, recorded_at: "2026-12-01T09:00:00Z" }, { ...worker, worker_id: worker.id,
@@ -118,18 +132,18 @@ test("expired assignments and their dated reports are flat chronological rows", 
   assert.match(html, /Agent report<\/strong><span>analysis-agent/);
   assert.match(html, /Assignment expired<\/strong><span>contributor/);
   assert.match(html, /Last seen <time datetime="2026-12-01T12:00:00Z"/);
-  assert.match(html, /Ticket version 2/);
+  assert.doesNotMatch(html, /Ticket version/);
   assert.doesNotMatch(html, /Earlier assignments|<h[34][> ]|<ol[> ]/);
 });
 
 test("preserves the exact legacy Wilson report and omits its illustrative placeholder names", () => {
-  const ticket = { ...goal, id: "preview-compactification", approval: null };
+  const ticket = { ...goal, id: "preview-compactification", revision: 2, approval: null };
   const placeholder = { id: "4e18a79e14e9926b29bccaf2", goal_id: ticket.id, revision: 2, status: "blocked",
     owner: "Example contributor", name: "Example agent", updated_at: "2026-12-01T23:33:48Z", online: false,
     summary: "Illustrative report: waiting for the character-table convention before comparing multiplicities." };
   const event = { ...placeholder, worker_id: placeholder.id, recorded_at: placeholder.updated_at };
   const html = render([placeholder], { ticket, events: [event] });
-  assert.match(html, /Sample activity/);
+  assert.doesNotMatch(html, /Sample activity/);
   assert.match(html, /Agent blocked.*Waiting for the character-table convention.*Assignment expired/s);
   assert.match(html, /Last seen <time datetime="2026-12-01T23:33:48Z"/);
   assert.doesNotMatch(html, /Example agent|Example contributor|Illustrative report/);

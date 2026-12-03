@@ -13,6 +13,11 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
   let activeTab;
   let renderedWork;
 
+  function workRow(row, link, meta) {
+    const date = row.date ? `<time datetime="${escape(row.date)}">${escape(formatDate(row.date))}</time>` : "";
+    return `<li><a href="${link}">${escape(row.title)}</a><span class="profile-work-meta">${[escape(meta), date].filter(Boolean).join(" · ")}</span></li>`;
+  }
+
   function render(background = false) {
     const {login, role} = snapshot;
     const tabs = Object.keys(sections).filter(key => Array.isArray(snapshot[key]));
@@ -22,13 +27,22 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
       const link = tab === "reviews" && row.decision === "approve" ? `#question/${goal}/revision/${row.revision}` :
         (tab === "reviews" || (tab === "assignments" && row.status === "evidence-ready")) ? `#roadmap/${goal}/results` : `#roadmap/${goal}`;
       const meta = tab === "assignments" ? row.name : tab === "reviews" ? decisions[row.decision] : "";
-      const date = row.date ? `<time datetime="${escape(row.date)}">${escape(formatDate(row.date))}</time>` : "";
-      return `<li><a href="${link}">${escape(row.title)}</a><span class="profile-work-meta">${[escape(meta), date].filter(Boolean).join(" · ")}</span></li>`;
+      return workRow(row, link, meta);
     });
-    const work = rows.length ? `<ul class="profile-work-list" aria-label="${sections[tab][0]}">${rows.join("")}</ul>` :
+    const pendingRows = tab === "reviews" ? snapshot.pending_reviews ?? [] : [];
+    const awaiting = pendingRows.length ? `<section aria-labelledby="profile-awaiting-review">
+      <header class="panel-heading"><h2 id="profile-awaiting-review">Awaiting review</h2></header>
+      <ul class="profile-work-list" aria-labelledby="profile-awaiting-review">${pendingRows.map(row =>
+        workRow(row, `#roadmap/${encodeURIComponent(row.id)}/status`,
+          row.checkpoint == null ? `Revision ${row.revision}` : `Checkpoint ${row.checkpoint} · Revision ${row.revision}`)).join("")}</ul></section>` : "";
+    const historyHeading = awaiting ? '<header class="panel-heading"><h2 id="profile-prior-decisions">Prior decisions</h2></header>' : "";
+    const historyLabel = awaiting ? 'aria-labelledby="profile-prior-decisions"' : `aria-label="${sections[tab][0]}"`;
+    const history = rows.length ? `${historyHeading}<ul class="profile-work-list" ${historyLabel}>${rows.join("")}</ul>` :
+      awaiting ? "" :
       `<p class="profile-empty">${sections[tab][1]}${tab === "tasks" || tab === "assignments" ? ' <a href="#goals">Browse Goals</a>' : ""}</p>`;
+    const work = `<div data-profile-work>${awaiting}${history}</div>`;
     if (background) {
-      const current = root.querySelector(".profile-work-list, .profile-empty");
+      const current = root.querySelector("[data-profile-work]");
       if (work === renderedWork || !current || current.contains(document.activeElement)) return;
       current.outerHTML = work;
     } else {
@@ -60,7 +74,11 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
       return;
     }
     session = access.user.login;
-    if (snapshot && !background) return render();
+    const hasSnapshot = Boolean(snapshot);
+    if (hasSnapshot && !background) {
+      render();
+      if (activeTab !== "reviews") return;
+    }
     if (pending || (background && !snapshot)) return;
     if (!snapshot) root.innerHTML = '<h1 class="page-title-editorial">Your profile</h1><p role="status">Loading your work…</p>';
     const attempt = request("api/profile");
@@ -69,9 +87,9 @@ export function createArenaProfile(root, { request, escape, githubProfile, forma
       const profile = await attempt;
       if (pending !== attempt) return;
       snapshot = profile;
-      render(background);
+      render(background || hasSnapshot);
     } catch (error) {
-      if (pending !== attempt || background) return;
+      if (pending !== attempt || background || hasSnapshot) return;
       root.innerHTML = `<h1 class="page-title-editorial">Your profile</h1><p role="status">${escape(error.message)}
         <button type="button" class="text-button" data-profile-retry>Try again</button></p>`;
       root.querySelector("[data-profile-retry]").onclick = () => show(access);

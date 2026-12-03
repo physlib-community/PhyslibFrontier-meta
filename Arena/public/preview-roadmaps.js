@@ -248,3 +248,22 @@ export const previewRoadmaps = {
     "source": {"title": "Hong, Ou and Mandel, Measurement of Subpicosecond Time Intervals between Two Photons by Interference (1987)", "url": "https://doi.org/10.1103/PhysRevLett.59.2044"}
   }
 };
+export const previewWorkerPresentation = {
+  "4e18a79e14e9926b29bccaf2": {
+    goal: "preview-compactification",
+    revision: 2,
+    storedSummary: "Illustrative report: waiting for the character-table convention before comparing multiplicities.",
+    summary: "Waiting for the character-table convention before comparing multiplicities.",
+    storedAgent: "Example agent",
+    storedOwner: "Example contributor",
+  },
+};
+
+export const previewAgentNames = { "orbit-enumerator (example)": "orbit-enumerator" };
+
+export const previewSplashProof = {
+  title: "Spin-½ rotation",
+  equation: "R_z(2π)ψ = −ψ",
+  equationLabel: "A rotation about z by two pi sends a spinor psi to minus psi.",
+  lean: "theorem zRotation_two_pi_mulVec (ψ : Fin 2 → ℂ) :\n    zRotation (2 * Real.pi) *ᵥ ψ = -ψ := by\n  rw [zRotation_two_pi, Matrix.neg_mulVec, Matrix.one_mulVec]",
+};

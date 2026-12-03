@@ -184,7 +184,7 @@ export function initSplashRipple(canvas) {
     }
     if (themeChanged) {
       const styles = getComputedStyle(canvas);
-      const accent = styles.getPropertyValue("--accent").trim() || "#0a72d6";
+      const accent = styles.color;
       const dark = document.documentElement.dataset.theme === "dark";
       const gradient = ctx.createLinearGradient(0, 0, width, 0);
       gradient.addColorStop(0, `color-mix(in srgb, ${accent} 5%, transparent)`);

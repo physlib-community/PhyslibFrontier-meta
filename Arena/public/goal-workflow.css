@@ -86,7 +86,7 @@
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  color: var(--brand-blue);
+  color: var(--accent);
   background: color-mix(in srgb, var(--surface-secondary) 60%, var(--surface));
 }
 

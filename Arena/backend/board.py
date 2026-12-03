@@ -220,6 +220,17 @@ def can_edit_proposal(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> b
                                   or (not hosted and row['author_voter'] == ARENA_DEMO_PROPOSAL_AUTHOR))
 
 
+def editable_native_draft(row: sqlite3.Row) -> bool:
+    return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed'
+            and bool(row['roadmap'].strip()) and not row['queued'] and row['review_submitted_at'] is None
+            and row['approved_at'] is None)
+
+
+def can_edit_native_draft(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> bool:
+    return can_edit_proposal(row, voter, hosted=hosted) or (voter is not None and not hosted
+           and sample_author(row['author_voter'], row['author_login']) is not None)
+
+
 def approval_details(row: sqlite3.Row) -> dict | None:
     if row['approved_at'] is None:
         return None
@@ -361,6 +372,20 @@ class Board:
         conn.execute('PRAGMA foreign_keys = ON')
         return conn
 
+    def has_sample_data(self) -> bool:
+        fixture_voters = f'{ARENA_SEED_AUTHOR}:*'
+        with closing(self.connect()) as conn:
+            return bool(conn.execute('''
+                SELECT EXISTS (
+                    SELECT 1 FROM goals WHERE author_login IS NULL
+                        AND (author_voter IN (?, ?) OR author_voter GLOB ?)
+                ) OR EXISTS (
+                    SELECT 1 FROM directions WHERE deleted = 0 AND author_login IS NULL
+                        AND (author_voter = ? OR author_voter GLOB ?)
+                )
+            ''', (ARENA_SEED_AUTHOR, ARENA_DEMO_PROPOSAL_AUTHOR, fixture_voters,
+                  ARENA_SEED_AUTHOR, fixture_voters)).fetchone()[0])
+
     def get(self, voter: str | None = None, *, goal_locked=None, hosted=False, is_maintainer=False) -> dict:
         if voter is not None:
             voter = checked_text(voter, 'Voter', 128)
@@ -412,21 +437,20 @@ class Board:
             draft_contributors = {}
             for draft in conn.execute('''
                 SELECT goals.id, goals.author_voter, goals.author_login, draft.editor_login, draft.sample_editor
-                FROM goals JOIN goal_revisions AS draft ON draft.goal_id = goals.id AND draft.revision = (
-                    SELECT MIN(revision) FROM goal_revisions
-                    WHERE goal_id = goals.id AND trim(roadmap, char(9, 10, 13, 32)) <> ''
-                )
+                FROM goals JOIN goal_revisions AS draft ON draft.goal_id = goals.id
                 JOIN goal_revisions AS proposal
                     ON proposal.goal_id = goals.id AND proposal.revision = draft.revision - 1
                 WHERE COALESCE(goals.source_id, '') = '' AND goals.issue_number IS NULL AND goals.source_workspace = 0
                     AND trim(proposal.roadmap, char(9, 10, 13, 32)) = ''
+                    AND trim(draft.roadmap, char(9, 10, 13, 32)) <> ''
+                ORDER BY draft.revision
             '''):
                 login, sample = draft['editor_login'], draft['sample_editor']
                 if login and GITHUB_LOGIN.fullmatch(login):
-                    draft_contributors[draft['id']] = [{'author_login': login, 'sample_author': None}]
+                    draft_contributors.setdefault(draft['id'], []).append({'author_login': login, 'sample_author': None})
                 elif (not login and sample and GITHUB_LOGIN.fullmatch(sample)
                       and sample_author(draft['author_voter'], draft['author_login'])):
-                    draft_contributors[draft['id']] = [{'author_login': None, 'sample_author': sample}]
+                    draft_contributors.setdefault(draft['id'], []).append({'author_login': None, 'sample_author': sample})
             draft_assignments = {
                 row['goal_id']: {'author_login': row['volunteer_login'], 'expires_at': draft_expiry(row['expires_at'])}
                 for row in conn.execute('''
@@ -453,6 +477,7 @@ class Board:
                 can_edit_community = (voter is not None and (queued or row['source_workspace'])
                                       and goal_locked is not None and not locked)
                 can_approve = needs_approval and is_maintainer and not owns_goal and not queued
+                proposer = can_edit_proposal(row, voter, hosted=hosted)
                 review_submitted_at = row['review_submitted_at'] if needs_approval else None
                 can_manage_queue = owns_goal
                 if needs_approval:
@@ -469,9 +494,11 @@ class Board:
                     'draft_contributors': draft_contributors.get(row['id'], []),
                     'draft_assignment': draft_assignments.get(row['id']) if can_draft else None,
                     'created_at': row['created_at'],
-                    'can_edit': (can_draft and can_edit_proposal(row, voter, hosted=hosted)
-                                 if native_goal(row) else owns_goal or can_edit_community),
+                    'can_edit': (can_draft and proposer if native_goal(row) else owns_goal or can_edit_community),
+                    'can_edit_draft': editable_native_draft(row) and not locked
+                                      and can_edit_native_draft(row, voter, hosted=hosted),
                     'can_draft': can_draft,
+                    'can_return_to_proposal': proposer and self._proposal_before_draft(conn, row) is not None,
                     'can_volunteer_draft': (can_draft and upvotes.get(row['id'], 0) >= DRAFT_UPVOTES_REQUIRED
                                             and row['id'] not in draft_assignments),
                     'can_manage_queue': can_manage_queue,
@@ -803,6 +830,40 @@ class Board:
                 ''', (*fields, goal_id))
                 self._save_revision(conn, goal_id, editor_login)
 
+    @staticmethod
+    def _proposal_before_draft(conn, current):
+        if (not native_goal(current) or current['status'] != 'proposed' or current['queued']
+                or current['approved_at'] is not None or not current['roadmap'].strip()):
+            return None
+        return conn.execute('''
+            SELECT description, evidence, roadmap FROM goal_revisions
+            WHERE goal_id = ? AND revision < ? AND queued = 0 AND review_submitted_at IS NULL
+                AND trim(roadmap, char(9, 10, 13, 32)) = ''
+            ORDER BY revision DESC LIMIT 1
+        ''', (current['id'], current['revision'])).fetchone()
+
+    def return_to_proposal(self, voter: str, goal_id: str, revision: int, *,
+                           editor_login: str | None = None, hosted: bool = False) -> None:
+        goal_id = checked_text(goal_id, 'Goal', 128)
+        check_revision(revision)
+        if revision is None:
+            raise ValueError('Choose the current draft revision.')
+        with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
+            if current is None:
+                raise KeyError(goal_id)
+            if not can_edit_proposal(current, voter, hosted=hosted):
+                raise PermissionError('Only the proposer can return this draft to Proposal.')
+            self._check_current_revision(current, revision)
+            proposal = self._proposal_before_draft(conn, current)
+            if proposal is None:
+                raise GoalConflict('Only an unapproved draft can return to Proposal.')
+            conn.execute('''
+                UPDATE goals SET description = ?, evidence = ?, roadmap = ?, revision = revision + 1 WHERE id = ?
+            ''', (proposal['description'], proposal['evidence'], proposal['roadmap'], goal_id))
+            self._save_revision(conn, goal_id, editor_login)
+
     def draft_proposal(self, voter: str, goal_id: str, revision: int, description: str, roadmap: str,
                        *, editor_login: str | None = None) -> None:
         checked_text(voter, 'Voter', 128)
@@ -940,15 +1001,21 @@ class Board:
             current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
             if current is None:
                 raise KeyError(goal_id)
-            if source_backed_only and native_goal(current):
-                if not can_draft_proposal(current):
-                    raise GoalConflict('This ticket can only be edited during Proposal.')
-                raise GoalConflict('Use the proposal editor to edit this ticket.')
+            editing_draft = source_backed_only and native_goal(current)
+            if editing_draft:
+                if not editable_native_draft(current) or (goal_locked is not None and goal_locked(goal_id, current['revision'])):
+                    raise GoalConflict('This prompt and roadmap can only be edited before the draft is submitted for review.')
+                if not can_edit_native_draft(current, voter, hosted=hosted):
+                    raise PermissionError('Only the proposer can edit this draft.')
+                if queued or title != current['title'] or category != current['category']:
+                    raise ValueError('Edit the prompt, answer criteria, and roadmap here.')
+                if roadmap == '':
+                    raise ValueError('Enter a roadmap for this draft.')
             fields = goal_fields(title, category, description, evidence, source_backed=bool(current['source_id']))
             needs_approval = approval_required(current, hosted)
             is_queued = queued_for_dispatch(current, needs_approval)
             next_queued = is_queued if queued is None else queued
-            owns_goal = current['author_voter'] == voter
+            owns_goal = editing_draft or current['author_voter'] == voter
             if not owns_goal:
                 if not (is_queued or current['source_workspace']) or goal_locked is None:
                     raise PermissionError('Only the author can edit this draft.')
@@ -957,7 +1024,7 @@ class Board:
             if (not owns_goal or (needs_approval and is_queued)) and goal_locked is not None:
                 if goal_locked(goal_id, current['revision']):
                     raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
-            if (needs_approval or is_queued or current['source_workspace']) and revision is None:
+            if (editing_draft or needs_approval or is_queued or current['source_workspace']) and revision is None:
                 raise ValueError('Choose the current goal revision before saving.')
             self._check_current_revision(current, revision)
             if needs_approval and next_queued and not is_queued:

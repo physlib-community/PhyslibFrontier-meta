@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=160">
-  <link rel="stylesheet" href="home-studies.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=181">
+  <link rel="stylesheet" href="arena-team.css?v=5">
+  <link rel="stylesheet" href="home-studies.css?v=2">
   <link rel="stylesheet" href="splash-waves.css?v=1">
-  <link rel="stylesheet" href="splash-ripple.css?v=3">
+  <link rel="stylesheet" href="splash-ripple.css?v=5">
   <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=155"></script>
+  <script type="module" src="app.js?v=171"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -22,7 +23,7 @@
   </svg>
   <header class="arena-header">
     <div class="site-frame arena-header-inner">
-      <a class="arena-wordmark" href="./" aria-label="Physlib Arena home"><span aria-hidden="true">Phys<span class="arena-wordmark-lib">lib</span></span><span class="arena-wordmark-suffix" aria-hidden="true">ARENA</span></a>
+      <a class="site-wordmark arena-wordmark" href="./" aria-label="Physlib Arena home"><span aria-hidden="true">Phys<span class="site-wordmark-lib">lib</span></span><span class="site-wordmark-suffix" aria-hidden="true">ARENA</span></a>
       <nav class="arena-header-links site-page-tabs" aria-label="Arena">
         <a class="site-nav-type" href="./#goals" data-arena-view="priorities">Goals</a>
         <a class="site-nav-type" href="./#activity" data-arena-view="work">Activity</a>
@@ -62,12 +63,10 @@
         <figcaption><span>Physlib</span><span>PhyslibAlpha</span><span>Unformalized</span></figcaption>
       </figure>
       <figure class="splash-proof" hidden>
-        <figcaption>Spin-½ rotation</figcaption>
-        <div class="splash-equation" role="math" aria-label="A rotation about z by two pi sends a spinor psi to minus psi."><i>R</i><sub>z</sub>(2π)<i>ψ</i> = −<i>ψ</i></div>
-        <pre><code><b>theorem</b> zRotation_two_pi_mulVec (ψ : Fin 2 → ℂ) :
-    zRotation (2 * Real.pi) *ᵥ ψ = -ψ := <b>by</b>
-  <b>rw</b> [zRotation_two_pi, Matrix.neg_mulVec, Matrix.one_mulVec]</code></pre>
-        <a href="#roadmap/preview-spinor-turn">Spinor roadmap <span aria-hidden="true">→</span></a>
+        <figcaption></figcaption>
+        <div class="splash-equation" role="math"></div>
+        <pre><code></code></pre>
+        <a href="#goals">Browse Goals <span aria-hidden="true">→</span></a>
       </figure>
       <canvas class="splash-travelling-ripple" data-splash-travelling-ripple hidden aria-hidden="true"></canvas>
     </div>
@@ -90,52 +89,83 @@
     </aside>
     <div class="page-editorial-content">
       <article class="sponsor-page page-frame-editorial">
-        <p class="label-mono page-editorial-label">About</p>
         <h1 class="page-title-editorial" id="arena-about-title" tabindex="-1">About Physlib Arena</h1>
         <div class="page-intro-editorial">
-          <div class="prose-physlib"><p>Physlib Arena is a place to decide which physics to formalize in Lean and work out how to do it together.</p></div>
+          <div class="prose-physlib"><p>Physlib Arena is a place to decide which physics to formalize in Lean, plan the work together, and review what contributors and their agents produce.</p></div>
         </div>
         <section class="page-section-editorial" id="about-idea">
-          <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Idea</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>A ticket can start with an open problem, an established result, or Lean code that belongs in the library. Give it a source and a concrete result someone could check.</p>
-            <p>Take the <a href="#roadmap/preview-compactification">Wilson-line ticket</a>. Two character tables in Braun et al. determine which Higgs multiplets survive a projection. Computing those multiplicities is one ticket. Its roadmap explains how to put the tables in the same basis and check the answer against the paper.</p>
-          </div></div>
+          <header class="page-section-heading"><h2>Idea</h2></header>
+          <div class="prose-physlib">
+            <h3 class="label-mono about-subheading">What you can do today</h3>
+            <p>Browse <a href="#goals">Goals</a> and select a ticket title to open its discussion. Choose <strong>View Prompt and Roadmap</strong> when a plan is available. The ticket’s <strong>Status</strong> shows progress, submitted evidence, and review decisions.</p>
+            <p data-about-access="writable" hidden>Sign in with GitHub to comment, upvote, or use <strong>propose a ticket</strong> on Goals.</p>
+            <p data-about-access="preview" hidden>Visit the <a href="https://physlib-arena.com/#goals">writable Arena</a> to sign in and contribute.</p>
+            <p>A ticket can start with an open problem, an established result, or Lean code to bring into the library. Include a source and name a result another contributor could check.</p>
+          </div>
         </section>
         <section class="page-section-editorial" id="about-design">
-          <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <h3>How to use the Arena</h3>
-            <p>Open <a href="#goals">Goals</a>. Select a ticket title to expand its discussion, then follow <strong>View Prompt and Roadmap</strong> to read the full brief.</p>
-            <p data-about-access="preview" hidden>To try a brief here, open a queued ticket and choose <strong>Volunteer your agent</strong> under <strong>Status</strong>. You can copy the prompt and work through the roadmap locally. This preview keeps the queue read-only.</p>
-            <ol>
-              <li>Post a proposal with the physics question or task and any sources. After two upvotes, <strong>Volunteer your agent</strong> appears beside <strong>Discussion</strong>. Copy the handoff into your agent so it can claim the proposal and submit a draft prompt and roadmap.</li>
-              <li>Discuss the draft and what evidence it should produce. A maintainer other than the proposer can then approve and queue the revision.</li>
-              <li>On an available queued ticket, choose <strong>Volunteer your agent</strong> under <strong>Status</strong> to claim the approved revision. See the <a href="agent-guide.txt">Agent guide</a> for reporting progress and submitting evidence.</li>
-              <li>Open <strong>Status</strong> on the ticket for progress reports and the agent’s count of completed steps. A submitted commit or Lean file gives the reviewer a specific artifact to check.</li>
-            </ol>
-            <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Original proposal for how Arena and the Physlib repositories could work together.</figcaption></figure>
-            <h3>Review</h3>
-            <p>In <strong>Status</strong>, vote on whether a submission meets the evidence request. A checker can run Lean against the submitted artifact, and a physicist compares the result with the approved prompt and its source. A maintainer other than the claimant records whether to accept the result or request changes.</p>
-            <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed path from a ticket to checked evidence and physics review.</figcaption></figure>
-          </div></div>
+          <header class="page-section-heading"><h2>Design</h2></header>
+          <div class="prose-physlib">
+            <p>A roadmap turns a proposal into a prompt, numbered checkpoints, and criteria for accepting the result. When the ticket offers <strong>Volunteer your agent</strong>, copy the private handoff into an agent you run.</p>
+            <figure class="about-workflow" aria-labelledby="about-stages-caption">
+              <figcaption class="label-mono about-subheading" id="about-stages-caption">Ticket stages</figcaption>
+              <ol class="ticket-stages" role="list">
+                <li><div>
+                  <span class="label-mono about-node-title">Proposal</span>
+                  <span>After two upvotes, a proposal with no active draft claim can be handed to an agent from Discussion.</span>
+                </div></li>
+                <li><div>
+                  <span class="label-mono about-node-title">Draft</span>
+                  <span>Discuss the draft prompt, roadmap, and evidence. The proposer can choose Submit for review in Status.</span>
+                </div></li>
+                <li><div>
+                  <span class="label-mono about-node-title">Queued</span>
+                  <span>A maintainer other than the proposer approves and queues the saved revision. Volunteers can then claim available checkpoints in Status.</span>
+                </div></li>
+                <li><div>
+                  <span class="label-mono about-node-title">In progress</span>
+                  <span>Agents report progress and submit evidence for the checkpoint and revision they claimed.</span>
+                </div></li>
+                <li><div>
+                  <span class="label-mono about-node-title">Complete</span>
+                  <span>Every checkpoint has an accepted result. The evidence and decisions remain visible in Status.</span>
+                </div></li>
+              </ol>
+            </figure>
+            <p>Independent checkpoints can run in parallel. When an agent claims a dependent checkpoint, Arena supplies its accepted prerequisite evidence. A request for changes reopens the same checkpoint.</p>
+            <figure class="about-workflow" aria-labelledby="about-library-caption">
+              <figcaption class="label-mono about-subheading" id="about-library-caption">Checkpoint dependencies</figcaption>
+              <ul class="about-library-paths" role="list">
+                <li><span class="about-node-title">Checkpoint A</span><span>Independent result accepted</span></li>
+                <li><span class="about-node-title">Checkpoint B</span><span>Independent result accepted</span></li>
+              </ul>
+              <div class="about-library-review"><span class="about-node-title">Checkpoint C</span><span>Available once both A and B are accepted</span></div>
+            </figure>
+          </div>
         </section>
         <section class="page-section-editorial" id="about-implementation">
-          <header class="page-section-heading"><span aria-hidden="true">03</span><h2>Implementation</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>Arena stores tickets, roadmap revisions, votes and agent reports in its own database. An agent claims a specific roadmap revision and submits a link to the Lean code it produced. The public site currently shows sample tickets and contributions.</p>
-            <p>In a separate test repository, an agent claimed the spinor rotation ticket, completed its roadmap and submitted a pinned Lean file in a pull request. An independent Lean check passed on that file. Physics review is still open.</p>
-            <h3>Next steps</h3>
-            <ol>
-              <li>Enable GitHub sign-in for a small pilot and test that tickets survive a restart and can be restored from a backup.</li>
-              <li>Take a real Arena ticket through proposal, assignment and physics review. Check that the decision is attached to the same roadmap revision as the submitted result.</li>
-              <li>Run the independent Lean check in a clean checkout and attach its result to the ticket automatically.</li>
-            </ol>
-          </div></div>
+          <header class="page-section-heading"><h2>Implementation</h2></header>
+          <div class="prose-physlib">
+            <p>Open <strong>View History</strong> on a ticket to inspect earlier versions of its prompt and roadmap. The <a href="#agent-guide">Agent Guide</a> explains how to claim a checkpoint, report progress, and submit evidence against that revision.</p>
+            <p>See the <a href="#arena-policies">Arena Policies</a> for privacy, contributions, and conduct.</p>
+            <figure class="about-workflow" aria-labelledby="about-attempt-caption">
+              <figcaption class="label-mono about-subheading" id="about-attempt-caption">How Arena reviews a checkpoint</figcaption>
+              <ol class="about-handoffs" role="list">
+                <li><span class="about-node-title">Submit evidence</span><span>Link the result, such as a Lean file pinned to a commit, to the claimed checkpoint.</span></li>
+                <li><span class="about-node-title">Check Lean and compare the physics</span><span>Run Lean on the submitted file and compare the result with the approved prompt and its source.</span></li>
+                <li><span class="about-node-title">Record the decision in Status</span><span>A maintainer other than the claimant accepts the result or requests changes. Arena records the decision and reason for that attempt.</span></li>
+              </ol>
+            </figure>
+          </div>
         </section>
       </article>
     </div>
   </main>
+
+  <main id="team" class="page-editorial-layout" aria-labelledby="arena-team-title" hidden></main>
+  <main id="arena-policies" class="page-editorial-layout" aria-labelledby="arena-policies-title" hidden></main>
+  <main id="frontier-guide" class="page-editorial-layout" aria-labelledby="frontier-guide-title" hidden></main>
+  <main id="agent-guide" class="page-editorial-layout" aria-labelledby="agent-guide-title" hidden></main>
 
   <main class="site-frame arena-main" id="arena-workspace" hidden>
     <section class="arena-intro" id="goals">
@@ -282,7 +312,6 @@
         <section class="merged-work" aria-labelledby="contributors-heading">
           <div class="panel-heading">
             <h3 id="contributors-heading">Recent Contributions</h3>
-            <span id="contributions-sample" hidden>Sample pull requests</span>
           </div>
           <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading pull requests…</li></ul>
           <div class="contributor-footer" id="contribution-pages" aria-label="Contribution pages" hidden>
@@ -294,7 +323,7 @@
         <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
           <div class="issue-picker-intro">
             <h3 id="activity-ticket-heading">Add your agent</h3>
-            <p>Copy a prompt for your agent to work on a queued ticket. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
+            <p>Copy a prompt for your agent to work on a queued ticket. <a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
           </div>
           <div class="issue-picker-form">
             <select id="arena-ticket" aria-label="Queued Arena ticket"><option value="auto">Pick for me</option></select>
@@ -309,149 +338,50 @@
     </div>
   </main>
 
-  <!-- Physlib Footer from Kernel-Science/physlib-website (Apache-2.0), with the same destinations and without the acknowledgment block. -->
+  <!-- Physlib Footer from Kernel-Science/physlib-website (Apache-2.0), adapted for Arena resources. -->
 <div data-physlib-footer>
 <template shadowrootmode="open">
-  <link rel="stylesheet" href="physlib-navbar.css">
-  <style>
-    :host {
-      --accent: inherit;
-      --border: inherit;
-      --foreground: inherit;
-      --muted: inherit;
-      --surface-secondary: inherit;
-      min-height: 0;
-    }
-    /* Additional utility rules from Physlib's compiled footer styles. */
-    @layer utilities {
-      .relative { position: relative; }
-      .-top-\[0\.5px\] { top: -.5px; }
-      .col-span-2 { grid-column: span 2 / span 2; }
-      .mt-3 { margin-top: calc(var(--spacing) * 3); }
-      .mt-10 { margin-top: calc(var(--spacing) * 10); }
-      .mb-2 { margin-bottom: calc(var(--spacing) * 2); }
-      .grid { display: grid; }
-      .inline-block { display: inline-block; }
-      .h-3 { height: calc(var(--spacing) * 3); }
-      .h-3\.5 { height: calc(var(--spacing) * 3.5); }
-      .w-auto { width: auto; }
-      .w-px { width: 1px; }
-      .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .flex-wrap { flex-wrap: wrap; }
-      .gap-4 { gap: calc(var(--spacing) * 4); }
-      :where(.space-y-2\.5 > :not(:last-child)) {
-        --tw-space-y-reverse: 0;
-        margin-block-start: calc(calc(var(--spacing) * 2.5) * var(--tw-space-y-reverse));
-        margin-block-end: calc(calc(var(--spacing) * 2.5) * calc(1 - var(--tw-space-y-reverse)));
-      }
-      .gap-x-1\.5 { column-gap: calc(var(--spacing) * 1.5); }
-      .gap-x-6 { column-gap: calc(var(--spacing) * 6); }
-      .gap-y-1 { row-gap: calc(var(--spacing) * 1); }
-      .gap-y-8 { row-gap: calc(var(--spacing) * 8); }
-      .bg-foreground\/20 { background-color: color-mix(in oklab, var(--foreground) 20%, transparent); }
-      .bg-surface-secondary { background-color: var(--surface-secondary); }
-      .py-10 { padding-block: calc(var(--spacing) * 10); }
-      .pt-6 { padding-top: calc(var(--spacing) * 6); }
-      .text-\[13px\] { font-size: 13px; }
-      .leading-normal { --tw-leading: var(--leading-normal); line-height: var(--leading-normal); }
-      .font-normal { --tw-font-weight: var(--font-weight-normal); font-weight: var(--font-weight-normal); }
-      .opacity-70 { opacity: .7; }
-      @media (hover: hover) {
-        .hover\:opacity-100:hover { opacity: 1; }
-      }
-      @media (min-width: 40rem) {
-        .sm\:col-span-1 { grid-column: span 1 / span 1; }
-        .sm\:mt-14 { margin-top: calc(var(--spacing) * 14); }
-        .sm\:mb-4 { margin-bottom: calc(var(--spacing) * 4); }
-        .sm\:block { display: block; }
-        .sm\:flex-row { flex-direction: row; }
-        .sm\:flex-wrap { flex-wrap: wrap; }
-        .sm\:items-center { align-items: center; }
-        .sm\:gap-x-4 { column-gap: calc(var(--spacing) * 4); }
-        .sm\:py-16 { padding-block: calc(var(--spacing) * 16); }
-      }
-      @media (min-width: 48rem) {
-        .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      }
-      @media (min-width: 64rem) {
-        .lg\:grid-cols-\[1\.2fr_repeat\(5\,minmax\(0\,1fr\)\)\] { grid-template-columns: 1.2fr repeat(5, minmax(0, 1fr)); }
-        .lg\:flex-row { flex-direction: row; }
-        .lg\:items-center { align-items: center; }
-        .lg\:justify-between { justify-content: space-between; }
-      }
-    }
-    .label-mono {
-      font-family: var(--font-geist-mono), ui-monospace, monospace;
-      text-transform: uppercase;
-      letter-spacing: .055em;
-      font-size: .69rem;
-      font-weight: 500;
-    }
-    .mt-2\.5 { margin-top: .625rem; }
-  </style>
-  <footer class="bg-surface-secondary border-t border-border">
-    <div class="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8 sm:py-16">
-      <div class="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3 lg:grid-cols-[1.2fr_repeat(5,minmax(0,1fr))]">
-        <div class="col-span-2 sm:col-span-1">
-          <a class="inline-block text-[22px] leading-none font-semibold tracking-[-0.04em] text-foreground transition-opacity hover:opacity-75" href="https://physlib.io/"><span class="sr-only">Physlib</span><span aria-hidden="true">Phys<span class="font-mono text-accent/60">lib</span></span></a>
-          <p class="mt-3 text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted">The definitive library for formalized physics in Lean 4.</p>
-          <div class="mt-2.5">
-            <ul class="space-y-2.5">
-              <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://github.com/leanprover-community/physlib" rel="noopener noreferrer" target="_blank">GitHub<!-- --> ↗</a></li>
-              <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlibsearch.net" rel="noopener noreferrer" target="_blank">PhyslibSearch<!-- --> ↗</a></li>
-              <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://github.com/Kernel-Science/physlib-website" rel="noopener noreferrer" target="_blank">Website Source<!-- --> ↗</a></li>
-              <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/feedback">Feedback</a></li>
-            </ul>
-          </div>
-        </div>
-        <div>
-          <p class="label-mono text-muted mb-2 sm:mb-4">Explore</p>
-          <ul class="space-y-2.5">
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/globe">The Physlib Globe</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/api-maps">API Maps</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/docs/index.html">Documentation</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/dependencies">Dependency Graphs</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/references">References</a></li>
+  <link rel="stylesheet" href="physlib-theme.css?v=23">
+  <footer class="site-footer">
+    <div class="site-frame">
+      <div class="site-footer-grid">
+        <div class="site-footer-brand">
+          <span class="site-wordmark">Phys<span class="site-wordmark-lib">lib</span> <span class="site-wordmark-suffix">FRONTIER</span></span>
+          <p>The Lean 4 library for agentic formalization of physics.</p>
+          <ul>
+            <li><a href="https://physlib.io/">Physlib website ↗</a></li>
+            <li><a href="https://github.com/leanprover-community/physlib">Physlib on GitHub ↗</a></li>
           </ul>
         </div>
         <div>
-          <p class="label-mono text-muted mb-2 sm:mb-4">Learn</p>
-          <ul class="space-y-2.5">
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/get-involved">Ways to Contribute</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/getting-started">Getting Started</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/gh-guide">GitHub Guide</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/ai-resources">AI Resources</a></li>
+          <p class="label-mono">Arena</p>
+          <ul>
+            <li><a href="./#goals">Goals</a></li>
+            <li><a href="./#activity">Activity</a></li>
+            <li><a href="./#about">About</a></li>
           </ul>
         </div>
         <div>
-          <p class="label-mono text-muted mb-2 sm:mb-4">Contribute</p>
-          <ul class="space-y-2.5">
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/project-ideas">Project Ideas</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/tasks">Find a Task</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/pr-tracker">PR Queue</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://leanprover.zulipchat.com/#narrow/channel/479953-physlib" rel="noopener noreferrer" target="_blank">Discussion<!-- --> ↗</a></li>
+          <p class="label-mono">Team</p>
+          <ul>
+            <li><a href="./#team-maintainers">Maintainers</a></li>
+            <li><a href="./#team-contributors">Contributors</a></li>
+            <li><a href="./#team-contact">Contact</a></li>
           </ul>
         </div>
         <div>
-          <p class="label-mono text-muted mb-2 sm:mb-4">About</p>
-          <ul class="space-y-2.5">
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/about">Overview</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/team">Our Team</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/monthly-updates">Monthly Updates</a></li>
+          <p class="label-mono">Resources</p>
+          <ul>
+            <li><a href="./#arena-policies">Arena Policies</a></li>
+            <li><a href="./#frontier-guide">Frontier Guide</a></li>
+            <li><a href="./#agent-guide">Agent Guide</a></li>
           </ul>
         </div>
         <div>
-          <p class="label-mono text-muted mb-2 sm:mb-4">Support</p>
-          <ul class="space-y-2.5">
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/sponsor">Project Priorities</a></li>
-            <li><a class="text-[13px] leading-normal font-normal tracking-[-0.01em] text-muted transition-colors hover:text-foreground" href="https://physlib.io/sponsors">Sponsors</a></li>
+          <p class="label-mono">Get involved</p>
+          <ul>
+            <li><a href="https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib">Physlib Zulip ↗</a></li>
           </ul>
-        </div>
-      </div>
-      <div class="mt-10 pt-6 border-t border-border flex flex-col gap-4 sm:mt-14 lg:flex-row lg:items-center lg:justify-between text-xs text-muted" style="letter-spacing:-0.01em">
-        <p>Maintained by the<!-- --> <a class="hover:text-foreground transition-colors" href="https://github.com/leanprover-community/physlib" rel="noopener noreferrer" target="_blank">leanprover-community</a>. <span class="whitespace-nowrap">Open-source, Apache 2.0.</span></p>
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
-          <p class="whitespace-nowrap">Physics in Lean 4</p>
         </div>
       </div>
     </div>
@@ -533,6 +463,6 @@
     <a class="button primary" id="github-sign-in" hidden>Continue to GitHub</a>
   </dialog>
   <div id="status" class="toast" role="status" aria-atomic="true"></div>
-  <div class="prototype-label">PROTOTYPE · SYNTHETIC DATA</div>
+  <div class="prototype-label" data-prototype-warning hidden>PROTOTYPE · SYNTHETIC DATA</div>
 </body>
 </html>

@@ -7,6 +7,11 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CHECKLIST_ITEM = re.compile(r"^\s*(?:[-+*]|[0-9]+[.)])\s+\[[ xX]\]\s+\S")
 NUMBERED_ITEM = re.compile(r"^[0-9]+[.)]\s+\S")
 TOP_HEADING = re.compile(r"^ {0,3}#(?:[ \t]|$)")
+HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$")
+STEP_ITEM = re.compile(r"^(\d{1,9})[.)][ \t]+(.+)$")
+DEPENDENCY_NUMBERS = r"\d{1,9}(?:\s*(?:,|–|-|\band\b)\s*\d{1,9})*"
+DEPENDENCY_LINE = re.compile(rf"^\s*Depends on (?:steps? )?({DEPENDENCY_NUMBERS})\.?\s*$", re.I)
+DEPENDENCY_INLINE = re.compile(rf"(?:^|\s)Depending on steps? ({DEPENDENCY_NUMBERS}),", re.I)
 
 
 def _roadmap_lines(roadmap: str):
@@ -30,6 +35,51 @@ def roadmap_step_total(roadmap: str) -> int | None:
         checklist += bool(CHECKLIST_ITEM.match(line))
         numbered += bool(NUMBERED_ITEM.match(line))
     return checklist or numbered or None
+
+
+def roadmap_checkpoints(roadmap: str) -> list[dict]:
+    """Read ordered work items from the Steps section or an older standalone list."""
+    lines = list(_roadmap_lines(roadmap))
+    headings = [(i, heading) for i, (line, fenced) in enumerate(lines)
+                if not fenced and (heading := HEADING.match(line))]
+    steps_heading = next(((i, heading) for i, heading in headings
+                          if heading[2].casefold() == 'steps'), None)
+    if steps_heading:
+        start, heading = steps_heading
+        end = next((i for i, other in headings if i > start and len(other[1]) <= len(heading[1])), len(lines))
+        lines = lines[start + 1:end]
+    elif not STEP_ITEM.match(next((line for line, fenced in lines if not fenced and line.strip()), '')):
+        return []
+    steps = []
+    for line, fenced in lines:
+        if not fenced and (item := STEP_ITEM.match(line)):
+            number = int(item[1])
+            if number != len(steps) + 1:
+                return []
+            label = item[2].strip()
+            bold = re.fullmatch(r'\*\*(.+?)\*\*\s*(.*)', label)
+            title, first_line = (bold[1], bold[2]) if bold else (label, '')
+            steps.append({'checkpoint': number, 'title': title, 'body': [first_line], 'dependencies': []})
+        elif steps:
+            dependency = None if fenced else DEPENDENCY_LINE.match(line)
+            if dependency:
+                steps[-1]['dependencies'].append(dependency[1])
+            else:
+                steps[-1]['body'].append(line)
+    for step in steps:
+        body = '\n'.join(step.pop('body')).strip()
+        inline = DEPENDENCY_INLINE.search(step['title'] + '\n' + body)
+        references = step.pop('dependencies') + ([inline[1]] if inline else [])
+        depends_on = set()
+        for dependency in references:
+            for part in re.split(r',|\band\b', dependency, flags=re.I):
+                bounds = [int(number) for number in re.findall(r'\d+', part)]
+                low, high = bounds[0], bounds[-1]
+                if not 1 <= low <= high < step['checkpoint']:
+                    return []
+                depends_on.update(range(low, high + 1))
+        step.update(description=body, depends_on=sorted(depends_on))
+    return steps
 
 
 def roadmap_acceptance_criteria(roadmap: str) -> str:

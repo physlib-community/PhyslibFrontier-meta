@@ -25,7 +25,13 @@ FLOW_SECONDS = 10 * 60
 SESSION_SECONDS = 7 * 24 * 60 * 60
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')
-RETURN_HASH = re.compile(r'#(?:goals|activity|globe|workers|profile(?:/(?:tasks|assignments|reviews|approvals))?|goal-[a-zA-Z0-9_-]{1,128})')
+TICKET_ID = r'[a-zA-Z0-9_-]{1,128}'
+RETURN_HASH = re.compile(
+    r'#(?:goals|activity|globe|workers|profile(?:/(?:tasks|assignments|reviews|approvals))?'
+    rf'|goal-{TICKET_ID}|discussion/{TICKET_ID}'
+    rf'|history/{TICKET_ID}(?:/diff/[1-9][0-9]{{0,18}}/[1-9][0-9]{{0,18}})?'
+    rf'|roadmap/{TICKET_ID}(?:/(?:prompt|steps|discussion|status|results|[1-9][0-9]{{0,18}}))?)'
+)
 COOKIE_PATH = re.compile(r'/(?:[A-Za-z0-9_-]+/)*')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS oauth_flows (
@@ -51,6 +57,8 @@ CREATE TABLE IF NOT EXISTS github_issue_tokens (
 
 class AuthError(ValueError):
     """The browser must start a new sign-in attempt."""
+
+    return_hash = ''
 
 
 class ProviderError(AuthError):
@@ -147,6 +155,10 @@ class GithubAuth:
     def clear_flow_cookie(self) -> str:
         return self._cookie(FLOW_COOKIE, '', 0)
 
+    def retry_location(self, return_hash: str = '') -> str:
+        destination = return_hash if RETURN_HASH.fullmatch(return_hash) else '#goals'
+        return self._cookie_path + '?sign-in=retry' + destination
+
     def start(self, return_hash: str = '') -> tuple[str, str]:
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = urlsafe_b64encode(sha256(verifier.encode('ascii')).digest()).rstrip(b'=').decode('ascii')
@@ -200,10 +212,16 @@ class GithubAuth:
             return user, None, 0
         return user, token, min(SESSION_SECONDS, lifetime)
 
-    def complete(self, cookie_header: str | None, state: str, code: str) -> tuple[str, str]:
+    def complete(self, cookie_header: str | None, state: str, code: str | None) -> tuple[str, str]:
         flow = self._consume(cookie_header, state)
         now = int(self._clock())
-        user, provider_token, lifetime = self._github_user(code, flow['verifier'])
+        try:
+            if code is None:
+                raise AuthError('GitHub sign-in did not complete. Please try again.')
+            user, provider_token, lifetime = self._github_user(code, flow['verifier'])
+        except AuthError as error:
+            error.return_hash = flow['return_hash']
+            raise
         token = secrets.token_urlsafe(32)
         previous = cookie_token(cookie_header, SESSION_COOKIE)
         with closing(self._connect()) as conn, conn:

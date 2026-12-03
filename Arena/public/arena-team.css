@@ -1,0 +1,75 @@
+#team .page-frame-editorial {
+  padding-block-start: var(--arena-page-start, 3rem);
+}
+
+#team .page-title-editorial:focus {
+  outline: none;
+}
+
+#team .page-section-editorial {
+  padding-block-start: 2.5rem;
+  scroll-margin-block-start: 6rem;
+}
+
+#team .page-title-editorial + .page-section-editorial {
+  margin-block-start: 2rem;
+}
+
+#team .team-section-note {
+  color: var(--muted);
+  font-size: .875rem;
+  margin-block: 0 1rem;
+}
+
+#team .page-section-heading h2 { font-size: 1.5rem; line-height: 2rem; }
+
+#team .team-maintainers {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+@media (min-width: 40rem) {
+  #team .team-maintainers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#team .team-maintainer {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface);
+  font-size: .875rem;
+  line-height: 1.5rem;
+}
+
+#team .team-maintainer h3 {
+  font-size: inherit;
+  font-weight: 500;
+}
+
+#team .team-maintainer a {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+#team .team-maintainer a:hover {
+  text-decoration: underline;
+}
+
+#team .team-contributors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+#team .team-contributor { gap: .375rem; text-decoration: none; }
+#team .team-contributor img { border-radius: 50%; }

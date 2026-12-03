@@ -6,6 +6,7 @@ const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZ
 const monthAndDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dayNumber = (value) => Math.floor(Date.parse(value) / DAY);
+const usesSampleLibrary = (feed) => Boolean(feed?.sample_data && feed.library.state === "unconfigured");
 
 const ACTIVITY_BARS = 18;
 const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""] };
@@ -27,7 +28,6 @@ export function initGlobe({ request, escape, sampleAvatar }) {
   const ticks = document.querySelector("#timeline-ticks");
   const eventList = document.querySelector("#globe-contributors");
   const heading = document.querySelector("#contributors-heading");
-  const sampleLabel = document.querySelector("#contributions-sample");
   const pages = document.querySelector("#contribution-pages");
   const previousPage = document.querySelector("#contributions-previous");
   const nextPage = document.querySelector("#contributions-next");
@@ -128,7 +128,7 @@ export function initGlobe({ request, escape, sampleAvatar }) {
   }
 
   function render() {
-    const sample = feed?.library.state === "unconfigured";
+    const sample = usesSampleLibrary(feed);
     const pulls = sample ? sampleLibraryPRs : feed?.library.pulls ?? [];
     const subjectEvents = pulls.filter(inSubject);
     const start = Math.max(first, selected - Number(period.value) + 1);
@@ -141,7 +141,6 @@ export function initGlobe({ request, escape, sampleAvatar }) {
     }
     const rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
     heading.textContent = subject ? `Recent Contributions · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : "Recent Contributions";
-    sampleLabel.hidden = !sample;
     const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     page = Math.max(0, Math.min(page, pageCount - 1));
     const unavailable = failed || feed?.library.state === "unavailable";
@@ -181,7 +180,7 @@ export function initGlobe({ request, escape, sampleAvatar }) {
       if (result.scope !== "frontier") throw new Error("Frontier activity unavailable");
       const wasLatest = selected === null || selected === last;
       feed = result;
-      const sample = feed.library.state === "unconfigured";
+      const sample = usesSampleLibrary(feed);
       last = dayNumber(sample ? sampleLibraryThrough : feed.through);
       first = sample ? last - 179 : dayNumber(feed.from);
       selected = wasLatest ? last : Math.max(first, Math.min(last, selected));

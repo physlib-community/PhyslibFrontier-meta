@@ -1,0 +1,58 @@
+const maintainers = [
+  { name: "Justin Asher", github: "justincasher" },
+  { name: "Sabrina Pasterski", github: "SabrinaPasterski" },
+  { name: "Joseph Tooby-Smith", github: "jstoobysmith" },
+];
+
+// Public commit contributors to Frontier and Arena.
+const contributors = ["jstoobysmith", "SabrinaPasterski"];
+const discussionURL = "https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F";
+
+export const arenaTeamMarkup = `
+  <aside class="page-editorial-sidebar">
+    <nav aria-label="Team sections">
+      <p class="site-nav-heading">On this page</p>
+      <ul>
+        <li><a class="site-nav-link site-sidebar-link" href="#team-maintainers">Maintainers</a></li>
+        <li><a class="site-nav-link site-sidebar-link" href="#team-contributors">Contributors</a></li>
+        <li><a class="site-nav-link site-sidebar-link" href="#team-contact">Contact</a></li>
+      </ul>
+    </nav>
+  </aside>
+  <div class="page-editorial-content">
+    <article class="page-frame-editorial">
+      <h1 class="page-title-editorial" id="arena-team-title" tabindex="-1">Physlib Arena Team</h1>
+      <section class="page-section-editorial" id="team-maintainers" aria-labelledby="team-maintainers-title">
+        <header class="page-section-heading"><h2 id="team-maintainers-title">Maintainers</h2></header>
+        <p class="team-section-note">The maintainers look after the Arena and the Physlib Frontier project.</p>
+        <ul class="team-maintainers" aria-label="Arena maintainers" role="list">
+          ${maintainers.map(({ name, github }) => `
+            <li class="team-maintainer">
+              <h3>${name}</h3>
+              <a href="https://github.com/${github}" aria-label="${name} on GitHub">@${github}</a>
+            </li>`).join("")}
+        </ul>
+      </section>
+      <section class="page-section-editorial" id="team-contributors" aria-labelledby="team-contributors-title">
+        <header class="page-section-heading"><h2 id="team-contributors-title">Contributors</h2></header>
+        <div class="prose-physlib">
+          <p>Contributors propose physics questions, write Lean code, and review evidence.</p>
+        </div>
+        <ul class="team-contributors" aria-label="Frontier contributors" role="list">
+          ${contributors.map(github => `
+            <li><a class="site-tag team-contributor" href="https://github.com/${github}">
+              <img src="https://avatars.githubusercontent.com/${github}?s=40" width="16" height="16" loading="lazy" alt="">${github}
+            </a></li>`).join("")}
+        </ul>
+      </section>
+      <section class="page-section-editorial" id="team-contact" aria-labelledby="team-contact-title">
+        <header class="page-section-heading"><h2 id="team-contact-title">Contact</h2></header>
+        <div class="prose-physlib">
+          <p>Email Joseph Tooby-Smith at <a href="mailto:js4814@bath.ac.uk">js4814@bath.ac.uk</a>.</p>
+          <p>For questions about the Arena, join the discussion on <a href="${discussionURL}">Lean Zulip</a>.</p>
+          <p><a href="#arena-policies">Arena Policies</a></p>
+        </div>
+      </section>
+    </article>
+  </div>
+`;

@@ -1,6 +1,8 @@
 """The signed-in contributor's Arena work, attributed by verified GitHub ID."""
 from contextlib import closing
 
+from board import native_goal
+
 
 def contributor_profile(board, workers, user, *, maintainer):
     with closing(board.connect()) as conn:
@@ -46,4 +48,16 @@ def contributor_profile(board, workers, user, *, maintainer):
                                 "date": g["review_submitted_at"]}
                                for g in sorted(board_view["goals"], key=lambda g: -g["votes"])
                                if g["can_approve"] and g["review_submitted_at"]]
+        approved = {(goal["id"], goal["revision"]): goal["title"] for goal in board_view["goals"]
+                    if native_goal(goal) and goal["queued"] and goal["approval"] and not goal["sample_author"]}
+        pending_reviews = []
+        if approved:
+            for worker in workers.get(reviewer_id=user.id)["workers"]:
+                key = (worker["goal_id"], worker["revision"])
+                if (key in approved and worker["can_review"] and not worker["reviews"]
+                        and not worker["sample_owner"] and not worker["sample_run_in_progress"]):
+                    pending_reviews.append({"id": key[0], "title": approved[key], "revision": key[1],
+                                            "date": worker["updated_at"],
+                                            **({"checkpoint": worker["checkpoint"]} if worker["checkpoint"] is not None else {})})
+        result["pending_reviews"] = pending_reviews
     return result

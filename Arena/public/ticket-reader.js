@@ -1,6 +1,6 @@
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
 import { createTicketDiscussion } from "./ticket-discussion.js?v=7";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=8";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);
@@ -17,13 +17,14 @@ export function ticketTarget(hash = location.hash) {
 
 export function createTicketReader(root, {
   escape, sourceURL, formatDate, githubProfile, sampleAvatar, siteChevron, request,
-  pipelineStatusLabels, goalPipelineStatus, goalTypeLabels, getRoadmapProgress, getTicketVolunteers, editable, openHistoryView,
+  pipelineStatusLabels, goalPipelineStatus, goalTypeLabels, getRoadmapProgress, getTicketVolunteers, editable, openHistoryView, revisionBriefURL,
 }) {
   const discussion = createTicketDiscussion({ escape, formatDate, commentAuthor: contributorChip });
   const editTextareas = ".ticket-edit-form textarea:not([hidden])";
   const needsTextareaSizing = typeof window !== "undefined" && !window.CSS?.supports("field-sizing", "content");
   let progressMarkup = "";
   let bylineMarkup = "";
+  const reviewMarkup = new WeakMap();
 
   function fitTextarea(textarea) {
     if (!textarea.clientWidth) return;
@@ -142,8 +143,9 @@ export function createTicketReader(root, {
   }
 
   function ticketReview(goal, { readOnly, edit }) {
-    if (!goal.approval_required) return "";
     const stage = goalPipelineStatus(goal);
+    const canReturn = !readOnly && !edit && stage === "draft" && goal.can_return_to_proposal;
+    if (!goal.approval_required && !canReturn) return "";
     const id = escape(goal.id);
     const revision = escape(goal.revision);
     const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
@@ -151,7 +153,7 @@ export function createTicketReader(root, {
     const ready = Boolean(goal.description?.trim() && goal.evidence?.trim());
     let action = "";
     let label = "";
-    if (!readOnly && !edit && (stage === "draft" || stage === "queued")) {
+    if (goal.approval_required && !readOnly && !edit && (stage === "draft" || stage === "queued")) {
       if (goal.can_submit_for_review) {
         action = "submit-goal-review";
         label = "Submit for review";
@@ -163,11 +165,27 @@ export function createTicketReader(root, {
     const blocked = action && !goal.queued && !ready;
     const note = blocked ? "Add a prompt and answer criteria first." :
       edit && (submitted || approval) ? "Saving changes restarts review." : "";
-    if (!action && !note) return "";
+    if (!action && !note && !canReturn) return "";
+    const intent = action === "submit-goal-review" ? "submit" : goal.queued ? "pause" : "approve";
     return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
-      ${action ? `<button type="button" class="button${goal.queued || blocked ? "" : " button--blue-dark"}" data-action="${action}" data-id="${id}" data-revision="${revision}"${action === "toggle-goal-queue" ? ` data-queued="${!goal.queued}"` : ""}${blocked ? ` disabled aria-describedby="ticket-review-note-${id}"` : ""}>${label}</button>` : ""}
+      ${action ? `<button type="button" id="ticket-review-${id}-${revision}-${intent}" class="button${goal.queued || blocked ? "" : " button--blue-dark"}" data-action="${action}" data-id="${id}" data-revision="${revision}"${action === "toggle-goal-queue" ? ` data-queued="${!goal.queued}"` : ""}${blocked ? ` disabled aria-describedby="ticket-review-note-${id}"` : ""}>${label}</button>` : ""}
+      ${canReturn ? `<button type="button" id="ticket-review-${id}-${revision}-return" class="button button--secondary" data-action="return-to-proposal" data-id="${id}" data-revision="${revision}">Return to Proposal</button>` : ""}
       ${note ? `<span id="ticket-review-note-${id}">${note}</span>` : ""}
     </div>`;
+  }
+
+  function refreshReview(goal, { readOnly }) {
+    const slot = root.querySelector("[data-ticket-review-slot]");
+    if (!slot) return;
+    const markup = ticketReview(goal, { readOnly, edit: root.querySelector(".ticket-edit-form") });
+    if (reviewMarkup.get(slot) === markup) return;
+    const focused = slot.contains(document.activeElement) ? document.activeElement.id : "";
+    slot.innerHTML = markup;
+    reviewMarkup.set(slot, markup);
+    if (focused) {
+      const next = document.getElementById(focused);
+      (next && !next.disabled ? next : slot.parentElement.querySelector("h2"))?.focus({ preventScroll: true });
+    }
   }
 
   function refreshProgress(goal) {
@@ -195,7 +213,7 @@ export function createTicketReader(root, {
     return `<nav aria-label="Ticket sections"><p class="site-nav-heading">On this page</p><ul>${link("Prompt", "prompt")}${link("Roadmap", "steps")}${link("Status", "status")}${link("Discussion", "discussion")}</ul></nav>`;
   }
 
-  function ticketActions(goal, view, issue, page, record, historyBack) {
+  function ticketActions(goal, view, issue, page, record, historyBack, { readOnly, edit }) {
     const onHistoryList = view === "history" && !page?.from && !record;
     const hasRoadmap = goal && goalPipelineStatus(goal) !== "proposal";
     const goalKey = goal && encodeURIComponent(goal.id);
@@ -209,7 +227,9 @@ export function createTicketReader(root, {
       : '<a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>';
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
-    return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${history}</span></nav>`;
+    const editDraft = view === "roadmap" && !readOnly && !edit && goal?.can_edit_draft
+      ? `<button class="text-button" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>` : "";
+    return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editDraft}${history}</span></nav>`;
   }
 
   function editControls(edit, id, readOnly) {
@@ -219,7 +239,7 @@ export function createTicketReader(root, {
   }
 
   function promptInputs(goal, edit) {
-    return `<label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>
+    return `${goal.can_edit_draft ? "" : `<label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>`}
       <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
       <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>`;
   }
@@ -263,9 +283,11 @@ export function createTicketReader(root, {
       </section>
       `}
       <section class="ticket-results" aria-labelledby="status-${id}">
-        <h2 id="status-${id}" tabindex="-1">Status</h2>
-        <div data-status-actions></div>
-        ${ticketReview(goal, { readOnly, edit })}
+        <div class="result-status-heading">
+          <div class="result-status-state"><h2 id="status-${id}" tabindex="-1">Status</h2><div data-status-context></div></div>
+          <div data-status-actions></div>
+        </div>
+        <div data-ticket-review-slot></div>
         <div data-result-submissions></div>
       </section>
       ${details}
@@ -279,13 +301,14 @@ export function createTicketReader(root, {
       ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
       ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
       ${source ? `<p><a href="${escape(source)}">${escape(goal.source.label || "Source")} ↗</a></p>` : ""}
+      ${goal.roadmap && goal.revision ? `<p><a href="${escape(revisionBriefURL(goal))}" target="_blank" rel="noopener">Open agent brief ↗</a></p>` : ""}
     </div>`;
   }
 
   function contributorChip(record) {
     if (record.author_login) return githubProfile(record.author_login, { chip: true });
     if (record.sample_author) {
-      return `<span class="arena-profile site-tag" title="Illustrative Arena contributor">${sampleAvatar(record.sample_author)}${escape(record.sample_author)}</span>`;
+      return `<span class="arena-profile site-tag">${sampleAvatar(record.sample_author)}${escape(record.sample_author)}</span>`;
     }
     return "Guest";
   }
@@ -478,7 +501,7 @@ export function createTicketReader(root, {
     const label = roadmap ? "Roadmap" : history ? "History" : "Discussion";
     root.setAttribute("aria-label", `Ticket ${label.toLowerCase()}`);
     root.setAttribute("aria-busy", String(goalFeedState === "loading"));
-    const actions = ticketActions(goal, view, issue, page, record, historyBack);
+    const actions = ticketActions(goal, view, issue, page, record, historyBack, { readOnly, edit });
     if (!goal) {
       const notice = goalFeedState === "error"
         ? 'This ticket could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button>'
@@ -512,5 +535,5 @@ export function createTicketReader(root, {
     });
   }
 
-  return { discussion, render, refreshProgress, scrollToRoadmap, renderInlineHistory };
+  return { discussion, render, refreshProgress, refreshReview, scrollToRoadmap, renderInlineHistory };
 }

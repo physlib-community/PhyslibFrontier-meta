@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS worker_pairings (
     claimant_id TEXT,
     revision INTEGER,
     brief TEXT,
-    approved_at TEXT
+    approved_at TEXT,
+    checkpoint INTEGER
 );
 CREATE INDEX IF NOT EXISTS worker_pairings_by_expiry ON worker_pairings(expires_at);
 CREATE TABLE IF NOT EXISTS oracle_workers (
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS oracle_workers (
     claimant_id TEXT,
     revision INTEGER,
     completed_steps INTEGER,
-    total_steps INTEGER
+    total_steps INTEGER,
+    checkpoint INTEGER
 );
 CREATE INDEX IF NOT EXISTS oracle_workers_by_goal_updated ON oracle_workers(goal_id, updated_at);
 CREATE TABLE IF NOT EXISTS worker_claim_retries (
@@ -205,6 +207,7 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
         'sample_owner': worker['owner'] if worker['token_hash'].startswith('arena-example:') else None,
         'sample_run_in_progress': archived,
         'revision': worker['revision'],
+        'checkpoint': worker['checkpoint'],
         **{field: worker[field] for field in UPDATE_FIELDS},
         'total_steps': worker['total_steps'],
         'claimed_at': _timestamp(claimed_at) if claimed_at is not None else None,
@@ -216,6 +219,31 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
 def _votable_evidence(worker: sqlite3.Row) -> bool:
     return (worker['status'] == 'evidence-ready' and worker['revision'] is not None
             and not worker['token_hash'].startswith('arena-example:'))
+
+
+def checkpoint_states(steps, workers):
+    """Report status for each step, or preserve an existing whole-revision assignment."""
+    claimed = {}
+    for worker in workers:
+        if worker['sample_owner'] or worker['sample_run_in_progress']:
+            continue
+        latest = worker['reviews'][-1]['decision'] if worker['reviews'] else None
+        if worker['online']:
+            state = 'in-progress'
+        elif worker['status'] == 'evidence-ready' and latest in (None, 'accept'):
+            state = 'accepted' if latest == 'accept' else 'pending-review'
+        else:
+            continue
+        if worker['checkpoint'] is None:
+            return []
+        claimed[worker['checkpoint']] = (state, worker['id'])
+    accepted = {number for number, (state, _) in claimed.items() if state == 'accepted'}
+    states = []
+    for step in steps:
+        unclaimed_state = 'available' if accepted.issuperset(step['depends_on']) else 'blocked'
+        state, worker_id = claimed.get(step['checkpoint'], (unclaimed_state, None))
+        states.append({**step, 'state': state, 'worker_id': worker_id})
+    return states
 
 
 def _evidence_feedback(conn, *, voter_id=None, worker_id=None):
@@ -241,9 +269,11 @@ class Workers:
             conn.execute('BEGIN IMMEDIATE')
             for table, columns in (
                 ('worker_pairings', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER',
-                                     'brief': 'TEXT', 'approved_at': 'TEXT', 'claimant_id': 'TEXT'}),
+                                     'brief': 'TEXT', 'approved_at': 'TEXT', 'claimant_id': 'TEXT',
+                                     'checkpoint': 'INTEGER'}),
                 ('oracle_workers', {'owner': 'TEXT', 'owner_github': 'TEXT', 'revision': 'INTEGER', 'claimed_at': 'REAL',
-                                    'claimant_id': 'TEXT', 'completed_steps': 'INTEGER', 'total_steps': 'INTEGER'}),
+                                    'claimant_id': 'TEXT', 'completed_steps': 'INTEGER', 'total_steps': 'INTEGER',
+                                    'checkpoint': 'INTEGER'}),
                 ('worker_updates', {'completed_steps': 'INTEGER'}),
             ):
                 existing = {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
@@ -258,6 +288,7 @@ class Workers:
                             WHERE worker_id = oracle_workers.id ORDER BY rowid LIMIT 1
                         )
                     ''')
+            conn.execute('CREATE INDEX IF NOT EXISTS workers_by_revision_checkpoint ON oracle_workers(goal_id, revision, checkpoint)')
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
@@ -266,7 +297,8 @@ class Workers:
         return conn
 
     def invite(self, goal_id: str, *, owner: str | None = None, owner_github: str | None = None, revision: int | None = None,
-               brief: str | None = None, approved_at: str | None = None, claimant_id: str | None = None) -> dict:
+               brief: str | None = None, approved_at: str | None = None, claimant_id: str | None = None,
+               checkpoint: int | None = None, dependencies=()) -> dict:
         if not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id):
             raise WorkerError('Choose an Arena goal.')
         if owner_github is not None and (not isinstance(owner_github, str) or not GITHUB_LOGIN.fullmatch(owner_github)):
@@ -275,27 +307,55 @@ class Workers:
         if revision is not None or brief is not None:
             if type(revision) is not int or revision < 1 or not isinstance(brief, str) or not brief.strip():
                 raise WorkerError('Choose a saved task revision with a brief.')
+        if checkpoint is not None and (type(checkpoint) is not int or checkpoint < 1 or revision is None):
+            raise WorkerError('Choose a valid checkpoint on a saved task revision.')
         pairing_code = _secret('pair')
         now = time.time()
         expires_at = now + PAIRING_SECONDS
         with closing(self._connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
             conn.execute('DELETE FROM worker_pairings WHERE expires_at <= ?', (now,))
             conn.execute('DELETE FROM worker_claim_retries WHERE expires_at <= ?', (now,))
-            self._check_active_assignment(conn, goal_id, revision, now)
+            self._check_active_assignment(conn, goal_id, revision, now, checkpoint=checkpoint)
+            if checkpoint is not None:
+                self._check_prerequisites(conn, goal_id, revision, dependencies)
             conn.execute('''
                 INSERT INTO worker_pairings
-                    (code_hash, goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id))
-        return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at)}
+                    (code_hash, goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id, checkpoint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (_digest(pairing_code), goal_id, expires_at, owner, owner_github, revision, brief, approved_at, claimant_id,
+                  checkpoint))
+        return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at),
+                **({'checkpoint': checkpoint} if checkpoint is not None else {})}
+
+    @staticmethod
+    def _check_prerequisites(conn, goal_id, revision, dependencies):
+        if not dependencies:
+            return []
+        accepted = {row['checkpoint']: dict(row) for row in conn.execute('''
+            SELECT checkpoint, id AS worker_id, summary, evidence_url FROM oracle_workers AS w
+            WHERE goal_id = ? AND revision = ? AND checkpoint IS NOT NULL
+              AND (SELECT decision FROM worker_reviews WHERE worker_id = w.id ORDER BY id DESC LIMIT 1) = 'accept'
+        ''', (goal_id, revision))}
+        if missing := set(dependencies).difference(accepted):
+            numbers = ', '.join(str(number) for number in sorted(missing))
+            raise WorkerError(f'Wait for prerequisite checkpoints {numbers} to be accepted.', 409)
+        return [accepted[number] for number in dependencies]
 
     def _check_active_assignment(self, conn: sqlite3.Connection, goal_id: str, revision: int | None,
-                                 now: float) -> None:
+                                 now: float, *, checkpoint: int | None = None) -> None:
+        if checkpoint is None and conn.execute('''
+            SELECT 1 FROM oracle_workers WHERE goal_id = ? AND revision = ? AND checkpoint IS NOT NULL
+        ''', (goal_id, revision)).fetchone():
+            raise WorkerError('This ticket is being worked on by checkpoint. Choose an available checkpoint.', 409)
         assignment = conn.execute('''
             SELECT revision, status, (
                 SELECT decision FROM worker_reviews WHERE worker_id = oracle_workers.id ORDER BY id DESC LIMIT 1
             ) AS latest_decision FROM oracle_workers
-            WHERE goal_id = ? AND (
+            WHERE goal_id = ? AND (? IS NULL OR (
+                (revision = ? OR revision IS NULL) AND (checkpoint = ? OR checkpoint IS NULL)
+                AND token_hash NOT LIKE 'arena-example:%'
+            )) AND (
                 (revision = ? AND status = 'evidence-ready' AND COALESCE(latest_decision, 'pending') IN ('pending', 'accept'))
                 OR (updated_at > ? AND (
                     (revision IS NOT NULL AND status IN (?, ?, ?))
@@ -304,7 +364,7 @@ class Workers:
             )
             ORDER BY (revision IS NOT NULL AND status = 'evidence-ready') DESC
             LIMIT 1
-        ''', (goal_id, revision, now - ONLINE_SECONDS, *ACTIVE_STATUSES, revision)).fetchone()
+        ''', (goal_id, checkpoint, revision, checkpoint, revision, now - ONLINE_SECONDS, *ACTIVE_STATUSES, revision)).fetchone()
         if assignment is not None:
             if assignment['latest_decision'] == 'accept':
                 raise WorkerError('This result has already been accepted for this revision.', 409)
@@ -315,7 +375,7 @@ class Workers:
     def _recover_claim(self, conn, code_hash, credential, request_hash, now, validate_task) -> dict:
         receipt = conn.execute('''
             SELECT r.request_hash, r.response, r.approved_at,
-                   w.token_hash, w.goal_id, w.revision, w.status, w.updated_at
+                   w.token_hash, w.goal_id, w.revision, w.status, w.updated_at, w.checkpoint
             FROM worker_claim_retries AS r JOIN oracle_workers AS w ON w.id = r.worker_id
             WHERE r.code_hash = ? AND r.expires_at > ?
         ''', (code_hash, now)).fetchone()
@@ -324,7 +384,7 @@ class Workers:
         if not hmac.compare_digest(receipt['request_hash'], request_hash):
             raise WorkerError('Retry the original claim with the same worker details.', 409)
         if validate_task is not None:
-            validate_task(receipt['goal_id'], receipt['revision'], receipt['approved_at'])
+            validate_task(receipt['goal_id'], receipt['revision'], receipt['approved_at'], receipt['checkpoint'])
         if receipt['status'] in ACTIVE_STATUSES and receipt['updated_at'] <= now - ONLINE_SECONDS:
             raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
         return {**json.loads(receipt['response']), 'token': credential}
@@ -358,31 +418,40 @@ class Workers:
                 if 'name' not in changes:
                     raise WorkerError('Enter a worker name to pair.')
                 goal_id, revision = pairing['goal_id'], pairing['revision']
+                checkpoint = pairing['checkpoint']
                 if retry_key and revision is None:
                     raise WorkerError('Claim recovery requires an invitation for a saved task revision.')
-                total_steps = validate_task(goal_id, revision, pairing['approved_at']) if validate_task is not None else None
-                self._check_active_assignment(conn, goal_id, revision, now)
+                scope = validate_task(goal_id, revision, pairing['approved_at'], checkpoint) if validate_task else None
+                if checkpoint is not None:
+                    if changes.get('status', 'online') not in ACTIVE_STATUSES:
+                        raise WorkerError('Claim the checkpoint before submitting evidence.')
+                    result['prerequisite_evidence'] = self._check_prerequisites(conn, goal_id, revision, scope or [])
+                total_steps = 1 if checkpoint is not None else scope
+                self._check_active_assignment(conn, goal_id, revision, now, checkpoint=checkpoint)
                 credential = _retry_credential(token, retry_key) if retry_key else _secret('worker')
                 worker_id = secrets.token_hex(12)
                 owner = pairing['owner'] or changes.get('owner')
                 conn.execute('''
                     INSERT INTO oracle_workers (id, token_hash, goal_id, name, status, summary, evidence_url,
-                                                claimed_at, updated_at, owner, owner_github, revision, claimant_id, total_steps)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                claimed_at, updated_at, owner, owner_github, revision, claimant_id, total_steps, checkpoint)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     worker_id, _digest(credential), goal_id, changes['name'], changes.get('status', 'online'),
                     changes.get('summary', ''), changes.get('evidence_url'), now, now,
-                    owner, pairing['owner_github'], revision, pairing['claimant_id'], total_steps,
+                    owner, pairing['owner_github'], revision, pairing['claimant_id'], total_steps, checkpoint,
                 ))
                 conn.execute('DELETE FROM worker_pairings WHERE code_hash = ?', (token_hash,))
                 if revision is not None:
                     result.update(brief=pairing['brief'], revision=revision)
+                    if checkpoint is not None:
+                        result['checkpoint'] = checkpoint
                     previous_submission = conn.execute('''
                         SELECT w.id AS worker_id, w.summary, w.evidence_url, r.decision, r.reason, r.reviewer_login
                         FROM worker_reviews AS r JOIN oracle_workers AS w ON w.id = r.worker_id
-                        WHERE w.goal_id = ? AND w.revision = ? AND r.decision IN ('request-changes', 'reopen')
+                        WHERE w.goal_id = ? AND w.revision = ? AND w.checkpoint IS ?
+                          AND r.decision IN ('request-changes', 'reopen')
                         ORDER BY r.id DESC LIMIT 1
-                    ''', (goal_id, revision)).fetchone()
+                    ''', (goal_id, revision, checkpoint)).fetchone()
                     if previous_submission:
                         previous_id = previous_submission['worker_id']
                         feedback = _evidence_feedback(conn, worker_id=previous_id).get(previous_id)
@@ -406,6 +475,9 @@ class Workers:
                         return {'worker': _public(previous, now)}
                     if previous['updated_at'] <= now - ONLINE_SECONDS:
                         raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
+                if (previous['checkpoint'] is not None and changes.get('status') == 'evidence-ready'
+                        and not (changes.get('summary', previous['summary']) or changes.get('evidence_url', previous['evidence_url']))):
+                    raise WorkerError('Include a result summary or evidence link before submitting.')
                 if 'completed_steps' in changes:
                     total_steps = previous['total_steps']
                     if total_steps is None:
@@ -435,7 +507,7 @@ class Workers:
                 result['token'] = credential
         return result
 
-    def review(self, payload: dict, *, reviewer_id: str, reviewer_login: str) -> None:
+    def review(self, payload: dict, *, reviewer_id: str, reviewer_login: str, checkpoints=(), checkpoint_only=False) -> None:
         decision = payload.get('decision')
         if decision not in ('accept', 'request-changes', 'reopen'):
             raise WorkerError('Choose a result decision.')
@@ -450,6 +522,8 @@ class Workers:
             if (worker is None or worker['status'] != 'evidence-ready' or worker['goal_id'] != payload.get('goal_id')
                     or worker['revision'] != payload.get('revision')):
                 raise WorkerError('That submission is unavailable for this ticket revision.', 409)
+            if checkpoint_only and worker['checkpoint'] is None:
+                raise WorkerError('Whole-ticket reviews require a verified Arena maintainer.', 403)
             if not worker['claimant_id'] or worker['claimant_id'] == reviewer_id:
                 raise WorkerError('A maintainer independent of the verified claimant must review this submission.', 403)
             last = conn.execute('SELECT * FROM worker_reviews WHERE worker_id = ? ORDER BY id DESC LIMIT 1',
@@ -466,11 +540,32 @@ class Workers:
                 raise WorkerError('This submission already has a decision.', 409)
             if decision == 'accept' and not (worker['summary'] or worker['evidence_url']):
                 raise WorkerError('A submission must include evidence for a maintainer to accept it.', 409)
+            if decision == 'reopen' and worker['checkpoint'] is not None:
+                self._check_dependent_assignments(conn, worker, checkpoints)
             conn.execute('''
                 INSERT INTO worker_reviews
                     (worker_id, previous_review_id, decision, reason, reviewer_id, reviewer_login, reviewed_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ''', (worker_id, previous, decision, reason, reviewer_id, reviewer_login, time.time()))
+
+    @staticmethod
+    def _check_dependent_assignments(conn, worker, checkpoints):
+        affected = {worker['checkpoint']}
+        for checkpoint in checkpoints:
+            if affected.intersection(checkpoint['depends_on']):
+                affected.add(checkpoint['checkpoint'])
+        affected.discard(worker['checkpoint'])
+        if not affected:
+            return
+        dependents = conn.execute('''
+            SELECT checkpoint FROM oracle_workers AS w WHERE goal_id = ? AND revision = ? AND (
+                (status = 'evidence-ready' AND COALESCE((
+                    SELECT decision FROM worker_reviews WHERE worker_id = w.id ORDER BY id DESC LIMIT 1
+                ), 'pending') IN ('pending', 'accept')) OR (updated_at > ? AND status IN (?, ?, ?))
+            )
+        ''', (worker['goal_id'], worker['revision'], time.time() - ONLINE_SECONDS, *ACTIVE_STATUSES))
+        if any(row['checkpoint'] in affected for row in dependents):
+            raise WorkerError('Reopen or release dependent checkpoints before reopening this checkpoint.', 409)
 
     def vote_evidence(self, payload: dict, *, voter_id: str) -> None:
         worker_id = _text(payload.get('worker_id'), 'Submission', 128, required=True)
@@ -526,7 +621,7 @@ class Workers:
             events = []
             for row in conn.execute('''
                 SELECT updates.rowid AS id, updates.worker_id, workers.goal_id, workers.owner, workers.owner_github,
-                       workers.revision, updates.name, updates.status, updates.summary, updates.evidence_url,
+                       workers.revision, workers.checkpoint, updates.name, updates.status, updates.summary, updates.evidence_url,
                        updates.completed_steps, workers.total_steps, updates.recorded_at
                 FROM worker_updates AS updates JOIN oracle_workers AS workers ON workers.id = updates.worker_id
                 ORDER BY updates.rowid DESC LIMIT ?

@@ -1,28 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-labelledby="title desc"><title id="title">Physlib roadmap by folder</title><desc id="desc">Area shows the number of entries. Blue represents Physlib, gold represents PhyslibAlpha, and gray represents unformalized claims.</desc>
 <metadata>Source: https://physlib.io/roadmap-view/roadmap-data.json (native revision 12b62692d0c5024cca8f920490d58b48d9448000). Counts are grouped from tree.children[].decls by source, including nested folders. Data and upstream website: Kernel-Science/physlib-website (Apache 2.0).</metadata>
-<style>svg {--rule: white; font-family: system-ui, sans-serif} @media(prefers-color-scheme: dark){svg{--rule:#181818}} text{fill:#142c41;font-weight:550} .rule{fill:none;stroke:var(--rule);stroke-width:3}</style>
+<style>
+svg { --rule: white; font-family: system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { svg { --rule: #181818; } }
+/* Standalone image documents cannot inherit Arena's custom properties.
+   Keep these rounded sRGB swatches in sync with the authored palette. */
+.physlib { fill: #91bfec; } /* --study-physlib */
+text { fill: #002248; font-weight: 550; } /* --interaction-blue mixed 40% with black */
+.rule { fill: none; stroke: var(--rule); stroke-width: 3; }
+</style>
 <g><title>Probabilistic theory: 4,019 entries</title>
-<rect x="0.000" y="0.000" width="16.011" height="271.712" fill="#91c1e4"/>
+<rect x="0.000" y="0.000" width="16.011" height="271.712" class="physlib"/>
 <rect x="16.011" y="0.000" width="140.940" height="271.712" fill="#f5bd65"/>
 <rect class="rule" x="0.000" y="0.000" width="156.952" height="271.712"/>
 <text x="8.00" y="25.14" font-size="18.14">Probabilistic</text>
 <text x="8.00" y="45.47" font-size="18.14">theory</text>
 </g>
 <g><title>Particles: 3,825 entries</title>
-<rect x="156.952" y="0.000" width="55.767" height="271.712" fill="#91c1e4"/>
+<rect x="156.952" y="0.000" width="55.767" height="271.712" class="physlib"/>
 <rect x="212.719" y="0.000" width="93.179" height="271.712" fill="#f5bd65"/>
 <rect x="305.898" y="0.000" width="0.430" height="271.712" fill="#aaa"/>
 <rect class="rule" x="156.952" y="0.000" width="149.376" height="271.712"/>
 <text x="164.95" y="27.00" font-size="20.00">Particles</text>
 </g>
 <g><title>Mathematics: 3,178 entries</title>
-<rect x="0.000" y="271.712" width="59.197" height="208.288" fill="#91c1e4"/>
+<rect x="0.000" y="271.712" width="59.197" height="208.288" class="physlib"/>
 <rect x="59.197" y="271.712" width="102.703" height="208.288" fill="#f5bd65"/>
 <rect class="rule" x="0.000" y="271.712" width="161.901" height="208.288"/>
 <text x="8.00" y="298.71" font-size="20.00">Mathematics</text>
 </g>
 <g><title>Classical field theory: 2,835 entries</title>
-<rect x="161.901" y="271.712" width="1.936" height="208.288" fill="#91c1e4"/>
+<rect x="161.901" y="271.712" width="1.936" height="208.288" class="physlib"/>
 <rect x="163.836" y="271.712" width="141.981" height="208.288" fill="#f5bd65"/>
 <rect x="305.818" y="271.712" width="0.509" height="208.288" fill="#aaa"/>
 <rect class="rule" x="161.901" y="271.712" width="144.427" height="208.288"/>
@@ -31,20 +39,20 @@
 <text x="169.90" y="343.51" font-size="20.00">theory</text>
 </g>
 <g><title>Relativity: 2,748 entries</title>
-<rect x="306.327" y="0.000" width="97.396" height="235.325" fill="#91c1e4"/>
+<rect x="306.327" y="0.000" width="97.396" height="235.325" class="physlib"/>
 <rect x="403.724" y="0.000" width="25.792" height="235.325" fill="#f5bd65"/>
 <rect x="429.516" y="0.000" width="0.721" height="235.325" fill="#aaa"/>
 <rect class="rule" x="306.327" y="0.000" width="123.910" height="235.325"/>
 <text x="314.33" y="25.14" font-size="18.14">Relativity</text>
 </g>
 <g><title>Quantum information: 2,565 entries</title>
-<rect x="430.237" y="0.000" width="209.763" height="129.753" fill="#91c1e4"/>
+<rect x="430.237" y="0.000" width="209.763" height="129.753" class="physlib"/>
 <rect class="rule" x="430.237" y="0.000" width="209.763" height="129.753"/>
 <text x="438.24" y="27.00" font-size="20.00">Quantum</text>
 <text x="438.24" y="49.40" font-size="20.00">information</text>
 </g>
 <g><title>Quantum mechanics: 2,087 entries</title>
-<rect x="430.237" y="129.753" width="116.189" height="105.573" fill="#91c1e4"/>
+<rect x="430.237" y="129.753" width="116.189" height="105.573" class="physlib"/>
 <rect x="546.426" y="129.753" width="90.056" height="105.573" fill="#f5bd65"/>
 <rect x="636.482" y="129.753" width="3.518" height="105.573" fill="#aaa"/>
 <rect class="rule" x="430.237" y="129.753" width="209.763" height="105.573"/>
@@ -52,7 +60,7 @@
 <text x="438.24" y="179.15" font-size="20.00">mechanics</text>
 </g>
 <g><title>Classical mechanics: 1,626 entries</title>
-<rect x="306.327" y="235.325" width="67.110" height="124.911" fill="#91c1e4"/>
+<rect x="306.327" y="235.325" width="67.110" height="124.911" class="physlib"/>
 <rect x="373.437" y="235.325" width="68.978" height="124.911" fill="#f5bd65"/>
 <rect x="442.415" y="235.325" width="2.039" height="124.911" fill="#aaa"/>
 <rect class="rule" x="306.327" y="235.325" width="138.127" height="124.911"/>
@@ -60,7 +68,7 @@
 <text x="314.33" y="284.73" font-size="20.00">mechanics</text>
 </g>
 <g><title>Space and time: 1,559 entries</title>
-<rect x="306.327" y="360.236" width="114.028" height="119.764" fill="#91c1e4"/>
+<rect x="306.327" y="360.236" width="114.028" height="119.764" class="physlib"/>
 <rect x="420.355" y="360.236" width="22.859" height="119.764" fill="#f5bd65"/>
 <rect x="443.214" y="360.236" width="1.240" height="119.764" fill="#aaa"/>
 <rect class="rule" x="306.327" y="360.236" width="138.127" height="119.764"/>
@@ -69,55 +77,55 @@
 <text x="314.33" y="432.04" font-size="20.00">time</text>
 </g>
 <g><title>QFT: 1,526 entries</title>
-<rect x="444.454" y="235.325" width="109.137" height="146.132" fill="#91c1e4"/>
+<rect x="444.454" y="235.325" width="109.137" height="146.132" class="physlib"/>
 <rect x="553.591" y="235.325" width="1.670" height="146.132" fill="#aaa"/>
 <rect class="rule" x="444.454" y="235.325" width="110.807" height="146.132"/>
 <text x="452.45" y="262.33" font-size="20.00">QFT</text>
 </g>
 <g><title>Condensed matter: 1,167 entries</title>
-<rect x="555.261" y="235.325" width="11.110" height="146.132" fill="#91c1e4"/>
+<rect x="555.261" y="235.325" width="11.110" height="146.132" class="physlib"/>
 <rect x="566.371" y="235.325" width="73.629" height="146.132" fill="#f5bd65"/>
 <rect class="rule" x="555.261" y="235.325" width="84.739" height="146.132"/>
 <text x="563.26" y="255.29" font-size="12.97">Condensed</text>
 <text x="563.26" y="269.82" font-size="12.97">matter</text>
 </g>
 <g><title>Units: 486 entries</title>
-<rect x="444.454" y="381.457" width="51.902" height="98.543" fill="#91c1e4"/>
+<rect x="444.454" y="381.457" width="51.902" height="98.543" class="physlib"/>
 <rect x="496.356" y="381.457" width="0.431" height="98.543" fill="#aaa"/>
 <rect class="rule" x="444.454" y="381.457" width="52.332" height="98.543"/>
 </g>
 <g><title>Electromagnetism: 469 entries</title>
-<rect x="496.786" y="381.457" width="48.025" height="98.543" fill="#91c1e4"/>
+<rect x="496.786" y="381.457" width="48.025" height="98.543" class="physlib"/>
 <rect x="544.811" y="381.457" width="2.369" height="98.543" fill="#f5bd65"/>
 <rect x="547.180" y="381.457" width="0.108" height="98.543" fill="#aaa"/>
 <rect class="rule" x="496.786" y="381.457" width="50.502" height="98.543"/>
 </g>
 <g><title>String theory: 257 entries</title>
-<rect x="547.288" y="381.457" width="50.374" height="54.136" fill="#91c1e4"/>
+<rect x="547.288" y="381.457" width="50.374" height="54.136" class="physlib"/>
 <rect class="rule" x="547.288" y="381.457" width="50.374" height="54.136"/>
 </g>
 <g><title>Statistical mechanics: 216 entries</title>
-<rect x="597.662" y="381.457" width="41.946" height="54.136" fill="#91c1e4"/>
+<rect x="597.662" y="381.457" width="41.946" height="54.136" class="physlib"/>
 <rect x="639.608" y="381.457" width="0.392" height="54.136" fill="#aaa"/>
 <rect class="rule" x="597.662" y="381.457" width="42.338" height="54.136"/>
 </g>
 <g><title>Cosmology: 161 entries</title>
-<rect x="547.288" y="435.593" width="36.320" height="44.407" fill="#91c1e4"/>
+<rect x="547.288" y="435.593" width="36.320" height="44.407" class="physlib"/>
 <rect x="583.608" y="435.593" width="1.912" height="44.407" fill="#f5bd65"/>
 <rect x="585.520" y="435.593" width="0.239" height="44.407" fill="#aaa"/>
 <rect class="rule" x="547.288" y="435.593" width="38.471" height="44.407"/>
 </g>
 <g><title>Meta: 93 entries</title>
-<rect x="585.759" y="435.593" width="22.222" height="44.407" fill="#91c1e4"/>
+<rect x="585.759" y="435.593" width="22.222" height="44.407" class="physlib"/>
 <rect class="rule" x="585.759" y="435.593" width="22.222" height="44.407"/>
 </g>
 <g><title>Fluid dynamics: 53 entries</title>
-<rect x="607.981" y="435.593" width="29.603" height="17.564" fill="#91c1e4"/>
+<rect x="607.981" y="435.593" width="29.603" height="17.564" class="physlib"/>
 <rect x="637.583" y="435.593" width="2.417" height="17.564" fill="#aaa"/>
 <rect class="rule" x="607.981" y="435.593" width="32.019" height="17.564"/>
 </g>
 <g><title>Thermodynamics: 45 entries</title>
-<rect x="607.981" y="453.157" width="16.602" height="26.843" fill="#91c1e4"/>
+<rect x="607.981" y="453.157" width="16.602" height="26.843" class="physlib"/>
 <rect x="624.583" y="453.157" width="1.186" height="26.843" fill="#aaa"/>
 <rect class="rule" x="607.981" y="453.157" width="17.788" height="26.843"/>
 </g>
@@ -126,7 +134,7 @@
 <rect class="rule" x="625.769" y="453.157" width="14.231" height="14.913"/>
 </g>
 <g><title>Optics: 16 entries</title>
-<rect x="625.769" y="468.070" width="14.231" height="11.930" fill="#91c1e4"/>
+<rect x="625.769" y="468.070" width="14.231" height="11.930" class="physlib"/>
 <rect class="rule" x="625.769" y="468.070" width="14.231" height="11.930"/>
 </g>
 </svg>

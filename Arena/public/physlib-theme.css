@@ -14,26 +14,19 @@
   font-display: swap;
 }
 
-/* WiPhy's blue, shared by the site and the generated Lean reference. */
+/* Approved Arena colors: the strong interaction blue and the light wordmark paint. */
 :root {
   --font-sans: Geist, ui-sans-serif, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
+  --system-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --site-max-width: 80rem;
-  --brand-blue: #0a72d6;
-  --brand-blue-tint: #e6f1fd;
-  --brand-blue-on-dark: color-mix(in srgb, var(--brand-blue) 35%, var(--brand-blue-tint));
-}
-
-/* PaperView primary action colors and the Physlib light tint. */
-:root {
-  --blue-dark: #0056b3;
-  --blue-dark-hover: #004494;
-  --blue-light: var(--brand-blue-tint);
-}
-
-/* Sharp geometry (4px base radius) */
-:root {
   --radius: 0.25rem;
+  --interaction-blue: #0056b3;
+  --brand-blue: #6caae6;
+  --night-background: oklch(from var(--interaction-blue) .085 .04 h);
+  --action-strong: var(--interaction-blue);
+  --action-strong-hover: color-mix(in srgb, var(--action-strong) 80%, black);
+  --action-strong-foreground: white;
 }
 
 /* Light mode — pure white canvas, blue accent */
@@ -42,23 +35,17 @@
   color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0 0 0);
-  --accent: var(--brand-blue);
-  --accent-tint: var(--brand-blue-tint);
-  --accent-foreground: oklch(1 0 0);
+  --accent: var(--interaction-blue);
+  --accent-tint: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --accent-foreground: white;
+  --action-strong-border: var(--action-strong);
+  --wordmark-accent: var(--brand-blue);
   --border: oklch(0 0 0 / 0.08);
   --muted: oklch(0 0 0 / 0.6);
-  --surface: oklch(1 0 0);
+  --surface: var(--background);
   --surface-secondary: oklch(0.97 0 0);
-  /* Intentional dark zones (Mission, Audiences, Footer) */
-  --section-emphasis: oklch(0.085 0.04 270);
-  --section-emphasis-border: oklch(1 0 0 / 0.12);
-  --section-emphasis-fg: oklch(1 0 0);
-  /* The black "GitHub" pill buttons (navbar, suggest dialogs). Deliberately
-     its own token rather than reusing section-emphasis: that one is meant
-     to stay dark-toned in both themes, but a button needs to actually
-     contrast against its surroundings - so this one inverts instead. */
-  --github-button-bg: oklch(0.085 0.04 270);
-  --github-button-fg: oklch(1 0 0);
+  --toast-bg: var(--night-background);
+  --toast-fg: var(--background);
   --control-default: lab(93.0314% .0993609 -.364041);
   --control-default-foreground: #18181b;
   --filter-border: #d1d5db;
@@ -72,24 +59,19 @@
 /* Dark mode — midnight blue */
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: oklch(0.085 0.04 270);
+  --background: var(--night-background);
   --foreground: oklch(1 0 0);
-  --accent: var(--brand-blue-on-dark);
+  --accent: color-mix(in srgb, var(--brand-blue) 70%, white);
   --accent-tint: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  --accent-foreground: oklch(0.085 0.04 270);
+  --accent-foreground: var(--background);
+  --action-strong-border: color-mix(in srgb, var(--action-strong) 75%, var(--accent));
+  --wordmark-accent: color-mix(in oklab, var(--accent) 60%, transparent);
   --border: oklch(1 0 0 / 0.12);
   --muted: oklch(1 0 0 / 0.55);
-  --surface: oklch(0.085 0.04 270);
-  --surface-secondary: oklch(0.12 0.04 270);
-  /* Dark zones slightly lighter than background for separation */
-  --section-emphasis: oklch(0.14 0.04 270);
-  --section-emphasis-border: oklch(1 0 0 / 0.10);
-  --section-emphasis-fg: oklch(1 0 0);
-  /* Inverted from light mode: white pill, dark text - same two colours as
-     the light-mode button, roles swapped, so it still reads clearly against
-     the dark page instead of nearly vanishing into it. */
-  --github-button-bg: oklch(1 0 0);
-  --github-button-fg: oklch(0.085 0.04 270);
+  --surface: var(--background);
+  --surface-secondary: oklch(from var(--background) .12 c h);
+  --toast-bg: var(--foreground);
+  --toast-fg: var(--background);
   --control-default: lab(15.7305% .613764 -2.16959);
   --control-default-foreground: #fcfcfc;
   --filter-border: var(--border);
@@ -102,7 +84,6 @@
 
 /* Shared page defaults and the workspace frame. */
 :root {
-  --wordmark-accent: color-mix(in oklab, var(--accent) 60%, transparent);
   font: 16px/1.5 var(--font-sans);
   color: var(--foreground);
   background: var(--background);
@@ -137,6 +118,54 @@ time { font-variant-numeric: tabular-nums; }
 .site-frame { width: min(100%, var(--site-max-width)); margin-inline: auto; padding-inline: 1.25rem; }
 @media (min-width: 40rem) { .site-frame { padding-inline: 2rem; } }
 
+/* Physlib wordmark and footer, also loaded inside the footer's shadow root. */
+.site-wordmark {
+  color: var(--foreground);
+  font: 550 22px/1 var(--font-sans);
+  letter-spacing: -.04em;
+  text-decoration: none;
+}
+.site-wordmark-lib { font-family: var(--system-mono); color: var(--wordmark-accent); }
+.site-wordmark-suffix {
+  margin-inline-start: .5em;
+  color: var(--muted);
+  font: 500 .74em/1 var(--mono);
+  letter-spacing: .075em;
+}
+
+:host([data-physlib-footer]) {
+  display: block;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.site-footer { border-top: 1px solid var(--border); background: var(--surface-secondary); }
+.site-footer > .site-frame { padding-block: 2.25rem; }
+.site-footer-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2rem clamp(2rem, 5.5vw, 6rem); }
+.site-footer-brand { grid-column: span 2; }
+.site-footer .site-wordmark { display: inline-block; font-weight: 600; }
+.site-footer a { text-underline-offset: auto; }
+.site-footer-brand p, .site-footer li > :is(a, span) { color: var(--muted); font-size: 13px; line-height: 1.5; letter-spacing: -.01em; }
+.site-footer-brand p { margin-block-start: .75rem; }
+.site-footer .label-mono { margin-block-end: .5rem; color: var(--muted); }
+.site-footer ul { padding: 0; margin: 0; list-style: none; }
+.site-footer-brand ul { margin-block-start: .625rem; }
+.site-footer li:not(:last-child) { margin-block-end: .5rem; }
+.site-footer li a { text-decoration: none; transition: color 150ms cubic-bezier(.4, 0, .2, 1); }
+@media (hover: hover) {
+  .site-footer li a:hover { color: var(--foreground); }
+}
+@media (min-width: 40rem) {
+  .site-footer > .site-frame { padding-block: 3rem; }
+  .site-footer .label-mono { margin-block-end: .75rem; }
+}
+@media (min-width: 48rem) {
+  .site-footer-grid { grid-template-columns: minmax(12rem, 16rem) repeat(4, minmax(min-content, max-content)); }
+  .site-footer-brand { grid-column: span 1; }
+}
+@media (min-width: 64rem) {
+  .site-footer-grid { grid-template-columns: minmax(12rem, 17rem) repeat(4, minmax(0, 1fr)); }
+}
+
 /* Shared buttons and navigation text. Keep view geometry in styles.css. */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .button {
@@ -157,12 +186,15 @@ time { font-variant-numeric: tabular-nums; }
   white-space: nowrap;
 }
 .button:hover { background: var(--surface-secondary); }
-.button.primary { border-color: transparent; background: var(--github-button-bg); color: var(--github-button-fg); }
-.button.primary:hover { background: color-mix(in srgb, var(--github-button-bg) 88%, var(--github-button-fg)); }
-.button.button--blue-dark { background: var(--blue-dark); color: white; border-color: var(--blue-dark); }
-.button.button--blue-dark:hover { background: var(--blue-dark-hover); }
-.button.button--blue-light { background: var(--blue-light); color: var(--blue-dark); border-color: var(--blue-light); }
-.button.button--blue-light:hover { background: color-mix(in srgb, var(--blue-light) 90%, var(--brand-blue)); }
+@media (max-width: 700px) { .button { min-height: 36px; } }
+.button:is(.primary, .button--blue-dark) {
+  background: var(--action-strong);
+  color: var(--action-strong-foreground);
+  border-color: var(--action-strong-border);
+}
+.button:is(.primary, .button--blue-dark):hover { background: var(--action-strong-hover); }
+.button.button--blue-light { background: var(--accent-tint); color: var(--accent); border-color: var(--accent-tint); }
+.button.button--blue-light:hover { background: color-mix(in srgb, var(--accent-tint) 90%, var(--accent)); }
 /* Physlib's secondary ButtonLink colors, as used on Get Involved. */
 .button.button--secondary { border-color: transparent; background: var(--control-default); color: var(--accent); }
 .button.button--secondary:hover { background: color-mix(in oklab, var(--control-default) 96%, var(--control-default-foreground)); }
@@ -271,12 +303,13 @@ details[open] > .site-disclosure > .site-chevron { transform: rotate(90deg); }
   text-transform: lowercase;
   white-space: nowrap;
 }
-button.filter-chip:hover { background: var(--filter-hover); }
-button.filter-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+button.filter-chip:hover, label:hover > .filter-chip { background: var(--filter-hover); color: var(--accent); }
+button.filter-chip[aria-pressed="true"], label > input:checked + .filter-chip { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+label > input:focus-visible + .filter-chip { outline: 2px solid var(--accent); outline-offset: 2px; }
 .status-chip {
-  color: white;
-  background: var(--blue-dark);
-  border-color: var(--blue-dark);
+  color: var(--action-strong-foreground);
+  background: var(--action-strong);
+  border-color: var(--action-strong-border);
 }
 button.filter-clear-chip, button.filter-clear-chip:hover {
   padding-inline: 2px;
@@ -331,7 +364,8 @@ button.filter-clear-chip, button.filter-clear-chip:hover {
   margin-inline: max(0px, calc((100% - 64rem) / 2)) auto;
   padding: 3rem 1.25rem;
 }
-.sponsor-page.page-frame-editorial { max-width: 48rem; }
+:is(.sponsor-page, .page-frame-editorial--narrow).page-frame-editorial { max-width: 48rem; }
+.page-frame-editorial--narrow .page-section-heading h2 { font-size: 1.5rem; line-height: 2rem; }
 .label-mono {
   font-family: var(--mono);
   text-transform: uppercase;
@@ -362,7 +396,7 @@ button.filter-clear-chip, button.filter-clear-chip:hover {
 .page-section-heading > span {
   flex-shrink: 0;
   color: var(--accent);
-  font: 500 1rem/1.5rem ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font: 500 1rem/1.5rem var(--system-mono);
 }
 .page-frame-editorial .prose-physlib { color: var(--foreground); line-height: 1.625; }
 .page-frame-editorial .prose-physlib p { margin-block: .75rem; }
@@ -417,7 +451,8 @@ button.filter-clear-chip, button.filter-clear-chip:hover {
   .page-title-editorial { font-size: 3rem; }
   .page-section-heading h2 { font-size: 1.875rem; line-height: 2.25rem; }
   .page-section-heading > span { font-size: 1.125rem; line-height: 1.75rem; }
-  .sponsor-page .prose-physlib :is(p, li) { text-align: justify; }
+  .sponsor-page .prose-physlib :is(p, li),
+  .page-frame-editorial--narrow .prose-physlib p { text-align: justify; }
 }
 @media (max-width: 48rem) { .sponsor-pitch .prose-physlib :is(th, td) { padding-inline: .5rem; font-size: .875rem; } }
 @media (min-width: 64rem) { .page-editorial-sidebar { display: block; } }

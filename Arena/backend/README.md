@@ -36,7 +36,7 @@ With GitHub sign-in enabled, browser invitations use the Arena session. Agent or
 
 Activity’s **Recent Contributions** panel filters library pull requests by date and by the physics folder selected on the Physlib Globe reference map. Ticket **Status** reads assignments, reported roadmap counts, evidence links, and decisions through `GET /api/workers`.
 
-Set `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to a public Frontier repository and a Lean file or subtree on its default branch. The feed checks the 30 most recently updated pull requests and up to 100 changed files per pull request, counting additions within matching Lean files. Incomplete file lists omit the additions figure. With no library configured, the panel shows labeled sample pull requests that link to worked tickets.
+Set `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to a public Frontier repository and a Lean file or subtree on its default branch. The feed checks the 30 most recently updated pull requests and up to 100 changed files per pull request, counting additions within matching Lean files. Incomplete file lists omit the additions figure. When the board contains sample data and a library is unconfigured, sample pull requests link to worked tickets. The site-wide Prototype warning identifies the sample data.
 
 ## Human review and hosting
 
@@ -50,11 +50,9 @@ A configured maintainer with a different verified GitHub account from the claima
 
 A result decision records a human judgment. The reviewer can check a Lean file or other evidence independently. Automatic Lean checking and publishing native comments, edits, or decisions to GitHub remain planned. Verified GitHub identities for those records are stored in Arena.
 
-For a controlled sign-in test, use `--public-origin https://your-host`, `--github-client-id-file /path/to/client-id`, and `--github-client-secret-file /path/to/client-secret`. Add `--maintainer-github-id ID` once per authorized maintainer. Use each person's numeric GitHub account ID. The list defaults to empty, so signed-in users can propose goals but nobody can grant a new approval until a reviewer is configured. The proposer needs a different configured maintainer even when the proposer is on the list. Register `https://your-host/auth/github/callback`. At `/arena/`, set `--cookie-path /arena/` and register `https://your-host/arena/auth/github/callback`. Keep credential files and authentication databases in private state.
+The apex uses `--public-origin https://physlib-arena.com`, `--cookie-path /` and the GitHub callback `https://physlib-arena.com/auth/github/callback`. The systemd unit supplies the OAuth client files through `LoadCredential=`. Each authorized maintainer needs a numeric GitHub account ID in `--maintainer-github-id`. The live unit had one configured maintainer at the December 2, 2026 checkpoint. That person can approve and review a pilot if their account differs from both the proposer and the claimant. [Pilot](../PILOT.md)
 
-GitHub issue edits have a separate `--github-issue-writes` flag. Enable it only for expressly authorized tests with a GitHub App installed on the linked repository with Issues read and write access. GitHub applies the signed-in user's permissions.
-
-The live PhysCode beta and reviewed instance both use public read-only mode without sign-in or writes. To serve this mode, use `--public-read-only --public-origin https://your-host` without GitHub sign-in or maintainer options. Serve the API behind the same HTTPS origin as the frontend. Forward `/api/*`, `/auth/github/*`, and `/briefs/*`, preserving request Origin and Authorization headers and response cookies and redirects. At an `/arena/` mount, strip that prefix before forwarding. [Beta access](https://physcode.org/arena/api/access) · [Reviewed access](https://physcode.org/arena/reviewed/api/access)
+Native browser writes use the signed-in session. Agent submissions use the assignment credential. Both stay in Arena. GitHub issue edits require the separate `--github-issue-writes` flag, a GitHub App installation with Issues write access on the linked repository, and an authorized signed-in user. Keep the flag off for the native pilot. Keep credential files, authentication state, and agent handoffs private.
 
 ## Run the test suites
 
@@ -70,18 +68,31 @@ python3 -B Arena/ops/smoke.py
 
 ## Package and verify a release
 
-From the PhyslibFrontier-meta repository root, stage the published review branch in a new directory. The builder records the packaged commit in `.frontier-revision`, `.frontend-revision`, and `.backend-revision`. Keep the package private because it contains the backend source.
+From the PhyslibFrontier-meta repository root at the reviewed candidate, set `arena_review_branch` to its published branch and `arena_expected_commit` to its full SHA. The builder packages the published branch tip, so check all three revision markers before using its output. Transfer the package through private operator access.
 
 ```sh
 arena_release_root=$(mktemp -d)
-python3 Arena/backend/prepare_release.py "$arena_release_root/release" \
-  --meta-branch codex/arena-roadmap-activity &&
-python3 -B Arena/ops/smoke.py --release "$arena_release_root/release"
+(
+  python3 Arena/backend/prepare_release.py "$arena_release_root/release" \
+    --meta-branch "$arena_review_branch" || exit 1
+  for marker in .frontier-revision .frontend-revision .backend-revision; do
+    test "$(cat "$arena_release_root/release/$marker")" = "$arena_expected_commit" || exit 1
+  done
+  python3 -B Arena/ops/smoke.py --release "$arena_release_root/release"
+)
 ```
 
-Run `python3 -B Arena/ops/smoke.py` to verify the current checkout. Both smoke runs start a writable loopback service, save a question, vote, discussion, worker report, and claim ticket, then back up and restore the three SQLite databases. A second loopback instance serves the restored board and brief, checks the HTML, JavaScript, and CSS bytes, and rejects a write in read-only mode. The smoke test uses temporary state and makes its HTTP requests over loopback. Live upstream feeds and OAuth require their own checks.
+Run `python3 -B Arena/ops/smoke.py` to verify checkout changes before publication. The current smoke exercises assets, local writes, SQLite backup and restore, read-only HTTP, and the hosted native lifecycle with synthetic sessions and disposable loopback state. Use the reviewed harness for the package test. Successful smoke establishes local behavior. Use the pilot for real GitHub sign-in and role checks.
 
-PhysCode routes `/arena/` and `/arena/roadmap-preview/` to the read-only roadmap beta, which uses its own sample state. `/arena/reviewed/` serves reviewed Frontier-meta `main` on loopback port 8111. Its host sync timer manages `/opt/physlib-arena/current` and the service uses `/var/lib/physlib-arena/board.sqlite3`. For a rollout, confirm the route, unit, database, and revision on the host before selecting the release. Check health, access flags, and served assets after activation. Pause the applicable sync timer and wait for a running sync to finish before a manual rollback. If the release changes the SQLite schema, verify the previous release against a fresh restore before routing traffic to it. [Roadmap beta health](https://physcode.org/arena/healthz) · [Reviewed Arena access](https://physcode.org/arena/reviewed/api/access)
+## Deploy and roll back the apex
+
+Verified December 2, 2026. Caddy sends `physlib-arena.com` to loopback `127.0.0.1:8113`, served by `physlib-arena-main.service`. The service uses `/var/lib/physlib-arena-main/board.sqlite3` with its own worker, issue-claim, and OAuth databases. The unit's relative `server.py` and `public` resolve from `WorkingDirectory=/opt/physlib-arena/roadmap-preview/current`. That pointer is shared with the read-only preview and resolved to release `6896fb59cd18c55009cfc2bd554827602d16bad0`. The host sync timer manages a different pointer, `/opt/physlib-arena/current`.
+
+1. **Prepare.** Reconfirm the apex route, unit configuration, running process directory, revision markers and state paths with read-only checks. Stage the smoke-tested package under `/opt/physlib-arena/apex/releases/<reviewed-sha>`, with root-owned files and read access for the service's dynamic user. On the first split, keep a copy of the running release under the same apex-only releases directory. Record the previous absolute target. Stage the reviewed `Arena/ops/state.py` separately in a private operator directory. The runtime package excludes this tool.
+2. **Quiesce and snapshot.** During the authorized maintenance window, stop only `physlib-arena-main.service`. Run `state.py backup` against `/var/lib/physlib-arena-main/board.sqlite3` and run `state.py restore` on the resulting bundle into a fresh private directory. Keep the existing OAuth database and unit credentials in their private paths. If the candidate changes the schema, exercise the upgrade and rollback on copies before resuming pilot writes. [SQLite recovery](#back-up-and-restore-sqlite)
+3. **Switch the apex.** Create or atomically replace `/opt/physlib-arena/apex/current` with a symlink to the staged release (create a sibling symlink and rename it over `current` with `mv -T`). For the first split, add `/etc/systemd/system/physlib-arena-main.service.d/10-apex-release.conf` with `[Service]` and `WorkingDirectory=/opt/physlib-arena/apex/current` on separate lines. Run `systemctl daemon-reload` after installing the drop-in, then start only `physlib-arena-main.service`. Preserve its port, state directory, flags and credentials. The Caddy route, shared pointers, preview units and sync timer require no changes.
+4. **Verify before inviting participants.** Resolve the apex MainPID's `/proc/<pid>/cwd` and verify all three revision markers. Check HTTP 200 and `{"ok": true}` from both loopback and public `/healthz`. Signed-out `/api/access` should show `required:true`, `allowed:false`, the GitHub sign-in route and `issue_writes:false`. Check `/api/board` and `/api/workers` against the preflight state. Compare the served HTML, changed assets and `/arena-agent.py` to the package. Confirm the shared pointer still resolves to its preflight target. [Apex health](https://physlib-arena.com/healthz) · [Apex access](https://physlib-arena.com/api/access)
+5. **Roll back if a check fails.** Keep the pilot paused, stop the apex unit and atomically repoint `apex/current` to the verified previous apex release. Keep the apex drop-in so rollback stays isolated. Before restarting after a schema-incompatible rollback, preserve the failed state and reconcile any writes made after the preflight snapshot. Verify the three preflight snapshots in a fresh directory, then restore them as a set with suitable ownership and modes for the existing `StateDirectory`. Move the replaced files and their WAL/SHM sidecars out together, leaving the OAuth database in place. Start the apex and repeat the health, access, state and asset checks.
 
 ## Back up and restore SQLite
 

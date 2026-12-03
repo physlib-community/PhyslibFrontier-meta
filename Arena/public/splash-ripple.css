@@ -1,5 +1,6 @@
 #arena-splash[data-home="ripple"] .arena-splash-hero {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: clamp(27rem, 64svh, 34rem);
   border-color: transparent;
 }
 
@@ -12,6 +13,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  color: var(--accent);
 }
 
 #arena-splash[data-home="ripple"] .arena-splash-copy {
@@ -39,6 +41,10 @@
 }
 
 @media (max-width: 680px) {
+  #arena-splash[data-home="ripple"] .arena-splash-hero {
+    min-height: clamp(24rem, 55svh, 30rem);
+  }
+
   #arena-splash[data-home="ripple"] .arena-splash-copy {
     align-self: start;
     padding-top: clamp(2.35rem, 9svh, 4.5rem);

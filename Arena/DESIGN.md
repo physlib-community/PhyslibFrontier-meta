@@ -6,15 +6,19 @@
 
 | File | Use |
 | --- | --- |
-| [`public/physlib-theme.css`](public/physlib-theme.css) | Shared fonts, light and dark tokens, base typography and forms, page frames, navigation type, buttons, filter chips, tags, and pager arrows. Use `--font-sans` and `--mono` for type, `--foreground` and `--muted` for text, `--accent` for interaction, and `--background`, `--surface`, `--surface-secondary`, and `--border` for surfaces and dividers. |
-| [`public/styles.css`](public/styles.css) | Imports the shared theme. Owns the Arena header, footer, workspace, and feature layout. Scope layout adjustments to the view that needs them. |
+| [`public/physlib-theme.css`](public/physlib-theme.css) | Shared fonts, light and dark tokens, base typography and forms, page frames, wordmark and footer, navigation type, buttons, filter chips, tags, and pager arrows. Use `--font-sans` and `--mono` for type, `--foreground` and `--muted` for text, `--accent` for interaction, and `--background`, `--surface`, `--surface-secondary`, and `--border` for surfaces and dividers. |
+| [`public/styles.css`](public/styles.css) | Imports the shared theme. Owns the Arena header, workspace, and feature layout. Scope layout adjustments to the view that needs them. |
 | [`public/physlib-navbar.js`](public/physlib-navbar.js) | Applies the selected theme to the document. Use the existing switch in the shared header. |
 
-Use `site-nav-type` for navigation text and `button` for actions. Use `button--blue-dark` for Sign in, Enter the Arena, Propose a task, Volunteer your agent, and Comment. The darker fill uses PaperView’s primary accent `#0056b3` with white text and its hover color `#004494`. Use `button--blue-light` for a pale blue action. Both variants live in the shared theme. Place Propose a task immediately to the right of the ticket search field. Let the search field fill the space left by the button and shrink on phones. Use a blue text link with a right arrow beside Discussion to open the prompt and roadmap. `primary` is the high-emphasis confirmation style. Use `site-tag` for status labels and `filter-chip` for selectable filters. [Physlib Get Involved](https://physlib.io/get-involved)
+Use `--accent` for links, focus, and selected filters. Light `--accent` and the strong action fill come from `--interaction-blue` (`#0056b3`). `--wordmark-accent` styles the header wordmark and splash logo using `--brand-blue` (`#6caae6`) in light mode. Dark mode derives its accent from the same brand base. [Palette and controls](DEVELOPMENT.md#palette-and-controls)
+
+Use `site-nav-type` for navigation text and `button` for actions. Use `button button--blue-dark` for Sign in, Enter the Arena, the proposal action, Volunteer your agent, and Comment. Use `button primary` for a confirmation with the same strong blue fill and white text. Use `button button--blue-light` for a tinted action and `button button--secondary` for a neutral secondary action. Place **propose a ticket** immediately to the right of the ticket search field. Let the search field fill the space left by the button and shrink on phones. Use a blue text link with a right arrow beside Discussion to open the prompt and roadmap. Use `filter-chip` for selectable filters, `filter-chip status-chip` for ticket status, and `site-tag` for other metadata. [Physlib Get Involved](https://physlib.io/get-involved)
 
 ## Start a page
 
-Use the About pattern for articles, diagrams, and tables. Wrap the body in `prose-physlib`, with `page-section-editorial` for sections and `page-editorial-table` around a wide table. See [About](public/index.html#L49) for the optional desktop table of contents and the Project Priorities cost-table treatment.
+Use the About pattern for articles, diagrams, and tables. Wrap the body in `prose-physlib`, with `page-section-editorial` for sections and `page-editorial-table` around a wide table. The `#about` view shows the optional desktop table of contents and the Project Priorities cost-table treatment. [Page markup](public/index.html)
+
+About introduces the first working release and explains what a contributor can do. Its three diagrams explain ticket stages, independent and dependent checkpoints, and review from a submitted result to the recorded decision in Status. Track the GitHub pilot, backup and restore, the real-ticket physics review, and independent Lean-check automation in the operational documents. [TODO](TODO.md) · [Pilot](PILOT.md)
 
 ```html
 <main id="example" class="page-editorial-layout" aria-labelledby="example-title" hidden>

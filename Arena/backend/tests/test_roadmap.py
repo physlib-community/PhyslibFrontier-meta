@@ -109,24 +109,26 @@ class RoadmapTests(unittest.TestCase):
 
         edit = {**fields, "id": goal_id, "revision": 2, "description": "Prompt edited by an older client"}
         status, response = request("/api/goals/edit", edit)
-        self.assertEqual(status, 409, response)
+        self.assertEqual(status, 200, response)
+        self.assertEqual(response["goals"][0]["description"], edit["description"])
+        self.assertTrue(response["goals"][0]["can_return_to_proposal"])
         status, response = request("/api/goals/edit", {**edit, "roadmap": None})
         self.assertEqual(status, 400, response)
 
-        status, response = request("/api/goals/queue", {"id": goal_id, "queued": True, "revision": 2})
+        status, response = request("/api/goals/queue", {"id": goal_id, "queued": True, "revision": 3})
         self.assertEqual(status, 200, response)
-        status, invitation = request("/api/workers/invite", {"goal_id": goal_id, "revision": 3})
+        status, invitation = request("/api/workers/invite", {"goal_id": goal_id, "revision": 4})
         self.assertEqual(status, 201, invitation)
         self.assertIn("Draft roadmap\nFirst step\nSecond step", invitation["brief"])
         status, brief = request(f"/briefs/{goal_id}.txt")
         self.assertEqual(status, 200)
         self.assertEqual(brief, invitation["brief"])
 
-        status, response = request("/api/goals/edit", {**edit, "revision": 3, "roadmap": ""})
+        status, response = request("/api/goals/edit", {**edit, "revision": 4, "roadmap": ""})
         self.assertEqual(status, 409, response)
         status, response = request(f"/api/goals/revisions?id={goal_id}")
         self.assertEqual(status, 200)
-        self.assertEqual([row["roadmap"] for row in response["revisions"]], [saved["roadmap"], saved["roadmap"], ""])
+        self.assertEqual([row["roadmap"] for row in response["revisions"]], [saved["roadmap"]] * 3 + [""])
         self.assertNotIn("Draft roadmap", response["revisions"][-1]["brief"])
 
     def test_planning_prompt_includes_ranked_feedback_for_the_pinned_revision(self):

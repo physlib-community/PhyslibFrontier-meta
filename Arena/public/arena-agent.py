@@ -24,7 +24,7 @@ CREDENTIAL = re.compile(r"oracle_(?:pair_[\w-]{32}|worker_[\w-]{32}|retry_[\w-]{
 PAIRING_CODE = re.compile(r"oracle_pair_[A-Za-z0-9_-]{32}")
 WORKER_TOKEN = re.compile(r"oracle_worker_[A-Za-z0-9_-]{32}")
 BRIEF_PATH = re.compile(r"/briefs/[A-Za-z0-9_-]+\.txt\Z")
-BRIEF_REVISION = re.compile(r"revision=[1-9][0-9]{0,18}\Z")
+BRIEF_REVISION = re.compile(r"revision=[1-9][0-9]{0,18}(?:&checkpoint=[1-9][0-9]{0,8})?\Z")
 ROADMAP_QUERY = re.compile(r"revision=[1-9][0-9]{0,18}&view=roadmap\Z")
 ROADMAP_HEADINGS = ["Approach", "Steps", "Acceptance criteria"]
 MAX_DRAFT_CHARS = 20_000
@@ -32,11 +32,15 @@ DRAFT_TIMEOUT_SECONDS = 300
 ACTIVE = ("online", "working", "blocked")
 TERMINAL = ("evidence-ready", "done")
 WORKER_FIELDS = (
-    "id", "goal_id", "revision", "name", "status", "owner", "owner_github",
+    "id", "goal_id", "revision", "checkpoint", "name", "status", "owner", "owner_github",
     "summary", "evidence_url", "completed_steps", "total_steps", "claimed_at", "updated_at", "online",
 )
+CLAIM_FIELDS = ("brief", "revision", "checkpoint", "prerequisite_evidence", "previous_submission")
 REJECTIONS = {400, 401, 403, 404, 409, 410}
 MAX_RESPONSE = 2 * 1024 * 1024
+# Arena accepts a one-million-character roadmap. Each non-BMP character can
+# occupy 12 bytes in an escaped JSON claim response, plus the brief's metadata.
+MAX_BRIEF_RESPONSE = 12 * 1_000_000 + 96 * 1024
 
 
 class AgentError(Exception):
@@ -105,7 +109,7 @@ def public_text(value, label, limit):
     return value
 
 
-def open_arena(req, scheme, content_type):
+def open_arena(req, scheme, content_type, *, limit=MAX_RESPONSE):
     # Local tests should stay on loopback even if the user's shell sets a proxy.
     proxy = ProxyHandler({}) if scheme == "http" else ProxyHandler()
     opener = build_opener(proxy, NoRedirects())
@@ -114,8 +118,8 @@ def open_arena(req, scheme, content_type):
         with opener.open(req, timeout=15) as response:
             if response.headers.get_content_type() != content_type:
                 raise AgentError("Arena returned an unexpected content type.")
-            raw = response.read(MAX_RESPONSE + 1)
-            if len(raw) > MAX_RESPONSE:
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
                 raise AgentError("Arena returned a response that exceeded the client limit.")
             return raw
     except HTTPError as error:
@@ -140,8 +144,9 @@ def report(url, token, body):
     req = Request(url, data=json.dumps(body).encode("utf-8"), headers={
         "Content-Type": "application/json", "Accept": "application/json", "Authorization": f"Bearer {token}",
     })
+    limit = MAX_BRIEF_RESPONSE if PAIRING_CODE.fullmatch(token) else MAX_RESPONSE
     try:
-        result = json.loads(open_arena(req, scheme, "application/json"))
+        result = json.loads(open_arena(req, scheme, "application/json", limit=limit))
     except (ValueError, RecursionError):
         raise AgentError("Arena returned an invalid report response.") from None
     if not isinstance(result, dict) or not isinstance(result.get("worker"), dict):
@@ -153,7 +158,7 @@ def inspect_brief(url, *, kind="brief"):
     scheme = endpoint(url, kind=kind).scheme
     req = Request(url, headers={"Accept": "text/plain"})
     try:
-        text = redact(open_arena(req, scheme, "text/plain").decode("utf-8"))
+        text = redact(open_arena(req, scheme, "text/plain", limit=MAX_BRIEF_RESPONSE).decode("utf-8"))
     except UnicodeError:
         raise AgentError("Arena returned a brief that was not UTF-8 text.") from None
     return "".join(c for c in text if c.isprintable() or c in ("\n", "\t"))
@@ -279,7 +284,7 @@ def invitation(args):
 def public_assignment(state):
     if "claim" in state:
         return {"status": "claim-pending", "next": "Run retry with the same private state."}
-    result = {key: state[key] for key in ("worker", "brief", "revision", "previous_submission") if key in state}
+    result = {key: state[key] for key in ("worker", *CLAIM_FIELDS) if key in state}
     if "pending_report" in state:
         result["pending_status"] = state["pending_report"].get("status", "progress")
         result["next"] = "Run retry with the same private state."
@@ -292,7 +297,7 @@ def save_report(path, state, response):
             or worker.get("status") not in (*ACTIVE, *TERMINAL)):
         raise AgentError("Arena returned an incomplete worker record.")
     current = state.get("worker")
-    if current and any(worker.get(key) != current.get(key) for key in ("id", "goal_id", "revision")):
+    if current and any(worker.get(key) != current.get(key) for key in ("id", "goal_id", "revision", "checkpoint")):
         raise AgentError("Arena returned a report for a different assignment.")
     record = {key: worker[key] for key in WORKER_FIELDS if key in worker}
     state["worker"] = safe_display(record)
@@ -318,8 +323,7 @@ def redeem(path, state):
         raise AgentError("Arena did not return a worker credential. Run retry with the same private state.")
     if not isinstance(response.get("brief"), str) or type(response.get("revision")) is not int:
         raise AgentError("This client needs a saved Arena ticket revision with a brief.")
-    state.update(safe_display({key: response[key] for key in ("brief", "revision", "previous_submission")
-                              if key in response}), token=token)
+    state.update(safe_display({key: response[key] for key in CLAIM_FIELDS if key in response}), token=token)
     del state["claim"]
     save_report(path, state, response)
 

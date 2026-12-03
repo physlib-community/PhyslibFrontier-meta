@@ -27,10 +27,12 @@ async function geometry(row) {
       await page.goto(new URL("#activity", base).href);
       const list = page.locator("#globe-contributors");
       const row = list.locator(".contributor").first();
+      const warning = page.locator("[data-prototype-warning]");
       await row.waitFor();
       assert.equal(await page.locator("#activity-content .merged-work").count(), 1);
       assert.equal(await page.locator("#frontier-activity-counts").count(), 0);
-      assert(await page.getByText("Sample pull requests", {exact: true}).isVisible());
+      await warning.waitFor();
+      assert.equal(await page.getByText("Sample pull requests", {exact: true}).count(), 0);
       assert.equal(await list.locator(".contributor").count(), 8);
       assert.equal(await list.locator(".contributor-spark i").count(), 8 * 18);
       assert.equal(await row.locator(".contributor-kind").textContent(), "Merged");
@@ -80,23 +82,35 @@ async function geometry(row) {
       const date = new Date().toISOString();
       const library = {state:"ready", pulls: [{number:33, date, title:"A verified upstream PR", author:"fixture-author",
         state:"open", folders:["QuantumInfo"], additions:14, url:"https://github.com/fixture/frontier/pull/33"}]};
-      await page.route("**/api/activity", r => r.fulfill({json:{scope:"frontier", from:date, through:date, events:[], library}}));
+      let sampleData = true;
+      await page.route("**/api/activity", r => r.fulfill({
+        json:{scope:"frontier", from:date, through:date, events:[], library, sample_data:sampleData}
+      }));
       await page.reload();
       await list.getByRole("link", {name:"A verified upstream PR"}).waitFor();
       assert.equal(await row.locator(".contributor-task").getAttribute("href"), library.pulls[0].url);
       assert.equal(await row.locator("img").count(), 1);
-      assert(await page.locator("#contributions-sample").isHidden());
+      await warning.waitFor();
       library.pulls = [];
       await page.reload();
       await list.getByText("No pull requests in this period.").waitFor();
-      assert(await page.locator("#contributions-sample").isHidden());
+      await warning.waitFor();
       library.state = "unconfigured";
       await page.reload();
-      await page.getByText("Sample pull requests", {exact:true}).waitFor();
+      await row.waitFor();
       assert.equal(await list.locator("a.contributor-task").count(), 0);
       assert.equal(await list.locator("span.contributor-task").count(), 8);
       const noMerges = list.locator(".contributor").filter({has:page.getByText("packet-ledger", {exact:true})});
       assert.equal(await noMerges.locator(".contributor-total").textContent(), "0");
+      sampleData = false;
+      await page.route("**/api/access", async r => {
+        const response = await r.fetch();
+        await r.fulfill({ response, json: { ...await response.json(), sample_data:false } });
+      });
+      await page.reload();
+      await list.getByText("No pull requests in this period.").waitFor();
+      assert.equal(await list.locator(".contributor").count(), 0);
+      assert(await warning.isHidden());
       assert.deepEqual(errors, []);
       await context.close();
       console.log(width + "px PR layout, real/empty/sample sources, dates, pagination and evidence navigation passed.");

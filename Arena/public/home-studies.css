@@ -25,9 +25,9 @@
   color: var(--muted);
 }
 .splash-library figcaption span { display: inline-flex; align-items: center; gap: .4em; }
-.splash-library figcaption span::before { content: ""; width: .75em; height: .75em; background: #91c1e4; }
-.splash-library figcaption span:nth-child(2)::before { background: #f5bd65; }
-.splash-library figcaption span:nth-child(3)::before { background: #aaa; }
+.splash-library figcaption span::before { content: ""; width: .75em; height: .75em; background: var(--study-physlib); }
+.splash-library figcaption span:nth-child(2)::before { background: var(--study-physlib-alpha); }
+.splash-library figcaption span:nth-child(3)::before { background: var(--study-unformalized); }
 .splash-proof { color: var(--foreground); }
 .splash-proof figcaption, .splash-proof a {
   font: 500 clamp(.78rem, 1.05vw, .94rem)/1.5 var(--font-sans);
@@ -49,7 +49,7 @@
   tab-size: 2;
 }
 .splash-proof code { font: inherit; }
-.splash-proof code b { font-weight: 560; color: var(--wordmark-accent); }
+.splash-proof code b { font-weight: 560; color: var(--accent); }
 .splash-proof a { color: var(--accent); text-underline-offset: .22em; }
 @media (max-width: 800px) {
   :is([data-home="library"], [data-home="proof"]) .arena-splash-hero {

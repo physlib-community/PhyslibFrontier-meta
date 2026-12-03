@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
+from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 import json
 import sqlite3
@@ -11,11 +12,11 @@ from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 from types import SimpleNamespace
 import unittest
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board import Board
-from github_auth import GithubAuth, PROFILE_URL, TOKEN_URL
+from github_auth import FLOW_COOKIE, GithubAuth, PROFILE_URL, SESSION_COOKIE, TOKEN_URL
 from server import goal_brief, make_handler
 from workers import Workers
 
@@ -42,7 +43,7 @@ class GoalApprovalTests(unittest.TestCase):
         self.database = self.path / "board.sqlite3"
         self.workers_db = self.path / "board-workers.sqlite3"
 
-    def auth(self, account=None):
+    def auth(self, account=None, *, cookie_path="/"):
         def provider(request):
             if account is not None:
                 if request.full_url == TOKEN_URL:
@@ -52,7 +53,7 @@ class GoalApprovalTests(unittest.TestCase):
             self.fail(f"Unexpected mock profile request to {request.full_url}")
 
         return GithubAuth(self.path / "auth.sqlite3", "fixture_client", "fixture_client_secret",
-                          ORIGIN, "/", request=provider)
+                          ORIGIN, cookie_path, request=provider)
 
     def session(self, account):
         auth = self.auth(account)
@@ -67,11 +68,12 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(status, 200, result)
 
     @contextmanager
-    def serve(self, *, maintainer_ids=MAINTAINERS, read_only=False):
+    def serve(self, *, maintainer_ids=MAINTAINERS, read_only=False, oauth_account=None, cookie_path="/"):
         task_sources = SimpleNamespace(assigned_issues=lambda: {"github_assigned": []})
         github_sources = SimpleNamespace(get=lambda: {})
-        handler = make_handler(Board(self.database), None, auth=None if read_only else self.auth(),
-                               public_origin=ORIGIN, preview_writes=not read_only,
+        auth = None if read_only else self.auth(oauth_account, cookie_path=cookie_path)
+        handler = make_handler(Board(self.database), None, auth=auth,
+                               public_origin=ORIGIN, preview_writes=not read_only, cookie_path=cookie_path,
                                maintainer_ids=() if read_only else maintainer_ids,
                                task_sources=task_sources, github_sources=github_sources)
 
@@ -83,7 +85,7 @@ class GoalApprovalTests(unittest.TestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
 
-            def request(path, payload=None, *, cookie=None, token=None):
+            def request(path, payload=None, *, cookie=None, token=None, response_headers=False):
                 headers = {"Origin": ORIGIN}
                 if cookie is not None:
                     headers["Cookie"] = cookie
@@ -97,6 +99,8 @@ class GoalApprovalTests(unittest.TestCase):
                         connection.request("POST", path, json.dumps(payload).encode(), headers)
                     response = connection.getresponse()
                     body = response.read().decode()
+                    if response_headers:
+                        return response.status, response.headers
                     if response.headers.get_content_type() == "application/json":
                         body = json.loads(body)
                     return response.status, body
@@ -106,6 +110,67 @@ class GoalApprovalTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def assert_flow_cleared(self, header, mount):
+        flow = SimpleCookie(header)[FLOW_COOKIE]
+        self.assertEqual((flow.value, flow["max-age"], flow["path"]), ("", "0", mount))
+
+    def test_oauth_returns_to_saved_fragment_on_success_and_cancellation(self):
+        for mount in ("/", "/arena/"):
+            with self.subTest(mount=mount), self.serve(oauth_account=AUTHOR, cookie_path=mount) as request:
+                path = "#roadmap/goal-fixture/status"
+
+                def start(destination=path):
+                    status, headers = request("/auth/github/start?" + urlencode({"return": destination}),
+                                              response_headers=True)
+                    self.assertEqual(status, 303)
+                    query = parse_qs(urlsplit(headers["Location"]).query)
+                    self.assertEqual(query["redirect_uri"], [ORIGIN + mount + "auth/github/callback"])
+                    state, = query["state"]
+                    cookie = headers["Set-Cookie"].split(";", 1)[0]
+                    return state, cookie
+
+                def callback(state, cookie, **params):
+                    return request("/auth/github/callback?" + urlencode({"state": state, **params}),
+                                   cookie=cookie, response_headers=True)
+
+                state, flow_cookie = start()
+                status, headers = callback(state, "", code="mock-code", **{"return": path})
+                self.assertEqual((status, headers["Location"]), (303, mount + "?sign-in=retry#goals"))
+                status, headers = callback(state, flow_cookie, code="mock-code")
+                self.assertEqual((status, headers["Location"]), (303, mount + path))
+                session, cleared = headers.get_all("Set-Cookie")
+                self.assert_flow_cleared(cleared, mount)
+                self.assertTrue(session.startswith(SESSION_COOKIE + "="))
+                self.assertEqual(request("/api/access", cookie=session.split(";", 1)[0])[1]["user"],
+                                 {"login": AUTHOR[1]})
+
+                for destination, expected in ((path, path), ("https://outside.invalid/#anything", "#goals")):
+                    state, flow_cookie = start(destination)
+                    status, headers = callback(state, flow_cookie, error="access_denied", error_description="provider text")
+                    self.assertEqual((status, headers["Location"]), (303, mount + "?sign-in=retry" + expected))
+                    cleared, = headers.get_all("Set-Cookie")
+                    self.assert_flow_cleared(cleared, mount)
+                    status, headers = callback(state, flow_cookie, code="mock-code")
+                    self.assertEqual((status, headers["Location"]), (303, mount + "?sign-in=retry#goals"))
+
+                state, flow_cookie = start()
+                with closing(sqlite3.connect(self.path / "auth.sqlite3")) as conn, conn:
+                    conn.execute("UPDATE oauth_flows SET expires_at = 0")
+                status, headers = callback(state, flow_cookie, code="mock-code")
+                self.assertEqual((status, headers["Location"]), (303, mount + "?sign-in=retry#goals"))
+
+    def test_oauth_provider_failure_recovers_without_exposing_error_details(self):
+        with self.serve(oauth_account=(0, "invalid-provider-account")) as request:
+            path = "#roadmap/goal-fixture/2"
+            status, headers = request("/auth/github/start?" + urlencode({"return": path}), response_headers=True)
+            self.assertEqual(status, 303)
+            state, = parse_qs(urlsplit(headers["Location"]).query)["state"]
+            callback = "/auth/github/callback?" + urlencode({"state": state, "code": "mock-code"})
+            status, headers = request(callback, cookie=headers["Set-Cookie"].split(";", 1)[0], response_headers=True)
+            self.assertEqual((status, headers["Location"]), (303, "/?sign-in=retry" + path))
+            cleared, = headers.get_all("Set-Cookie")
+            self.assert_flow_cleared(cleared, "/")
 
     def test_profile_uses_session_identity_for_work_and_approval_permissions(self):
         author = self.session(AUTHOR)
@@ -120,6 +185,7 @@ class GoalApprovalTests(unittest.TestCase):
             moderator = request("/api/profile", cookie=maintainer)[1]
             self.assertEqual(moderator["role"], "Maintainer")
             self.assertEqual(moderator["approvals"], [])
+            self.assertEqual(moderator["pending_reviews"], [])
             self.assertEqual(moderator["tasks"], [])
             status, response = request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)
             self.assertEqual(status, 200, response)
@@ -136,6 +202,7 @@ class GoalApprovalTests(unittest.TestCase):
             member = request("/api/profile", cookie=claimant)[1]
             self.assertEqual(member["role"], "Contributor")
             self.assertNotIn("approvals", member)
+            self.assertNotIn("pending_reviews", member)
             self.assertEqual([row["name"] for row in member["assignments"]], ["Test agent"])
             self.assertEqual(member["tasks"], [])
             self.assertEqual(request("/api/profile", cookie=author)[1]["tasks"][0]["id"], goal_id)
@@ -143,13 +210,18 @@ class GoalApprovalTests(unittest.TestCase):
             status, updated = request("/api/workers/report", {"status": "evidence-ready", "summary": "Computed the limit."},
                                       token=claimed["token"])
             self.assertEqual(status, 200, updated)
+            pending, = request("/api/profile", cookie=maintainer)[1]["pending_reviews"]
+            self.assertEqual(pending, {"id": goal_id, "title": FIELDS["title"], "revision": 1,
+                                       "date": updated["worker"]["updated_at"]})
+            self.assertNotIn("pending_reviews", request("/api/profile", cookie=claimant)[1])
             status, reviewed = request("/api/workers/review", {
                 "goal_id": goal_id, "revision": 1, "worker_id": claimed["worker"]["id"],
                 "decision": "request-changes", "reason": "Document the assumptions.", "previous_review_id": None,
             }, cookie=maintainer)
             self.assertEqual(status, 200, reviewed)
-            self.assertEqual({row["decision"] for row in request("/api/profile", cookie=maintainer)[1]["reviews"]},
-                             {"approve", "request-changes"})
+            moderator = request("/api/profile", cookie=maintainer)[1]
+            self.assertEqual(moderator["pending_reviews"], [])
+            self.assertEqual({row["decision"] for row in moderator["reviews"]}, {"approve", "request-changes"})
             renamed = self.session((PARTICIPANT[0], "new-fixture-login"))
             self.assertEqual(request("/api/profile", cookie=renamed)[1]["assignments"][0]["id"], goal_id)
             impostor = self.session((123456, PARTICIPANT[1]))
@@ -204,6 +276,50 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertTrue(response["goals"][0]["queued"])
             self.assertEqual(response["goals"][0]["approval"]["revision"], 2)
             self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
+
+    def test_proposer_can_return_an_unapproved_draft_and_keep_its_history(self):
+        author, volunteer, maintainer, next_volunteer = (self.session(user) for user in
+                                                        (AUTHOR, PARTICIPANT, MAINTAINER, REVIEWER))
+        with self.serve() as request:
+            proposal = {**FIELDS, "evidence": "", "roadmap": ""}
+            status, created = request("/api/goals", proposal, cookie=author)
+            self.assertEqual(status, 200, created)
+            goal_id = created["created"]
+            self.upvote(request, goal_id, volunteer, next_volunteer)
+            draft = {"id": goal_id, "revision": 1, "description": "Check one case.",
+                     "roadmap": "# Steps\n1. Derive it.\n\n# Acceptance criteria\nCheck the special case."}
+            status, updated = request("/api/goals/draft", draft, cookie=volunteer)
+            self.assertEqual(status, 200, updated)
+            scope = {"id": goal_id, "revision": 2}
+            request("/api/goals/submit-for-review", scope, cookie=author)
+            self.assertTrue(request("/api/board", cookie=author)[1]["goals"][0]["can_return_to_proposal"])
+            self.assertFalse(request("/api/board", cookie=maintainer)[1]["goals"][0]["can_return_to_proposal"])
+            self.assertEqual(len(request("/api/profile", cookie=maintainer)[1]["approvals"]), 1)
+            path = "/api/goals/return-to-proposal"
+            self.assertEqual(request(path, scope, cookie=maintainer)[0], 403)
+            self.assertEqual(request(path, {**scope, "revision": 1}, cookie=author)[0], 409)
+            status, returned = request(path, scope, cookie=author)
+            self.assertEqual(status, 200, returned)
+            current, = returned["goals"]
+            self.assertEqual(current["revision"], 3)
+            self.assertEqual((current["description"], current["evidence"], current["roadmap"]),
+                             (proposal["description"], "", ""))
+            self.assertTrue(current["can_edit"])
+            self.assertTrue(current["can_volunteer_draft"])
+            self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
+            revisions = request(f"/api/goals/revisions?id={goal_id}")[1]["revisions"]
+            self.assertEqual([(row["revision"], row["description"]) for row in revisions],
+                             [(3, proposal["description"]), (2, draft["description"]), (1, proposal["description"])])
+            revised = {**draft, "revision": 3, "description": "Check both cases."}
+            self.assertEqual(request("/api/goals/draft", revised, cookie=next_volunteer)[0], 200)
+            scope["revision"] = 4
+            queue = {**scope, "queued": True}
+            status, approved = request("/api/goals/queue", queue, cookie=maintainer)
+            self.assertEqual(status, 200, approved)
+            self.assertFalse(approved["goals"][0]["can_return_to_proposal"])
+            self.assertEqual(request(path, scope, cookie=author)[0], 409)
+            self.assertEqual([row["author_login"] for row in approved["goals"][0]["draft_contributors"]],
+                             [PARTICIPANT[1], REVIEWER[1]])
 
     def test_first_proposal_draft_wins_and_preserves_the_author(self):
         author = self.session(AUTHOR)

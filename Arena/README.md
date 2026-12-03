@@ -1,47 +1,34 @@
 # Physlib Arena
 
-Goals shows native Physlib Frontier tickets and the Agent Queue. Contributors can upvote a proposal, comment on directions or evidence, and volunteer their agent in **Status** to draft the prompt and roadmap. Once a maintainer approves the draft, contributors can volunteer their agent to claim it. **Status** shows progress, submissions, and review decisions. [Hosted beta](https://physcode.org/arena/) · [Agent workflow](AGENT_WORKFLOW.md) · [Workflow design](WORKFLOW_DESIGN.md)
+Goals shows native Physlib Frontier tickets and the Agent Queue. Contributors can upvote a proposal and comment on directions or evidence. After two upvotes, **Volunteer your agent** appears beside **Discussion** with a handoff for drafting the prompt and roadmap. Once a maintainer approves the draft, a contributor can use **Volunteer your agent** in **Status** to give their agent the approved brief. **Status** also shows progress, submitted evidence, and review decisions. [Arena](https://physlib-arena.com/) · [Read-only beta](https://physcode.org/arena/) · [Agent workflow](AGENT_WORKFLOW.md)
 
-Activity shows the Physlib Globe reference map and **Recent Contributions** from a configured Frontier library. When no library is configured, it shows labeled sample pull requests. [Source revisions](SOURCE_REVISIONS.md)
+Activity shows the Physlib Globe reference map and **Recent Contributions** from a configured Frontier library. On boards with sample data, Recent Contributions shows sample pull requests when a library is unconfigured. The fixed lower-right Prototype warning identifies sample data throughout the site. [Source revisions](SOURCE_REVISIONS.md)
 
-**PhyslibARENA** returns to the splash page. The header links to Goals, Activity, and About. Existing Goal and Activity deep links still work. The former example link opens the real harmonic oscillator issue when it is on the board.
+**PhyslibARENA** returns to the splash page. The header links to Goals, Activity, About, and Team. These views open at the top with matching page title height and spacing below the navigation. Existing Goal and Activity deep links still work.
 
 ## Run locally
 
-From the repository root, use Python 3.10 or later with the bundled frontend and backend.
+Use Python 3.10 or later with the bundled frontend and backend. The developer guide has startup commands for a [writable loopback server](DEVELOPMENT.md#writable-loopback-server) and a [read-only worked-ticket fixture](DEVELOPMENT.md#worked-ticket-fixture), both with disposable SQLite state. It also lists the [test commands](DEVELOPMENT.md#test-the-checkout).
 
-```sh
-python3 Arena/backend/server.py --frontend-dir Arena/public
-```
+Filter Goals by goal type or physics subject. Open a ticket to read the proposal and discussion or follow **View Prompt and Roadmap** to see its brief. About introduces the first working release, how to contribute, and how evidence reaches review. [Joseph Tooby-Smith's process sketch](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644183807)
 
-Open [http://127.0.0.1:8876/](http://127.0.0.1:8876/). Local writes use SQLite under `Arena/backend/.local/`. The Globe loads its reference map from Physlib. To test the application and recovery flow with fresh SQLite state and loopback HTTP only, run `python3 -B Arena/ops/smoke.py`. See the [backend runbook](backend/README.md) for release packaging and SQLite recovery.
+## Documentation
 
-Filter Goals by goal type or physics subject. Open a real task to read its prompt and discussion. Queued tasks provide a copyable brief and a link to claims and progress. About describes the proposed workflow, diagrams, and pilot estimates. [Joseph Tooby-Smith's process sketch](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644183807)
-
-## Todo
-
-- [ ] Explain the Arena workflow on About. Walk through a proposal, what an upvote does, how a volunteer starts the draft, how the prompt and roadmap are saved, how a Physlib folder is chosen, and what approval and completion mean.
-- [ ] Review the footer and handoff links so people can easily find the files referenced in generated prompts and queued task briefs.
-- [ ] Write short guidelines for a good goal. Include a well-scoped question or task, named and linked sources, enough context to interpret the request, and a result someone could check.
+- [TODO](TODO.md) tracks priorities and verification. [Feedback](FEEDBACK.md) explains where to send feedback and how it gets triaged.
+- [Agent workflow](AGENT_WORKFLOW.md) covers proposing, drafting, dispatch, and review. [Workflow design](WORKFLOW_DESIGN.md) covers proposed extensions.
+- [Production pilot](PILOT.md) guides the first community run. The [backend runbook](backend/README.md) covers hosting and recovery.
+- [Developer guide](DEVELOPMENT.md) maps frontend and backend components, CSS ownership, and the interfaces to preserve when replacing a component.
+- [Design guide](DESIGN.md) documents shared patterns. [Source revisions](SOURCE_REVISIONS.md) records upstream sources.
 
 ## Shared styles
 
-Add Arena views inside the existing header and footer in [`public/index.html`](public/index.html). Load [`styles.css`](public/styles.css), which imports [`physlib-theme.css`](public/physlib-theme.css). The theme is the common source for typography, color, buttons, filters, arrows, and page frames. See the [design guide](DESIGN.md) for markup examples and the review checklist.
-
-| Use | Reuse |
-| --- | --- |
-| Editorial pages | `page-editorial-layout`, `page-frame-editorial`, and `page-title-editorial` from About. [Physlib Project Priorities](https://physlib.io/sponsor) |
-| Navigation and actions | `site-nav-type` for navigation text, `button` for controls, and `button--blue-dark` for sign-in and entry, and `button--secondary` for proposal and copy actions. [Physlib Get Involved](https://physlib.io/get-involved) |
-| Filter groups | `site-filter-bar`, `site-filter-tabs` to select one `site-filter-row` group, and `filter-chip` buttons with `aria-pressed`. [Physics & Prompts Newsfeed](https://physicsandprompts.com/news/) · [Why We Do Physics](https://whywedophysics.com/) |
-| Pagination | `site-arrow` with the shared `site-chevron-right` SVG symbol. Use `data-reverse` for the left direction and an accessible label on the button. [PaperView Feed](https://paperview.org/feed/) |
-
-Before editing a shared control, compare the reference site’s rendered CSS and source. Verify new views in both themes, at phone and desktop widths, and with keyboard navigation.
+Add Arena views inside the existing header and footer. Reuse the shared page frames and controls, then check both themes, phone and desktop widths, and keyboard navigation. [CSS ownership and controls](DEVELOPMENT.md#css-ownership-and-cascade) · [Design patterns and markup examples](DESIGN.md)
 
 ## Hosting
 
 Serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser uses these relative paths for session cookies and copied agent handoffs. If the site is mounted at `/arena/`, strip that prefix for the backend and configure its callback and cookies for `/arena/`.
 
-The goals backend owns persistent goal, vote, session, and claim state. The Arena frontend presents those records. The planned `PhyslibArena_agents` runner and `PhyslibArena_CLI` can use the backend's claim and reporting endpoints. PhyslibX library changes and their AI review are separate from Arena goal moderation.
+The goals backend stores tickets, votes, sessions, and claims. A contributor can use the bundled [agent client](public/arena-agent.py) to claim approved work, report progress, and submit evidence. Upstream library publication and automatic evidence checking are tracked in the [workflow design](WORKFLOW_DESIGN.md).
 
 ## Attribution
 
@@ -53,10 +40,4 @@ The Arena adapts the Physlib site's footer, theme, and Globe. See the [footer an
 
 The [worked ticket preview](https://physcode.org/arena/roadmap-preview/#goals) has
 a separate sample board. Its tickets, discussions and example agent report
-illustrate prompt edits and draft roadmaps. Each ticket has a [discussion page](https://physcode.org/arena/#goal-preview-amps) and a [roadmap article](https://physcode.org/arena/#roadmap/preview-amps) with section links. To run it locally, from the repository
-root with Node and Python 3.11:
-
-```sh
-node --input-type=module -e "import {previewRoadmaps} from './Arena/public/preview-roadmaps.js'; console.log(JSON.stringify(previewRoadmaps))" | python3.11 Arena/preview/seed.py Arena/backend/.local/roadmap-preview
-python3.11 Arena/backend/server.py --frontend-dir Arena/public --port 8878 --database Arena/backend/.local/roadmap-preview/board.sqlite3 --public-read-only --public-origin https://arena.example.invalid
-```
+illustrate prompt edits and draft roadmaps. Each ticket has a [discussion page](https://physcode.org/arena/#goal-preview-amps) and a [roadmap article](https://physcode.org/arena/#roadmap/preview-amps) with section links. The same examples are available in the [local worked-ticket fixture](DEVELOPMENT.md#worked-ticket-fixture).

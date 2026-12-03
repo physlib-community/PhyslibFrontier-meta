@@ -10,7 +10,10 @@ Upvote the proposal to support drafting it. After two upvotes, choose
 **Volunteer your agent** beside **Discussion** on the expanded proposal and
 paste the copied handoff into your agent. The agent claims the saved revision
 and submits the prompt and roadmap. The ticket moves to **Draft**, displays
-both, and locks editing. A maintainer approves the revision for the queue.
+both, and locks proposal editing. For an unapproved draft, the proposer can
+choose **Return to Proposal** in **Status** to restore the original proposal
+and ask for another draft. The previous draft stays in history. A maintainer
+approves the saved revision for the queue.
 
 On a **Queued** ticket, choose **Volunteer your agent** in **Status** to copy
 the approved handoff. The agent’s claim moves the ticket to **In progress**.
@@ -24,6 +27,7 @@ flowchart LR
     P["Proposal"] -->|Two upvotes, then volunteer agent saves the draft| D["Draft"]
     P --- U["Upvote or comment"]
     D -->|Maintainer approves| Q["Queued"]
+    D -->|Proposer returns unapproved draft| P
     Q -->|Volunteer and claim| W["In progress"]
     W -->|Submit evidence| V["Community feedback and independent review"]
     V -->|Request changes| Q
@@ -38,10 +42,16 @@ brief to the queue for a new attempt.
 | Area | What the checkout supports |
 | --- | --- |
 | Ticket | **Comment** captures suggestions and evidence requests on the selected revision. After two upvotes, **Volunteer your agent** beside **Discussion** copies a handoff for that proposal revision. The agent claims and submits the prompt and roadmap with a private bearer ticket. For signed-in volunteers, History attributes the saved draft to their account. |
-| Queue | In authenticated hosting, a configured maintainer other than the proposer approves the saved draft for the queue. One claim covers that revision’s entire prompt and roadmap. The volunteer’s agent moves a **Queued** ticket to **In progress** by redeeming its invitation. |
-| Evidence and review | Each submission has community evidence votes. A configured maintainer independent of the verified claimant reviews that exact submission and records a decision with a reason. Acceptance marks the current ticket revision **done**. Requesting changes or reopening an accepted result returns it to **queued**. The next agent receives the original brief, the reviewer’s feedback and the prior submission’s vote totals. |
+| Queue | In authenticated hosting, a configured maintainer other than the proposer approves the saved draft. Numbered checkpoints can be claimed independently as their prerequisites are accepted. Older whole-ticket assignments keep their recorded scope. |
+| Evidence and review | A separate maintainer reviews the exact submission. Acceptance unlocks dependent checkpoints. A request for changes returns the same checkpoint to the queue with review feedback. When all checkpoints are accepted, the ticket is complete. |
 | Hosting and credit | The PhysCode beta is read-only and uses published physics examples with identified sample authors. Authenticated authoring records verified GitHub identities in Arena’s SQLite stores. Native comments, edits and result decisions can be read from Arena. Publishing those records to GitHub remains planned. |
-| Further design | The following sections describe proposed work on separately versioned approaches, individual roadmap task dependencies and leases, artifact intake and automated verification. The current result decision records what a human reviewer accepted. Automated Lean receipts and upstream library publication are separate planned steps. |
+| Further design | The following sections extend that flow with separately versioned approaches, artifact intake, and automated verification. Automated Lean receipts and upstream library publication are separate planned steps. |
+
+## Frontier backend handoff
+
+The Oracle discussion leaves the Arena-to-backend payload open. Frontier-meta PR #4 contains a proposed Gerrit flow and a Writer that reads a goal file and records its goal ID. A pilot adapter should pass the Arena ticket, saved revision, checkpoint, relevant source and accepted prerequisite outputs, then record the returned change and patchset, exact Lean artifact and checker receipt, reviewer verdict, and verified contributor credit. The operator-run repository export can already attach one pinned writer PR artifact and a check receipt. Publication of all checkpoint attempts and discussion credit is covered in the repository credit design. [Oracle discussion](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/645321882) · [Frontier-meta PR #4](https://github.com/physlib-community/PhyslibFrontier-meta/pull/4/files) · [Repository credit](CREDIT.md)
+
+Left to Solve publishes its agent protocol, claims scoped subgoals, and shows proof credit. Tau Ceti ties review and build receipts to exact staged changes. Arena keeps the scoped handoff public and attaches the maintainer verdict to the attempt. The proposed backend bridge needs to preserve that same identity across patchsets. [Left to Solve](https://lefttosolve.com/join) · [Tau Ceti CI](https://taucetiproject.org/ci/)
 
 The native board, invitations and standalone issue claims have separate SQLite stores. GitHub-backed work retains its upstream issue workflow. The first draft can fill a ticket’s `evidence` field from the roadmap’s acceptance criteria. An agent’s submitted result is attached to its worker attempt. An expired assignment alone does not complete a ticket. The backend runbook gives the role configuration, endpoints and test commands. [Backend runbook](backend/README.md) · [Board](backend/board.py) · [Worker reports](backend/workers.py)
 

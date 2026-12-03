@@ -8,6 +8,7 @@ async function titleStyle(page, title) {
   await heading.waitFor();
   return heading.evaluate(async (element) => {
     await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
     const header = document.querySelector(".arena-header").getBoundingClientRect();
@@ -20,6 +21,8 @@ async function titleStyle(page, title) {
       weight: style.fontWeight,
       spacing: style.letterSpacing,
       lineHeight: style.lineHeight,
+      topGap: box.top - header.bottom,
+      scroll: window.scrollY,
       geistLoaded: [...document.fonts].some(font => font.family === "Geist" && font.status === "loaded"),
     };
   });
@@ -88,14 +91,29 @@ async function checkLayout(browser, base, ticket, width, theme) {
     assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
     await splash.getByRole("link", { name: "Enter the Arena" }).click();
     const goals = await titleStyle(page, "Goals");
+    assert.equal(goals.scroll, 0, "Entering Goals should start at the page top");
     const navigation = page.getByRole("navigation", { name: "Arena", exact: true });
     await navigation.getByRole("link", { name: "Activity" }).click();
     const activity = await titleStyle(page, "Activity");
     await navigation.getByRole("link", { name: "About" }).click();
     const about = await titleStyle(page, "About Physlib Arena");
     assert(about.geistLoaded && about.family.startsWith("Geist") && about.weight === "500");
-    assert.deepEqual(goals, about, "Goals typography differs from About");
-    assert.deepEqual(activity, about, "Activity typography differs from About");
+    assert.deepEqual(goals, about, "Goals heading differs from About");
+    assert.deepEqual(activity, about, "Activity heading differs from About");
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await navigation.getByRole("link", { name: "Goals" }).click();
+    assert.deepEqual(await titleStyle(page, "Goals"), goals, "Goals navigation should return to its heading");
+    await page.reload();
+    assert.deepEqual(await titleStyle(page, "Goals"), goals, "A direct Goals visit should start at its heading");
+    const card = page.locator("#goal-" + ticket);
+    const summary = card.locator(".goal-summary");
+    const summaryInset = () => summary.evaluate(element =>
+      element.getBoundingClientRect().top - element.closest(".goal").getBoundingClientRect().top);
+    const collapsedInset = await summaryInset();
+    await card.locator(".goal-title").click();
+    assert.equal(await summaryInset(), collapsedInset, "Opening a ticket should keep its description in place");
+    assert.equal(await summary.evaluate(element => getComputedStyle(element).webkitLineClamp), "none",
+      "Opening a ticket should reveal its full description");
     await checkTicket(page, base, ticket, width >= 768);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Horizontal page overflow");
     console.log(width + "px " + theme + ": titles (" + about.size + " Geist " + about.weight

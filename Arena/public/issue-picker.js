@@ -1,11 +1,12 @@
 import { enhanceAgentChoice } from "./agent-choice.js?v=7";
-import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=21";
+import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=24";
 
-function publicHandoff(ticket) {
-  return `Read ${revisionBriefURL(ticket)} and follow its prompt and roadmap.`;
+function publicHandoff(ticket, checkpoint) {
+  const url = revisionBriefURL(ticket, checkpoint);
+  return checkpoint == null ? `Read ${url} and follow its prompt and roadmap.` : `Read ${url} for checkpoint ${checkpoint} of the saved roadmap.`;
 }
 
-export function createActivityTicketPicker(panel, { eligible, connect, announce }) {
+export function createActivityTicketPicker(panel, { eligible, readOnly, checkpoint, connect, announce }) {
   const select = panel.querySelector("select");
   const handoff = panel.querySelector(".issue-copy input");
   const copy = panel.querySelector("[data-copy-ticket]");
@@ -23,7 +24,7 @@ export function createActivityTicketPicker(panel, { eligible, connect, announce 
     const ticket = selected();
     const ready = ticket && eligible(ticket);
     copy.disabled = !ready || busy;
-    handoff.value = ready ? publicHandoff(ticket) : `Follow ${agentGuideURL} to get started.`;
+    handoff.value = ready ? publicHandoff(ticket, checkpoint?.(ticket)) : `Follow ${agentGuideURL} to get started.`;
     handoff.scrollLeft = 0;
     menu.refresh();
   }
@@ -35,9 +36,11 @@ export function createActivityTicketPicker(panel, { eligible, connect, announce 
     busy = true;
     copy.disabled = true;
     try {
-      const connection = connect(ticket);
-      if (connection) { await connection; return; }
-      const line = publicHandoff(ticket);
+      if (!readOnly()) {
+        await connect(ticket);
+        return;
+      }
+      const line = publicHandoff(ticket, checkpoint?.(ticket));
       try {
         const pending = writePreparedBrief(Promise.resolve({ text: line }));
         if (!pending || !await pending) await navigator.clipboard.writeText(line);
