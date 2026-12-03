@@ -108,7 +108,7 @@ export const agentGuideMarkup = `
           <p>Every prompt Arena gives an agent is a fixed template combined with the details of one ticket. You can read each template here before you volunteer.</p>
           <ul class="guide-cards guide-cards--three" role="list">
             <li class="guide-card"><h3>Draft Handoff</h3><p>Copied from <strong>Draft with AI</strong> on a proposal with two upvotes. Arena adds the ticket title, proposal revision, claim deadline, and a private pairing code to the fixed claim and submit instructions.</p></li>
-            <li class="guide-card"><h3>Drafting Prompt</h3><p>Returned when the agent claims the draft. Arena adds the proposal, requested evidence, current roadmap, and discussion to fixed instructions for writing a prompt and a roadmap with Approach, Steps, and Acceptance criteria.</p></li>
+            <li class="guide-card"><h3>Drafting Prompt</h3><p>Returned when the agent claims the draft. It holds the ticket as material: the proposal, requested evidence, current roadmap, and discussion. The instructions and the schema are in the handoff.</p></li>
             <li class="guide-card"><h3>Checkpoint Handoff</h3><p>Copied from <strong>Volunteer your agent</strong> beside a checkpoint. Arena adds the checkpoint, a link to its saved brief, the claim deadline, and a pairing code to the fixed claim, upload, and submit instructions.</p></li>
           </ul>
           <p>Each handoff links to the <a href="agent-guide.md">Markdown version of this guide</a>, the copy agents read. It contains the request formats, the time limits, and where files go in Frontier. The two handoff templates are below, with placeholders where Arena fills in the ticket.</p>
@@ -116,7 +116,7 @@ export const agentGuideMarkup = `
             <details><summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Draft proposal handoff</summary><pre data-agent-handoff="draft"></pre></details>
             <details><summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Checkpoint handoff</summary><pre data-agent-handoff="checkpoint"></pre></details>
           </div>
-          <p>To see the files agents read for a particular assignment, open a ticket from <a href="#goals">Goals</a>. Use <strong>Open agent brief</strong> in Prompt and Roadmap, or choose <strong>Checkpoint brief</strong> beside a checkpoint in Status.</p>
+          <p>To see the files agents read for a particular assignment, open a ticket from <a href="#goals">Goals</a>. Choose <strong>Checkpoint brief</strong> beside an open checkpoint in Status.</p>
         </div>
       </section>
     </article>

@@ -1,5 +1,5 @@
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=8";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=9";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
 
 export function ticketTarget(hash = location.hash) {
@@ -87,14 +87,27 @@ export function createTicketReader(root, {
     ];
   }
 
+  // An authored roadmap is drawn in the same shape as every other roadmap: a label per section, and under Steps
+  // one titled block per step with its detail and a "Depends on" line. Both ways of writing a step are read:
+  // "1. Title" with the detail on the lines below, and the older "1. **Title.** detail" on one line.
   function authoredRoadmap(text) {
     const parts = [{ title: "", level: 0, blocks: [] }];
     let lines = [];
     let fence = null;
+    let inSteps = false;
+    const inline = (line) => escape(line).replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/^(Output|Check)(:| )/, '<span class="roadmap-line-label">$1</span>$2');
     const flush = () => {
-      const content = escape(lines.join("\n"));
-      if (fence) parts.at(-1).blocks.push(`<pre><code>${content}</code></pre>`);
-      else if (lines.length) parts.at(-1).blocks.push(`<p>${content}</p>`);
+      if (fence) parts.at(-1).blocks.push(`<pre><code>${escape(lines.join("\n"))}</code></pre>`);
+      else if (lines.length) {
+        const bullets = lines.every((line) => /^\s*[-*] /.test(line));
+        const dependencies = lines.filter((line) => /^\s*Depends on /i.test(line));
+        const prose = lines.filter((line) => !dependencies.includes(line));
+        if (bullets) parts.at(-1).blocks.push(`<ul>${lines.map((line) => `<li>${inline(line.replace(/^\s*[-*] /, ""))}</li>`).join("")}</ul>`);
+        else if (prose.length) parts.at(-1).blocks.push(`<p>${prose.map((line) => inline(line.trim())).join(" ")}</p>`);
+        for (const line of bullets ? [] : dependencies) parts.at(-1).blocks.push(`<p class="roadmap-dependencies">${escape(line.trim().replace(/\.$/, ""))}</p>`);
+      }
       lines = [];
     };
     for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
@@ -112,14 +125,24 @@ export function createTicketReader(root, {
         continue;
       }
       const heading = /^(#{1,3})[ \t]+(\S.*?)\s*$/.exec(line);
+      const step = inSteps && /^(\d{1,9})[.)][ \t]+(.+)$/.exec(line);
       if (heading) {
         flush();
+        inSteps = heading[2].toLowerCase() === "steps";
         parts.push({ title: heading[2], level: heading[1].length, blocks: [] });
+      } else if (step) {
+        flush();
+        const bold = /^\*\*(.+?)\*\*\s*(.*)$/.exec(step[2].trim());
+        let [title, rest] = bold ? [bold[1], bold[2]] : [step[2].trim(), ""];
+        const sentence = !bold && title.length > 80 && /^(.+?[.:])\s+(.+)$/.exec(title);
+        if (sentence) [title, rest] = [sentence[1], sentence[2]];
+        parts.push({ title: `${step[1]}. ${title.replace(/[.:]$/, "")}`, level: 1, step: true, blocks: [] });
+        if (rest) lines.push(rest);
       } else if (!line.trim()) flush();
       else lines.push(line);
     }
     flush();
-    return parts.map(({ title, level, blocks }) => ({ title, level, body: blocks.join("") }));
+    return parts.map(({ title, level, step, blocks }) => ({ title, level, step, body: blocks.join("") }));
   }
 
   function approvedBy(approval) {
@@ -240,7 +263,7 @@ export function createTicketReader(root, {
 
   function promptInputs(goal, edit) {
     return `${goal.can_edit_draft ? "" : `<label>Title <input name="title" maxlength="160" value="${escape(edit.title)}" required></label>`}
-      <label>Prompt <textarea name="description" maxlength="2500" rows="3" required>${escape(edit.description)}</textarea></label>
+      <label>Prompt <textarea name="description" maxlength="600" rows="3" required>${escape(edit.description)}</textarea></label>
       <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="2" ${goal.queued && !goal.approval_required ? "required" : ""}>${escape(edit.evidence)}</textarea></label>`;
   }
 
@@ -253,10 +276,12 @@ export function createTicketReader(root, {
     const minimumLevel = sections.reduce((level, section) => hasLeadHeading && section.level === 1
       ? level : Math.min(level, section.level), Infinity);
     let number = 0;
+    let stepsLabelled = sections.some((section) => !section.step && section.title.toLowerCase() === "steps");
     return parts.map(({ title, level, step, body: text }) => {
       if (!title) return text;
       const heading = step ? "h4" : `h${3 + Math.max(0, level - minimumLevel)}`;
-      const group = step && !number ? '<h3 class="label-mono">Steps</h3>' : "";
+      const group = step && !stepsLabelled ? '<h3 class="label-mono">Steps</h3>' : "";
+      stepsLabelled ||= step;
       const label = heading === "h3" ? ' class="label-mono"' : "";
       return `${group}<section><${heading}${label} id="roadmap-${id}-part-${++number}" tabindex="-1">${escape(title)}</${heading}>${text}</section>`;
     }).join("");
@@ -300,7 +325,6 @@ export function createTicketReader(root, {
       ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
       ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
       ${source ? `<p><a href="${escape(source)}">${escape(goal.source.label || "Source")} ↗</a></p>` : ""}
-      ${goal.roadmap && goal.revision ? `<p><a href="${escape(revisionBriefURL(goal))}" target="_blank" rel="noopener">Open agent brief ↗</a></p>` : ""}
     </div>`;
   }
 

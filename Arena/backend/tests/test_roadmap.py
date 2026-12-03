@@ -159,8 +159,9 @@ class RoadmapTests(unittest.TestCase):
         status, draft = request(f"/briefs/{goal_id}.txt?revision=1&view=draft")
         self.assertEqual(status, 200, draft)
         instructions, draft_context = draft.split("\n\n", 1)
-        for heading in ("# Prompt", "# Approach", "# Steps", "# Acceptance criteria"):
-            self.assertIn(heading, instructions)
+        # The drafting agent's instructions are its handoff. The draft brief carries only the material.
+        self.assertIn("follow your handoff", instructions)
+        self.assertNotIn("# Prompt", instructions)
         self.assertEqual(json.loads(draft_context), context)
         status, brief = request(f"/briefs/{goal_id}.txt?revision=1")
         self.assertEqual(status, 200, brief)
@@ -226,7 +227,7 @@ class RoadmapTests(unittest.TestCase):
         for supporter in ("first-reader", "second-reader"):
             board.vote(supporter, "goal", goal_id, 1)
         boundary = "🌌" * MAX_ROADMAP_CHARS
-        long_text = "🌌" * 2500
+        long_text = "🌌" * 600
         draft = {"id": goal_id, "revision": 1, "description": long_text}
         status, response = request("/api/goals/draft", {**draft, "roadmap": boundary + "λ"})
         self.assertEqual(status, 400)
@@ -296,7 +297,7 @@ class RoadmapTests(unittest.TestCase):
         goal_id = response["created"]
         status, response = request("/api/goals/edit-proposal", {**fields, "id": goal_id, "revision": 1})
         self.assertEqual((status, response["error"]), (400, "Enter proposal."))
-        title, description = "🌌" * 160, "🌌" * 2500
+        title, description = "🌌" * 160, "🌌" * 600
         status, response = request("/api/goals/edit-proposal", {"id": goal_id, "revision": 1, "title": title,
                                                           "description": description, "category": "Other",
                                                           "goal_type": "open-problems", "evidence": "Injected"})

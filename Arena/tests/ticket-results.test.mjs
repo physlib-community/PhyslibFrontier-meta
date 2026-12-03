@@ -42,7 +42,7 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(html, /value="accept"/);
   assert.doesNotMatch(html, /Ticket version|<h[34][> ]|<ol[> ]/);
   const accepted = render([{ ...submitted, reviews: [review("accept")] }], { stage: "done" });
-  assert.match(accepted, /<ul class="result-verdicts"[^>]*>.*Result accepted.*physicist.*Recorded reason/s);
+  assert.match(accepted, /<ul class="result-verdicts"[^>]*><li title="Recorded reason">.*Result accepted.*physicist/s);
   assert.equal((accepted.match(/Result accepted/g) || []).length, 1);
   assert.match(accepted, /value="reopen"/);
   assert.equal((accepted.match(/>Complete<\/span>/g) || []).length, 1);
@@ -67,7 +67,8 @@ test("Status records current review changes and excludes earlier revisions", () 
     { ...submitted, reviews: [review("accept"), review("reopen")] },
   ]) {
     const html = render([worker]);
-    assert.match(html, /Recorded reason/);
+    // Status says what happened and who did it. The written reason is not repeated in the log.
+    assert.doesNotMatch(html, /Recorded reason/);
     assert.doesNotMatch(html, /Earlier submissions|result-review-form|In review/);
   }
   assert.doesNotMatch(render([{ ...submitted, revision: 2 }]), /Wilson line|Ticket version|Earlier submissions/);
@@ -82,7 +83,7 @@ test("only available checkpoints have a scoped volunteer action", () => {
   const html = render([{ ...submitted, checkpoint: 1, reviews: [review("accept")] }], { checkpoints });
   assert.match(html, /Accepted work[\s\S]+Wilson line\.lean/);
   assert.match(html, /data-checkpoint="2"/);
-  assert.match(html, /data-state="blocked"[\s\S]+Opens when checkpoint 2 is accepted\./);
+  assert.match(html, /data-state="blocked"[\s\S]+After 2</);
   assert.match(html, /1 of 3 checkpoints accepted · 1 available to claim/);
   assert.doesNotMatch(html, /data-checkpoint="[13]"/);
 });
@@ -108,9 +109,10 @@ test("each checkpoint row shows exactly one of the six states", () => {
     // Only a checkpoint the API reports as available can be claimed.
     assert.equal(/data-checkpoint="1"/.test(html), ["Available", "Changes requested"].includes(label), label);
   }
-  assert.match(rows.Claimed, /Claimed by contributor · agent agent · last report/);
-  assert.match(rows.Submitted, /Submitted by contributor · awaiting a maintainer’s decision/);
-  assert.match(rows["Changes requested"], /Changes requested: Recorded reason Open again to any agent\./);
+  // A row carries its state and who has it, and none of the agent's or reviewer's prose.
+  assert.match(rows.Claimed, /checkpoint-note"><span>contributor</);
+  assert.match(rows.Submitted, /checkpoint-note"><span>contributor</);
+  assert.doesNotMatch(rows["Changes requested"], /Recorded reason|Open again/);
   // An earlier revision's review does not mark the current checkpoint.
   assert.doesNotMatch(render([{ ...submitted, checkpoint: 1, revision: 2, reviews: [review("request-changes")] }], { checkpoints: steps("available") }), /Changes requested/);
 });
@@ -134,10 +136,7 @@ test("records count-only reports, sample attribution and terminal progress on th
   const active = render([run], { ticket: { ...goal, approval: null }, events });
   assert.doesNotMatch(active, /Sample activity/);
   assert.match(active, /Assignment claimed<\/strong><span>beam-notes/);
-  assert.match(active, /1 of 3 roadmap steps complete/);
-  assert.match(active, /2 of 3 roadmap steps complete/);
-  assert(active.indexOf("1 of 3 roadmap") < active.indexOf("2 of 3 roadmap"));
-  assert.equal(active.match(/2 of 3 roadmap/g)?.length, 1);
+  assert.doesNotMatch(active, /roadmap steps complete/);
   assert.doesNotMatch(render([{ ...run, completed_steps: null }]), /roadmap steps complete/);
   const done = render([{ ...submitted, name: "orbit-enumerator (example)", sample_owner: "beam-notes", owner_github: null,
     completed_steps: 2, total_steps: 3, reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }],
@@ -147,7 +146,7 @@ test("records count-only reports, sample attribution and terminal progress on th
   assert.match(done, /site-tag-success">Accepted<\/span>/);
   assert.match(done, /Agent orbit-enumerator</);
   assert.doesNotMatch(done, /\(example\)|class="site-tag">Done/);
-  assert.match(done, /2 of 3 roadmap steps complete/);
+  assert.doesNotMatch(done, /roadmap steps complete/);
 });
 
 test("expired assignments and their dated reports are flat chronological rows", () => {
@@ -156,8 +155,8 @@ test("expired assignments and their dated reports are flat chronological rows", 
   const html = render([worker], { events: [{ ...worker, worker_id: worker.id, summary: "First check",
     completed_steps: 0, recorded_at: "2026-12-01T09:00:00Z" }, { ...worker, worker_id: worker.id,
     recorded_at: "2026-12-01T11:00:00Z" }] });
-  for (const [first, second] of [["Assignment claimed", "First check"], ["First check", "Second check"],
-    ["Second check", "Assignment expired"]]) assert(html.indexOf(first) < html.indexOf(second));
+  for (const [first, second] of [["Assignment claimed", "Agent report"], ["Agent report", "Assignment expired"]]) assert(html.indexOf(first) < html.indexOf(second));
+  assert.doesNotMatch(html, /First check|Second check/);
   assert.match(html, /Agent report<\/strong><span>analysis-agent/);
   assert.match(html, /Assignment expired<\/strong><span>contributor/);
   assert.match(html, /Last seen <time datetime="2026-12-01T12:00:00Z"/);
@@ -173,10 +172,10 @@ test("preserves the exact legacy Wilson report and omits its illustrative placeh
   const event = { ...placeholder, worker_id: placeholder.id, recorded_at: placeholder.updated_at };
   const html = render([placeholder], { ticket, events: [event] });
   assert.doesNotMatch(html, /Sample activity/);
-  assert.match(html, /Agent blocked.*Waiting for the character-table convention.*Assignment expired/s);
+  assert.match(html, /Agent blocked.*Assignment expired/s);
   assert.match(html, /Last seen <time datetime="2026-12-01T23:33:48Z"/);
   assert.doesNotMatch(html, /Example agent|Example contributor|Illustrative report/);
-  assert.match(render([{ ...placeholder, id: "different-attempt" }], { ticket }), /Example agent.*Illustrative report/s);
+  assert.match(render([{ ...placeholder, id: "different-attempt" }], { ticket }), /Example agent/s);
 });
 
 test("approval precedes reports with the same displayed second", () => {
@@ -189,7 +188,7 @@ test("approval precedes reports with the same displayed second", () => {
 test("text, files, repositories, commits, and pull requests use their recorded evidence", () => {
   const text = render([{ ...submitted, evidence_url: "" }]);
   assert.match(text, /Agent submission/);
-  assert.match(text, /Four projected multiplicities/);
+  assert.doesNotMatch(text, /Four projected multiplicities/);
   const repo = render([{ ...submitted, evidence_url: "https://github.com/group/project" }]);
   assert.match(repo, />github\.com\/group\/project<\/a>/);
   const pull = render([{ ...submitted, evidence_url: "https://github.com/group/project/pull/27" }]);

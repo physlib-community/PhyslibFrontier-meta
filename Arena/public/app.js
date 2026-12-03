@@ -1,14 +1,14 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=11";
-import { createActivityTicketPicker } from "./issue-picker.js?v=24";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=21";
+import { createActivityTicketPicker } from "./issue-picker.js?v=31";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=25";
 import { initGlobe } from "./globe.js?v=18";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=34";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=38";
 import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=28";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=35";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=8";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=10";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -434,12 +434,24 @@ function openDraft(sourceId, comment) {
     submit.textContent = access.issue_writes && !access.issue_write_session ? "Sign in with GitHub" : "Create GitHub issue";
   } else submit.textContent = "Post proposal";
   submit.disabled = Boolean(followUp && !access.issue_writes);
+  // Signed out, show the form greyed out, with the sign-in step where the submit button would be.
+  const locked = !followUp && !access.allowed && access.required && Boolean(access.sign_in);
+  proposalForm.toggleAttribute("data-locked", locked);
+  proposalForm.noValidate = locked;
+  for (const child of proposalForm.children) {
+    if (!child.matches(".proposal-actions, #proposal-status")) child.inert = locked;
+  }
+  if (locked) {
+    submit.textContent = "Sign in with GitHub to propose";
+    proposalStatus.textContent = "You need to sign in with GitHub before you can propose a ticket.";
+    proposalStatus.hidden = false;
+  }
   if (followUp) {
     const goal = goals.find((entry) => entry.source_id === sourceId);
     const field = followUpMetadata.querySelector('[name="category"]');
     field.value = Array.from(field.options).some((option) => option.value === goal?.category) ? goal.category : "Physlib contribution";
     const text = (comment.prompt_text ?? comment.body).trim();
-    if (text.length <= 2500) proposalForm.elements.description.value = text;
+    if (text.length <= 600) proposalForm.elements.description.value = text;
     original.href = sourceURL(comment.url);
     original.textContent = `Comment on #${sourceId.split("-").at(-1)} ↗`;
     if (!access.issue_writes) {
@@ -912,7 +924,7 @@ function renderGoals() {
             <fieldset class="proposal-facet"><legend>Subfield</legend>
               <div class="site-filter-row">${proposalFacetChips("subjects", "category", inlineEdit.category)}</div>
             </fieldset>
-            <label>Proposal <textarea name="description" maxlength="2500" rows="4" required>${escape(inlineEdit.description)}</textarea></label>
+            <label>Proposal <textarea name="description" maxlength="600" rows="4" required>${escape(inlineEdit.description)}</textarea></label>
             <p class="form-note" role="status">${escape(inlineEdit.error)}</p>
             <button type="submit" class="button button--blue-dark">Save changes</button>
           </form>` : goal.description ? `<p class="goal-summary">${escape(goal.description)}</p>` : ""}
@@ -1316,7 +1328,7 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "propose") return canWrite() && openDraft();
+  if (action === "propose") return access.allowed || (access.required && access.sign_in) ? openDraft() : canWrite();
   if (action === "close-proposal") return proposal.close();
   if (action === "evidence-vote") {
     if (mutating || !canWrite()) return;
@@ -1607,6 +1619,11 @@ document.addEventListener("submit", async (event) => {
     event.preventDefault();
     searchTaskSources();
     return;
+  }
+  if (form === proposalForm && form.hasAttribute("data-locked")) {
+    event.preventDefault();
+    proposal.close();
+    return askForAccess();
   }
   if (form === proposalForm && followUp) {
     event.preventDefault();

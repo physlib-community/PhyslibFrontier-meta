@@ -21,6 +21,8 @@ body > main { flex: 0 0 auto; }
 [data-physlib-footer] { flex: 1 0 auto; background: var(--surface-secondary); }
 /* Every page but the home page is at least one window tall, so the footer never moves while a page loads. */
 body > main:not(#arena-splash) { min-height: calc(100dvh - 56px); }
+/* A short page with little to load keeps the footer in view, resting on the bottom of the window. */
+body > main#profile-page:not(#arena-splash) { min-height: calc(100dvh - 56px - 15.2rem); }
 html.route-pending :is(body > main, [data-physlib-footer]) { display: none; }
 #goal-filters:focus-visible { outline: none; }
 #arena-about-title:focus { outline: none; }
@@ -302,7 +304,8 @@ html::-webkit-scrollbar { display: none; }
 .guide-dash-list > li::before { content: "—"; flex: none; color: var(--accent); }
 @media (min-width: 48rem) {
   .arena-guide .prose-physlib :is(p, li) { text-align: justify; }
-  .arena-guide .prose-physlib :is(.guide-card, figure) :is(p, li) { text-align: start; }
+  /* Cards narrower than the column keep ragged text: justified lines that short space out badly. */
+  .arena-guide .prose-physlib :is(.guide-card, figure), .arena-guide .prose-physlib :is(.guide-card, figure) :is(p, li, h3) { text-align: start; }
 }
 @media (min-width: 40rem) {
   .guide-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -674,7 +677,8 @@ html::-webkit-scrollbar { display: none; }
   padding-top: .875rem;
   border-top: 1px solid var(--border);
 }
-.roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; white-space: pre-wrap; }
+.roadmap-prose p { margin-block: .5rem; font-size: .9375rem; line-height: 1.65; }
+@media (min-width: 48rem) { :is(.roadmap-prose, .reader-prompt .prompt-body) :is(p, li) { text-align: justify; hyphens: auto; } }
 .roadmap-prose > section > :last-child { margin-bottom: 0; }
 .roadmap-prose pre { overflow-x: auto; margin-block: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-secondary); }
 .goal-details .draft-empty, .roadmap-dependencies { color: var(--muted); }
@@ -706,22 +710,14 @@ html::-webkit-scrollbar { display: none; }
 .checkpoint-note { display: flex; flex-wrap: wrap; gap: .125rem .75rem; margin-top: .125rem; line-height: 1.5; }
 .checkpoint-note a { color: var(--muted); white-space: nowrap; }
 .checkpoint-note a:is(:hover, :focus-visible) { color: var(--accent); }
-.change-review { margin-top: .5rem; }
-.change-review .result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
-.change-votes { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .375rem 0 0; padding: 0; list-style: none;
   color: var(--muted); font-size: var(--text-xs); }
-.change-votes li::before { content: "○"; margin-right: .375rem; }
-.change-votes li[data-vote="pass"]::before { content: "✓"; color: var(--success, var(--accent)); }
-.change-votes li[data-vote="fail"]::before { content: "✕"; color: var(--danger, var(--foreground)); }
-.change-votes li[data-vote="fail"] span { color: var(--foreground); }
 .checkpoint-row:is([data-state="blocked"], [data-state="accepted"]) h3 { font-weight: 450; }
 .checkpoint-row[data-state="blocked"] :is(h3, .checkpoint-number) { color: var(--muted); }
 .checkpoint-row .result-artifacts { margin-block: .625rem .125rem; }
 .result-verdicts { list-style: none; padding: 0; margin: .625rem 0 0; border-top: 1px solid var(--border); }
 .result-verdicts > li { padding-top: .625rem; }
 .result-verdicts strong, .result-log-byline strong { font-weight: 500; }
-.result-activity { margin-block: .75rem; }
-.result-activity summary { width: fit-content; color: var(--accent); font-size: var(--text-base); }
+.result-activity summary { width: fit-content; }
 .result-context, .result-claimant, .result-meta, .result-log-time { color: var(--muted); font-size: var(--text-xs); }
 .contributor.result-artifact {
   grid-template: "icon source claimant state date" minmax(26px, auto)
@@ -807,7 +803,7 @@ html::-webkit-scrollbar { display: none; }
 .comment-like:disabled { color: inherit; opacity: 1; cursor: default; }
 .direction-comment { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .comment-byline { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; color: var(--muted); font-size: var(--text-xs); }
-.arena-profile, .arena-profile a, .goal-details .arena-profile { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--muted); font-size: var(--text-sm); line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+.arena-profile, .arena-profile a, .goal-details .arena-profile { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; color: var(--muted); font-size: var(--text-sm); line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 .direction-comment .comment-byline :is(.arena-profile, time, .comment-like) { font: inherit; letter-spacing: inherit; }
 .arena-profile img { display: block; flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
@@ -1044,3 +1040,21 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
   .contributor-count { grid-column: 4; grid-row: 1; }
   .issue-picker { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ==== Roadmap text: inline code and the Output / Check lines of a step ==== */
+.roadmap-line-label { color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: .02em; }
+.roadmap-prose :is(p, li) code { padding: .05em .3em; border-radius: 4px; background: var(--surface-secondary); font-size: .9em; overflow-wrap: anywhere; }
+.roadmap-prose ul { margin-block: .5rem; padding-inline-start: 1.2rem; font-size: .9375rem; line-height: 1.65; }
+.roadmap-step-title { font-weight: 600; }
+/* A name with its avatar sits on the text baseline of the sentence around it; the avatar centres on the name. */
+.arena-profile :is(img, svg, .identicon) { align-self: center; }
+/* Activity is a quiet dropdown inside Status, not a panel of its own. */
+.result-activity { margin-block: .25rem .75rem; }
+.result-activity summary { color: var(--muted); font-size: var(--text-xs); }
+.ticket-results .result-activity .result-log { margin: .5rem 0 0; padding: 0; border: 0; border-radius: 0; }
+.ticket-results .result-activity .result-log > li { padding-inline: 0; }
+.result-activity .result-log-byline { font-size: var(--text-sm); }
+.change-review[data-review="danger"] a { color: var(--danger, #b42318); }
+
+/* Signed out, the proposal form is shown but can't be filled in: the button says what is needed. */
+#proposal-form[data-locked] > :not(.proposal-actions, #proposal-status) { opacity: .45; }

@@ -117,8 +117,9 @@ class HTTPBoundaryTests(unittest.TestCase):
                     self.assertEqual(status, 200)
                     self.assertEqual(headers.get_content_type(), "text/plain")
                     self.assertIn(b"<ticket ID>", body)
-                    self.assertIn(b"# Acceptance criteria", body)
-                    self.assertEqual(b"Begin with '# Prompt'" in body, view == "draft")
+                    # The draft brief is material only: the drafting agent's instructions are its handoff.
+                    self.assertEqual(b"# Acceptance criteria" in body, view == "roadmap")
+                    self.assertEqual(b"follow your handoff" in body, view == "draft")
 
     def test_registered_frontend_module_serves_bytes_and_allows_revalidation(self):
         module = b"export const fixture = true;\n"

@@ -98,19 +98,77 @@ def roadmap_acceptance_criteria(roadmap: str) -> str:
     return "\n".join(criteria).strip() if criteria else ""
 
 
+MAX_STEP_TITLE_CHARS = 80
+MAX_STEP_BODY_CHARS = 400
+MAX_APPROACH_CHARS = 900
+MAX_CRITERIA_CHARS = 600
+MIN_PROMPT_CHARS = 120
+STEP_RANGE = (1, 12)
+ROADMAP_HEADINGS = ["# Approach", "# Steps", "# Acceptance criteria"]
+
+
+def _section(roadmap: str, heading: str) -> str:
+    lines, collecting = [], False
+    for line, fenced in _roadmap_lines(roadmap):
+        if not fenced and HEADING.match(line):
+            collecting = line.rstrip() == heading
+        elif collecting:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
 def draft_problems(description: str, roadmap: str) -> list[str]:
-    """What an agent's draft must fix before Arena saves it. Empty means the draft passes."""
+    """What an agent's draft must fix before Arena saves it. Empty means the draft passes.
+
+    The limits here are the ones the Draft with AI handoff states. Change both together.
+    """
     problems = []
-    if re.match(r"\s*#", description):
-        problems.append("Send the prompt as plain prose, without a heading.")
-    top = [line.rstrip() for line, fenced in _roadmap_lines(roadmap) if not fenced and TOP_HEADING.match(line)]
-    for heading in ("# Steps", "# Acceptance criteria"):
-        if top.count(heading) != 1:
-            problems.append(f"The roadmap needs exactly one top-level '{heading}' section.")
-    steps = roadmap_checkpoints(roadmap) if "# Steps" in top else []
-    if "# Steps" in top and not steps:
+    prompt = description.strip()
+    # The prompt is the physics question as a person would ask it. Plans, files and Lean belong in the roadmap.
+    if len(prompt) < MIN_PROMPT_CHARS:
+        problems.append(f"The prompt is too short to stand alone. Write two to four sentences, at least "
+                        f"{MIN_PROMPT_CHARS} characters.")
+    if "\n" in prompt or re.match(r"\s*(#|[-*] |\d+[.)] )", prompt):
+        problems.append("Send the prompt as one paragraph of plain prose: no heading, list or line break.")
+    if re.search(r"`|\.lean\b|\bGoals/|\bsorry\b|\bcheckpoints?\b|\broadmap\b", prompt, re.IGNORECASE):
+        problems.append("Write the prompt as a physics question a person would ask. Move file names, Lean code "
+                        "and checkpoints to the roadmap.")
+    if re.search(r"(^|[.!?]\s+)(Question|Scope|Assumptions?|Deliverables?|Context|Task|Goal)\s*:", prompt, re.IGNORECASE):
+        problems.append("Write the prompt as ordinary sentences, without labels such as 'Scope:' or 'Deliverable:'.")
+    if any(fenced for _, fenced in _roadmap_lines(roadmap)):
+        problems.append("Write the roadmap without fenced code blocks.")
+    headings = [line.rstrip() for line, fenced in _roadmap_lines(roadmap) if not fenced and HEADING.match(line)]
+    shaped = headings == ROADMAP_HEADINGS and roadmap.lstrip().startswith("# Approach")
+    if not shaped:
+        problems.append("The roadmap has exactly three headings, in this order and with nothing before the first: "
+                        "'# Approach', '# Steps', '# Acceptance criteria'. Use no other heading.")
+    if re.search(r"goal-[0-9a-f]{32}|\bGoals/|\.lean\b", roadmap):
+        problems.append("Write the roadmap as physics steps, without file names or the goal's identifier. "
+                        "The agent that takes a step is told where its Lean files go.")
+    if not shaped:
+        return problems
+    approach = _section(roadmap, "# Approach")
+    if not approach or len(approach) > MAX_APPROACH_CHARS:
+        problems.append(f"'# Approach' is one paragraph of at most {MAX_APPROACH_CHARS} characters. "
+                        f"Yours has {len(approach)}.")
+    steps = roadmap_checkpoints(roadmap)
+    if not steps:
         problems.append("Under '# Steps', number the steps 1, 2, 3 in order at the start of a line, and make each "
                         "'Depends on' line name only earlier steps.")
-    if "# Acceptance criteria" in top and not roadmap_acceptance_criteria(roadmap):
-        problems.append("The '# Acceptance criteria' section is empty.")
+    elif not STEP_RANGE[0] <= len(steps) <= STEP_RANGE[1]:
+        problems.append(f"Write {STEP_RANGE[0]} to {STEP_RANGE[1]} steps. Yours has {len(steps)}.")
+    # A step's first line is its title, shown as the checkpoint's name in Status. The detail goes underneath.
+    for step in steps:
+        number, title, body = step["checkpoint"], step["title"], step["description"]
+        if len(title) > MAX_STEP_TITLE_CHARS or "`" in title or "**" in title or title.endswith("."):
+            problems.append(f"Step {number}: start with a plain title of at most {MAX_STEP_TITLE_CHARS} characters "
+                            "on its own line, with no full stop, bold or code. Put the detail on the lines below it.")
+        if not body or len(body) > MAX_STEP_BODY_CHARS:
+            problems.append(f"Step {number}: under the title, write one or two sentences of at most "
+                            f"{MAX_STEP_BODY_CHARS} characters saying what to establish and how it is checked. "
+                            f"Yours has {len(body)}.")
+    criteria = roadmap_acceptance_criteria(roadmap)
+    if not criteria or len(criteria) > MAX_CRITERIA_CHARS:
+        problems.append(f"'# Acceptance criteria' is one to three sentences of at most {MAX_CRITERIA_CHARS} "
+                        f"characters. Yours has {len(criteria)}.")
     return problems

@@ -83,7 +83,7 @@ def build(args):
 
         def _step(self, name, command, *, cwd, network, timeout_minutes, log, env=None):
             environment = {
-                "PATH": f"{elan / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
+                "PATH": f"{elan / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
                 "HOME": str(folders["home"]), "ELAN_HOME": str(elan), "TMPDIR": str(scratch),
                 "MATHLIB_CACHE_DIR": str(data / "mathlib-cache"), "LANG": "en_US.UTF-8", **(env or {}),
             }

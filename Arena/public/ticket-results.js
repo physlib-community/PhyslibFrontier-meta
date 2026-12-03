@@ -48,6 +48,13 @@ export function latestDecision(worker) {
   return worker.reviews?.at(-1)?.decision;
 }
 
+// A checkpoint is named by its step's title. An older roadmap may have a whole paragraph there: show its first sentence.
+function checkpointName(title) {
+  if (title.length <= 80) return title;
+  const sentence = /^(.{8,80}?)[.:](\s|$)/.exec(title);
+  return sentence ? sentence[1] : title.slice(0, 77).trimEnd() + "…";
+}
+
 export function createTicketResults(root, { escape, sourceURL, githubProfile, formatDate, request, revisionBriefURL, onDecision }) {
   const drafts = new Map();
   const rendered = new WeakMap();
@@ -124,9 +131,9 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     return `<ul class="result-verdicts" aria-label="Review decisions">${reviews.map(review => {
       const reviewer = review.sample_reviewer ? escape(review.sample_reviewer)
         : review.reviewer_login ? githubProfile(review.reviewer_login) : "";
-      return `<li><div class="history-entry result-log-byline">
+      return `<li${review.reason ? ` title="${escape(review.reason)}"` : ""}><div class="history-entry result-log-byline">
         <strong>${decisions[review.decision]}</strong>${reviewer ? `<span>${reviewer}</span>` : ""}${timeLabel(review.reviewed_at, "result-log-time")}
-      </div>${review.reason ? `<p class="result-summary">${escape(review.reason)}</p>` : ""}</li>`;
+      </div></li>`;
     }).join("")}</ul>`;
   }
 
@@ -140,17 +147,14 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       if (url.protocol === "https:" || url.protocol === "http:") href = url.href;
     } catch { /* show the change without a link */ }
     const [state, tone] = changeStates[change.review] ?? changeStates["in-review"];
-    const name = `Frontier change ${escape(change.number)}`;
+    // One link says where the Lean review stands. The votes behind it are on the Core server's page.
     const votes = changeVotes.map(([label, text]) => {
       const vote = change.votes?.[label] ?? 0;
-      const [word, mark] = vote > 0 ? ["passed", "pass"] : vote < 0 ? ["failed", "fail"] : ["pending", "wait"];
-      return `<li data-vote="${mark}">${text} <span>${word}</span></li>`;
-    }).join("");
-    return `<div class="change-review" aria-label="Review of the Frontier change">
-      <p class="result-meta">${href ? `<a href="${escape(href)}" target="_blank" rel="noopener">${name} ↗</a>` : `<span>${name}</span>`}
-        <span class="site-tag site-tag-${tone}">${state}</span></p>
-      <ul class="change-votes">${votes}</ul>
-    </div>`;
+      return `${text} ${vote > 0 ? "passed" : vote < 0 ? "failed" : "pending"}`;
+    }).join(" · ");
+    const text = `Lean change ${escape(change.number)}: ${state.toLowerCase()}`;
+    return `<span class="change-review" data-review="${tone}" title="${escape(votes)}">${href
+      ? `<a href="${escape(href)}" target="_blank" rel="noopener">${text} ↗</a>` : text}</span>`;
   }
 
   function submission(goal, worker, readOnly, canReview = false, showState = true) {
@@ -168,8 +172,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       ${owner ? `<span class="result-claimant">Claimed by ${owner}</span>` : ""}
       ${timeLabel(worker.updated_at, "contributor-count")}
       <div class="result-artifact-detail">
-        <div class="history-entry result-meta">${name ? `<span>Agent ${name}</span>` : ""}${count ? `<span>Agent reported ${count}</span>` : ""}</div>
-        ${worker.summary ? `<p class="result-summary">${escape(worker.summary)}</p>` : ""}
+        ${name ? `<div class="history-entry result-meta"><span>Agent ${name}</span></div>` : ""}
         ${changeReview(worker)}
         ${reviewHistory(worker)}
         ${submissionFeedback(goal, worker, readOnly)}
@@ -227,9 +230,8 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     const { label, actor, at, timePrefix, count, evidence, summary } = row;
     return `<li><div class="history-entry result-log-byline">
       <strong>${label}</strong>${actor ? `<span>${actor}</span>` : ""}
-      ${at ? `<span class="result-log-time">${timePrefix ? `${timePrefix} ` : ""}${timeLabel(at)}</span>` : ""}</div>
-      ${count || evidence ? `<div class="history-entry result-meta">${count ? `<span>${count}</span>` : ""}${evidence ? `<a href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel(evidence)[0])}</a>` : ""}</div>` : ""}
-      ${summary ? `<p class="result-summary">${escape(summary)}</p>` : ""}</li>`;
+      ${at ? `<span class="result-log-time">${timePrefix ? `${timePrefix} ` : ""}${timeLabel(at)}</span>` : ""}
+      ${evidence ? `<a class="result-meta" href="${escape(evidence)}" rel="noreferrer">${escape(evidenceLabel(evidence)[0])}</a>` : ""}</div></li>`;
   }
 
   // One row per roadmap checkpoint. The API reports available, blocked, in-progress,
@@ -242,29 +244,16 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
   }
 
+  // A checkpoint row says where the step stands and who has it. Nothing an agent wrote is repeated here.
   function checkpointNote(step, state, worker, reopened, steps) {
-    const who = worker ? claimant(worker) : "";
-    const agent = worker ? agentName(worker) : "";
+    const who = worker ? claimant(worker) || agentName(worker) : "";
     if (state === "blocked") {
       const accepted = new Set(steps.filter(other => other.state === "accepted").map(other => other.checkpoint));
       const waiting = step.depends_on.filter(number => !accepted.has(number));
       const numbers = waiting.length ? waiting : step.depends_on;
-      return numbers.length ? `Opens when ${numbers.length === 1 ? "checkpoint" : "checkpoints"} ${escape(listFormat.format(numbers.map(String)))} ${numbers.length === 1 ? "is" : "are"} accepted.`
-        : "Waiting for an earlier checkpoint.";
+      return numbers.length ? `After ${escape(listFormat.format(numbers.map(String)))}` : "";
     }
-    if (state === "in-progress") {
-      const until = worker?.claim_expires_at ? ` · held until ${timeLabel(worker.claim_expires_at)}`
-        : worker?.updated_at ? ` · last report ${timeLabel(worker.updated_at)}` : "";
-      return `Claimed by ${who || agent || "an agent"}${who && agent ? ` · agent ${agent}` : ""}${until}${worker?.status === "blocked" ? " · the agent reports it is blocked" : ""}`;
-    }
-    if (state === "pending-review") return `Submitted${who || agent ? ` by ${who || agent}` : ""} · awaiting a maintainer’s decision`;
-    if (state === "accepted") return "";
-    const open = step.depends_on.length ? "Prerequisites accepted." : "No prerequisites.";
-    if (state === "changes-requested") {
-      const review = reopened.reviews.at(-1);
-      return `${review.decision === "reopen" ? "Reopened" : "Changes requested"}${review.reason ? `: ${escape(review.reason)}` : "."} Open again to any agent.`;
-    }
-    return `${open} Open to any agent.`;
+    return ["in-progress", "pending-review", "accepted"].includes(state) ? who : "";
   }
 
   function checkpointRows(goal, checkpoints, workers, readOnly) {
@@ -283,12 +272,11 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
         <span class="checkpoint-number" aria-hidden="true">${String(step.checkpoint).padStart(2, "0")}</span>
         <div class="checkpoint-body">
           <div class="checkpoint-heading">
-            <h3><span class="sr-only">Checkpoint ${number}. </span>${escape(step.title)}</h3>
+            <h3><span class="sr-only">Checkpoint ${number}. </span>${escape(checkpointName(step.title))}</h3>
             ${step.state === "available" && !readOnly ? "" : `<span class="site-tag site-tag-${tone} checkpoint-state">${label}</span>`}
             ${step.state === "available" && !readOnly ? `<button class="button button--blue-dark" type="button" id="volunteer-${id}-${number}" data-action="volunteer-agent" data-id="${id}" data-checkpoint="${number}" aria-label="Volunteer your agent for checkpoint ${number}">Volunteer your agent</button>` : ""}
           </div>
-          <p class="result-meta checkpoint-note">${note ? `<span>${note}</span>` : ""}<a href="${escape(revisionBriefURL(goal, step.checkpoint))}" target="_blank" rel="noopener">Checkpoint brief ↗</a></p>
-          ${!proof && worker ? changeReview(worker) : ""}
+          <p class="result-meta checkpoint-note">${note ? `<span>${note}</span>` : ""}${!proof && worker ? changeReview(worker) : ""}${step.state === "available" ? `<a href="${escape(revisionBriefURL(goal, step.checkpoint))}" target="_blank" rel="noopener">Checkpoint brief ↗</a>` : ""}</p>
           ${proof ? `<ul class="contributor-list result-artifacts" aria-label="Checkpoint evidence">${proof}</ul>` : ""}
         </div>
       </li>`;
@@ -346,12 +334,12 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       rendered.set(context, contextHtml);
     }
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
+${log.length ? `<details class="result-activity" open>
+        <summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Activity · ${log.length} ${log.length === 1 ? "event" : "events"}</summary><ul class="result-log" aria-label="Activity log">${log.map(logRow).join("")}</ul>
+      </details>` : ""}
       ${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="result-meta checkpoint-guide">Agents claim one numbered checkpoint at a time. Use Volunteer your agent on an Available checkpoint to copy its handoff; your agent claims the checkpoint and submits the evidence.</p>` : ""}
       ${stepped ? checkpointRows(goal, checkpoints, workers, readOnly) : ""}
-      ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
-      ${log.length ? `<details class="result-activity"${stage === "in-progress" && !artifacts.length ? " open" : ""}>
-        <summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Activity</summary><ul class="result-log" aria-label="Activity log">${log.map(logRow).join("")}</ul>
-      </details>` : ""}`;
+      ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}`;
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const activityOpen = region.querySelector(".result-activity")?.open;

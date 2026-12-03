@@ -21,6 +21,8 @@ ARENA_SEED_AUTHOR = "preview-author"
 ARENA_DEMO_PROPOSAL_AUTHOR = 'arena-preview:open-proposal'
 MAX_ROADMAP_CHARS = 1_000_000
 MAX_EVIDENCE_CHARS = 2500
+# A ticket states its goal briefly, so people can weigh it against the others. The detail goes in the roadmap.
+MAX_PROMPT_CHARS = 600
 DRAFT_UPVOTES_REQUIRED = 2
 DRAFT_INVITE_SECONDS = 10 * 60
 DRAFT_CLAIM_SECONDS = 30 * 60
@@ -179,7 +181,7 @@ def goal_fields(title: str, category: str, description: str, evidence: str, *, s
     return (
         checked_text(title, 'Goal title', 160),
         checked_text(category, 'Category', 64),
-        checked_text(description, 'Prompt', 2500, optional=source_backed),
+        checked_text(description, 'Prompt', MAX_PROMPT_CHARS, optional=source_backed),
         checked_text(evidence, 'Evidence', MAX_EVIDENCE_CHARS, optional=True),
     )
 
@@ -815,7 +817,7 @@ class Board:
         if revision is None:
             raise ValueError('Choose the proposal revision to edit.')
         title = checked_text(title, 'Goal title', 160)
-        description = checked_text(description, 'Proposal', 2500)
+        description = checked_text(description, 'Proposal', MAX_PROMPT_CHARS)
         if category is not UNCHANGED:
             category = checked_text(category, 'Category', 64)
         if goal_type is not UNCHANGED and goal_type is not None and goal_type not in NATIVE_GOAL_TYPES:
@@ -882,7 +884,7 @@ class Board:
         check_revision(revision)
         if revision is None:
             raise ValueError('Choose the proposal revision to draft.')
-        description = checked_text(description, 'Prompt', 2500)
+        description = checked_text(description, 'Prompt', MAX_PROMPT_CHARS)
         roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS)
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -968,7 +970,7 @@ class Board:
             folder = payload['folder']
             if not isinstance(folder, str) or folder not in TASK_FOLDERS:
                 raise ValueError('Choose the Physlib folder this work belongs in: ' + ', '.join(sorted(TASK_FOLDERS)) + '.')
-            description = checked_text(payload['description'], 'Prompt', 2500)
+            description = checked_text(payload['description'], 'Prompt', MAX_PROMPT_CHARS)
             roadmap = checked_text(payload['roadmap'], 'Roadmap', MAX_ROADMAP_CHARS)
             if ARENA_CREDENTIAL.search(unquote(description)) or ARENA_CREDENTIAL.search(unquote(roadmap)):
                 raise ValueError('Remove Arena credentials before publishing the draft.')

@@ -21,7 +21,8 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 ARENA = Path(__file__).resolve().parents[1]
 ORIGIN = "https://arena.example.invalid"
 TITLE = "Arena recovery smoke question"
-PROMPT = "Check a disposable goal after restoring its database."
+PROMPT = ("Check a disposable goal after restoring its database. Restore each of the three databases from its "
+          "backup and confirm that the question, its discussion and its vote read back unchanged.")
 COMMENT = "This local discussion must survive recovery."
 HOSTED_ACCOUNTS = {
     "proposer": "201",
@@ -127,7 +128,8 @@ def exercise_writes(base):
     require(PROMPT in claimed["brief"] and COMMENT in claimed["brief"], "Draft claim has the wrong planning brief.")
     request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={
         "action": "submit", "description": PROMPT, "folder": "Mathematics",
-        "roadmap": "# Steps\n1. Restore the three databases and check the recovered records.\n\n"
+        "roadmap": "# Approach\nRestore each database from its backup and compare what is read back.\n\n"
+                   "# Steps\n1. Restore the three databases\nRestore each one and check the recovered records.\n\n"
                    "# Acceptance criteria\nRead the question, discussion, and vote after recovery.",
     })
     request(client, base, "/api/goals/edit-proposal", status=409, payload={
@@ -244,18 +246,20 @@ def exercise_hosted(base, sessions, frontend, scratch):
     draft_ticket = call("/api/goals/draft-invite", proposal, person="drafter", status=201)["pairing_code"]
     competing = call("/api/goals/draft-invite", proposal, person="voter-one", status=201)["pairing_code"]
     # Put a large Unicode source appendix in a valid roadmap to cover text and JSON byte limits.
-    roadmap = ("# Approach\nCount subsets by size.\n\n# Steps\n1. List the allowed sizes.\n"
-               "2. Count the subsets.\n\n# Acceptance criteria\nGive the counts by size and their sum.\n"
-               "\n# Fixture appendix\n")
-    roadmap += "𐐷" * (1_000_000 - len(roadmap))
-    submission = {"action": "submit", "description": "Enumerate all even subsets of four labeled objects.",
+    roadmap = ("# Approach\nCount subsets by size.\n\n# Steps\n1. List the allowed sizes\nAn even subset of four "
+               "objects has zero, two or four elements.\n\n2. Count the subsets\nCount the subsets of each allowed "
+               "size and add them.\nDepends on 1\n\n# Acceptance criteria\nGive the counts by size and their sum.\n")
+    submission = {"action": "submit", "description": "Enumerate all even subsets of four labeled objects. Give the "
+                  "number of subsets of each allowed size, and show that the counts add up to half of all subsets.",
                   "roadmap": roadmap, "folder": "Mathematics"}
     call(draft_path, submission, token=draft_ticket, status=409)
     claimed = call(draft_path, {"action": "claim"}, token=draft_ticket)
     require(claimed["goal_id"] == goal_id and claimed["revision"] == 2 and feedback in claimed["brief"]
             and edited["description"] in claimed["brief"], "Draft claim did not pin the edited proposal and feedback.")
     call(draft_path, {"action": "claim"}, token=competing, status=409)
-    oversized = call(draft_path, {**submission, "roadmap": roadmap + "𐐷"}, token=draft_ticket, status=400)
+    # A roadmap one character over the size limit is refused for its length, before the schema is read.
+    oversized = call(draft_path, {**submission, "roadmap": roadmap + "𐐷" * (1_000_001 - len(roadmap))},
+                     token=draft_ticket, status=400)
     require("1000000 characters" in oversized["error"], "The draft rejected its roadmap length for the wrong reason.")
     receipt = call(draft_path, submission, token=draft_ticket)
     require({key: receipt[key] for key in ("goal_id", "revision", "status", "folder")} ==

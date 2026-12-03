@@ -392,8 +392,12 @@ class GoalApprovalTests(unittest.TestCase):
         author, volunteer, second_volunteer = (self.session(user) for user in (AUTHOR, PARTICIPANT, REVIEWER))
         invite_path, agent_path = "/api/goals/draft-invite", "/api/goals/draft-agent"
         claim = {"action": "claim"}
-        submission = {"action": "submit", "folder": "QuantumMechanics", "description": "Derive and check the limit.",
-                      "roadmap": "# Steps\n1. Derive the limit.\n\n# Acceptance criteria\nShow agreement."}
+        submission = {"action": "submit", "folder": "QuantumMechanics",
+                      "description": "Derive the classical limit of the result and check it against the known "
+                                     "expression. State the regime in which the two agree.",
+                      "roadmap": "# Approach\nTake the limit directly.\n\n# Steps\n1. Derive the limit\n"
+                                 "Take the limit and compare it with the known expression.\n\n"
+                                 "# Acceptance criteria\nShow agreement."}
         with self.serve() as request:
             fields = {key: FIELDS[key] for key in ("title", "category", "description")}
             goal_id = request("/api/goals", fields, cookie=author)[1]["created"]
