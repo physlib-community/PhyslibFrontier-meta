@@ -4,8 +4,8 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { arc, arcSubject, declarationFile, frame, labelWidth, mergeRowCells, nativeModule, pointGlyph, refreshLabelMetrics, SUBJECT_FONT, LABELS, layout, polar, pretty, SOURCES, WHOLE } from "./layout";
-import type { DeclarationDates, Destination, Dot, Entry, MapData, Sector, Source, Tile } from "./layout";
+import { arc, arcSubject, declarationFile, frame, labelWidth, mergeRowCells, nativeModule, pointGlyph, refreshLabelMetrics, SUBJECT_FONT, LABELS, layout, polar, pretty, SOURCES, WHOLE, withFrontier } from "./layout";
+import type { DeclarationDates, Destination, Dot, Entry, FrontierGoal, MapData, Sector, Source, Tile } from "./layout";
 import { RoadmapInspector } from "./roadmap-inspector";
 import { RoadmapSidebar } from "./roadmap-sidebar";
 import { RoadmapContributors } from "./roadmap-contributors";
@@ -26,11 +26,11 @@ type References = { modules: Paths; folders: FolderPaths };
 export type NewDeclarations = ReadonlyMap<string, ReadonlySet<string>>;
 const allSources = new Set<Source>(SOURCES);
 const colors: Record<Source, string> = {
-  Physlib: "var(--rm-physlib)", PhyslibAlpha: "var(--rm-alpha)", UnformalizedClaims: "var(--rm-todo)",
+  Physlib: "var(--rm-physlib)", PhyslibAlpha: "var(--rm-alpha)", PhyslibFrontier: "var(--rm-frontier)", UnformalizedClaims: "var(--rm-todo)",
 };
 
 const surfaces: Record<Source, string> = {
-  Physlib: "var(--tile-physlib)", PhyslibAlpha: "var(--tile-alpha)", UnformalizedClaims: "var(--tile-todo)",
+  Physlib: "var(--tile-physlib)", PhyslibAlpha: "var(--tile-alpha)", PhyslibFrontier: "var(--tile-frontier)", UnformalizedClaims: "var(--tile-todo)",
 };
 
 function searchText(value: string) {
@@ -123,6 +123,7 @@ function regionActions(entry: Entry, references: References, visible = allSource
     return [];
   }
   if (kind !== "file") return [];
+  if (node.frontierHref) return visible.has("PhyslibFrontier") ? [{href:node.frontierHref,label:"Open the Arena ticket →"}] : [];
   const links = fileDestinations(entry,references).filter(link => visible.has(link.source) && (!source || source === link.source));
   const docs = links.find(link => link.source === "Physlib" && link.href.startsWith("/docs/")) ??
     links.find(link => link.href.startsWith("/docs/"));
@@ -133,12 +134,13 @@ function regionActions(entry: Entry, references: References, visible = allSource
 }
 
 const softSurfaces: Record<Source,string> = {
-  Physlib: "var(--soft-physlib)", PhyslibAlpha: "var(--soft-alpha)", UnformalizedClaims: surfaces.UnformalizedClaims,
+  Physlib: "var(--soft-physlib)", PhyslibAlpha: "var(--soft-alpha)", PhyslibFrontier: "var(--tile-frontier)", UnformalizedClaims: surfaces.UnformalizedClaims,
 };
 // Folders without a visible library take a neutral surface.
 const neutralSurface = "var(--soft-neutral)";
 function fileSurface(source: Source, documented: Set<Source>) {
   if (source === "PhyslibAlpha") return "var(--file-alpha)";
+  if (source === "PhyslibFrontier") return "var(--tile-frontier)";
   return documented.has(source) ? surfaces[source] : softSurfaces[source];
 }
 
@@ -229,9 +231,10 @@ const Sectors = memo(function Sectors({ index, tileIndices, visible, references,
     const documented = new Set(fileLinks.filter(link => link.href.startsWith("/docs/")).map(link => link.source));
     const visibleNative = (["Physlib", "PhyslibAlpha"] as const).find(source => visible.has(source) && entry.sources.includes(source));
     const visibleArticle = entry.node.apiMapLinks?.find(link => visible.has(link.source));
-    const bandSource = (!major && visibleArticle?.source) || visibleNative;
+    const frontierOnly = !visibleNative && visible.has("PhyslibFrontier") && entry.sources.includes("PhyslibFrontier") ? "PhyslibFrontier" as const : undefined;
+    const bandSource = (!major && visibleArticle?.source) || visibleNative || frontierOnly;
     const fill = folder ?
-      (bandSource === "Physlib" ? "var(--band-physlib)" : bandSource === "PhyslibAlpha" ? "var(--band-alpha)" : "var(--band-neutral)") : "var(--rm-canvas)";
+      (bandSource === "Physlib" ? "var(--band-physlib)" : bandSource === "PhyslibAlpha" ? "var(--band-alpha)" : bandSource === "PhyslibFrontier" ? "var(--band-frontier)" : "var(--band-neutral)") : "var(--rm-canvas)";
     const openClaimsOnly = entry.kind === "folder" && showsOnlyOpenClaims(counts.get(entry), visible);
     const shown = (openClaimsOnly || entry.kind === "todos") ? visible.has("UnformalizedClaims")
       : entry.sources.some(source => source !== "UnformalizedClaims" && visible.has(source))
@@ -243,7 +246,7 @@ const Sectors = memo(function Sectors({ index, tileIndices, visible, references,
     const splitFile = entry.kind === "file" && t.fields.some(field => field.source === "Physlib") &&
       t.fields.some(field => field.source === "PhyslibAlpha");
     const href = splitFile ? undefined : action?.href;
-    const targetTitle = fullName + (entry.kind === "file" ? ".lean" : "") + (action ? " · " + action.label.replace(/ [→↗]$/,"") : "");
+    const targetTitle = fullName + (entry.kind === "file" && !entry.node.frontierHref ? ".lean" : "") + (action ? " · " + action.label.replace(/ [→↗]$/,"") : "");
     const history = shown && t.dots.length && (additions || future) ? historyLayers(t.dots, visible, additions, future) : undefined;
     const grayAreas = new Map<Source, { path: string; complete: boolean }>();
     for (const field of t.fields) {
@@ -255,7 +258,8 @@ const Sectors = memo(function Sectors({ index, tileIndices, visible, references,
     const tilePath = arc(sector);
     const tileCutout = [...grayAreas.values()].map(area => area.path).join("");
     const tileFill = openClaimsOnly ? surfaces.UnformalizedClaims
-      : folder && (major || !(map && articleShown)) ? (bandSource ? softSurfaces[bandSource] : neutralSurface) : fill;
+      // Arena's Globe is about Frontier work, so a folder with an API map is drawn like any other folder.
+      : folder ? (bandSource ? softSurfaces[bandSource] : neutralSurface) : fill;
     const content = <g key={entry.kind + entry.node.path} role={href ? undefined : !splitFile && actions.length ? "button" : "group"} tabIndex={!href && !splitFile && shown ? 0 : undefined}
       cursor={actions.length ? "pointer" : undefined}
       aria-label={href ? undefined : targetTitle} data-tile={i} data-kind={entry.kind} data-path={entry.node.path} data-count={entry.results} data-weight={entry.weight} data-start={t.bounds.start} data-end={t.bounds.end} visibility={shown ? "visible" : "hidden"}>
@@ -600,7 +604,7 @@ function InteractiveMap({ data, references, additions, future, dates }: {
       <button className={styles.resetMap} onClick={reset}>Reset Globe</button>
       <select aria-label="Physlib Globe subject" title="Zoom to a physics field" disabled={!data} value={field?.node.path ?? ""} onChange={e => zoomField(e.target.value)}>
         <option value="">Whole Globe</option>{fields.map(item => <option key={item.node.path} value={item.node.path}>{pretty(item.node.name)}</option>)}</select>
-      <div className={styles.filters} aria-label="Physlib Globe sources">{(["Physlib", "PhyslibAlpha", "UnformalizedClaims"] as const).map(s => <button key={s} type="button" aria-pressed={visible.has(s)}
+      <div className={styles.filters} aria-label="Physlib Globe sources">{(["Physlib", "PhyslibAlpha", "PhyslibFrontier", "UnformalizedClaims"] as const).map(s => <button key={s} type="button" aria-pressed={visible.has(s)}
         className={s === "UnformalizedClaims" ? styles.openClaimsFilter : undefined}
         style={s !== "UnformalizedClaims" && visible.has(s) ? {background:surfaces[s], borderColor:colors[s]} : undefined}
         onClick={() => toggleSource(s)}>
@@ -687,10 +691,10 @@ function InteractiveMap({ data, references, additions, future, dates }: {
 const EMPTY_PATHS: Paths = {};
 type ViewerProps = {
   referencePaths: Paths; folderPaths?: FolderPaths; dataUrl?: string;
-  additions?: NewDeclarations; future?: NewDeclarations; dates?: DeclarationDates;
+  additions?: NewDeclarations; future?: NewDeclarations; dates?: DeclarationDates; frontier?: FrontierGoal[];
 };
 
-export default function RoadmapViewer({referencePaths,folderPaths = EMPTY_PATHS,dataUrl,additions,future,dates}: ViewerProps) {
+export default function RoadmapViewer({referencePaths,folderPaths = EMPTY_PATHS,dataUrl,additions,future,dates,frontier}: ViewerProps) {
   const [data,setData] = useState<MapData>();
   const [error,setError] = useState(false);
   const references = useMemo(() => ({modules:referencePaths,folders:folderPaths}),[referencePaths,folderPaths]);
@@ -710,5 +714,6 @@ export default function RoadmapViewer({referencePaths,folderPaths = EMPTY_PATHS,
     return () => controller.abort();
   },[dataUrl]);
   if (error) return <p role="alert">The Physlib Globe could not be loaded. <a href={officialUrl("/api-maps")}>Browse API Maps →</a></p>;
-  return <InteractiveMap data={data} references={references} additions={additions} future={future} dates={dates}/>;
+  const merged = useMemo(() => withFrontier(data,frontier),[data,frontier]);
+  return <InteractiveMap data={merged} references={references} additions={additions} future={future} dates={dates}/>;
 }

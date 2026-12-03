@@ -1,8 +1,8 @@
 const sections = {
-  tasks: ["My tasks", "You haven’t proposed any tasks yet."],
-  assignments: ["Agent work", "You haven’t claimed a task with an agent yet."],
-  reviews: ["Reviews", "You haven’t reviewed any submissions or approved a task yet."],
-  approvals: ["Approval queue", "No tasks are ready for your approval."],
+  tasks: ["My tickets", "You haven’t proposed any tickets yet."],
+  assignments: ["Agent work", "You haven’t claimed a checkpoint with an agent yet."],
+  reviews: ["Reviews", "You haven’t reviewed any submissions or approved a draft yet."],
+  approvals: ["Drafts to approve", "No drafts are waiting for your approval."],
 };
 const decisions = {approve: "Approved for the queue", accept: "Accepted", "request-changes": "Requested changes", reopen: "Reopened"};
 

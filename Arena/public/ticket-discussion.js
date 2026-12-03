@@ -28,7 +28,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     if (editing?.id === comment.id) {
       return `<form class="direction-form" data-goal="${goalId}" data-direction="${id}">
         <textarea name="text" rows="3" maxlength="1000" required aria-label="Edit comment">${escape(editing.text)}</textarea>
-        <button class="button" type="submit">Save</button>
+        <button class="button button--blue-dark" type="submit">Save</button>
         <button class="text-button" type="button" data-action="cancel-comment-edit" data-id="${id}">Cancel</button>
       </form>`;
     }
@@ -101,7 +101,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
       if (goal.can_volunteer_draft) {
         ticketAction = `<button class="button button--blue-dark" type="button" data-action="volunteer-agent" data-id="${id}">Draft with AI</button>`;
       } else {
-        const message = goal.draft_assignment ? "A volunteer’s agent is drafting." : "Upvote to help move this proposal to Draft.";
+        const message = goal.draft_assignment ? "A volunteer’s agent is drafting." : "Two upvotes unlock Draft with AI.";
         ticketAction = `<span class="proposal-draft-note">${message}</span>`;
       }
     }

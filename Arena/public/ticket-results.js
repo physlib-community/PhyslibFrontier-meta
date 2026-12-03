@@ -28,7 +28,7 @@ const changeVotes = [
   ["Code-Review", "Code review"],
 ];
 const changeStates = {
-  merged: ["Merged into Frontier", "success"],
+  merged: ["Merged", "success"],
   passed: ["Passed review", "success"],
   blocked: ["Changes needed", "danger"],
   "in-review": ["In review", "neutral"],
@@ -299,7 +299,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     const current = [], log = [];
     const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
     if (approval) {
-      log.push({ label: "Approved for dispatch", actor: githubProfile(approval.approver_login), at: approval.approved_at });
+      log.push({ label: "Approved for the queue", actor: githubProfile(approval.approver_login), at: approval.approved_at });
     }
     for (const worker of workers) {
       if (worker.revision !== goal.revision) continue;
@@ -322,7 +322,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     const state = stageLabels[stage];
     const stepped = feedState === "ready" && checkpoints.length > 0;
     let summary = "";
-    if (stage === "draft") summary = "The proposer or a maintainer can edit this draft. A maintainer who is not the proposer signs off on it.";
+    if (stage === "draft") summary = "Endorse the roadmap if it is the right plan, or comment. The proposer or a maintainer can edit it. A maintainer who is not the proposer approves it for the queue.";
     else if (stepped) summary = checkpointSummary(checkpoints);
     else if (stage === "queued") summary = "Approved and waiting for an agent.";
     const showState = state && feedState === "ready";
@@ -366,6 +366,8 @@ ${log.length ? `<details class="result-activity" open>
     const markup = [
       canVolunteer ? `<button type="button" class="button button--blue-dark" id="volunteer-${id}" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>` : "",
       stage === "proposal" && !readOnly ? `<button type="button" class="button" id="proposal-upvote-${id}" data-action="vote" data-kind="goal" data-id="${id}" data-vote-value="1" aria-pressed="${Boolean(upvoted)}">Upvote <span>${escape(goal.upvotes)}</span></button>` : "",
+      // Upvoting a ticket says the question is worth asking. Endorsing says this roadmap is the way to answer it.
+      stage === "draft" && goal.roadmap?.trim() && !readOnly ? `<button type="button" class="button" id="roadmap-endorse-${id}" data-action="vote" data-kind="roadmap" data-id="${id}@${escape(goal.revision)}" data-vote-value="1" aria-pressed="${Boolean(goal.roadmap_endorsed)}" title="Say this roadmap is the right plan. An edit to the roadmap starts the count again.">Endorse roadmap <span>${escape(goal.roadmap_endorsements ?? 0)}</span></button>` : "",
       stage === "draft" && !goal.approval_required && goal.can_manage_queue && !readOnly
         ? `<button type="button" class="button button--blue-dark" data-action="toggle-goal-queue" data-id="${id}" data-revision="${goal.revision}" data-queued="true">Queue</button>` : "",
     ].join("");

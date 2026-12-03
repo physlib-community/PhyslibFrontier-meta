@@ -122,7 +122,7 @@ test("status exists for a draft or queue entry and old result URLs target its se
   assert.match(render([], { ticket: { ...goal, queued: false }, stage: "proposal" }), /Proposal/);
   assert.doesNotMatch(render([], { ticket: { ...goal, revision: 4, queued: false }, stage: "proposal" }), /Approved by/);
   assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null,
-    review_submitted_at: null }, stage: "draft" }), /A maintainer who is not the proposer signs off/);
+    review_submitted_at: null }, stage: "draft" }), /A maintainer who is not the proposer approves it for the queue/);
   assert.match(render([], { stage: "queued" }), /ticket-state">Queued<\/span>/);
   assert.doesNotMatch(render([submitted], { ticket: { ...goal, queued: false } }), /In review/);
   assert.match(render([{ ...submitted, status: "working", online: false }]), /Assignment expired/);
@@ -181,7 +181,7 @@ test("preserves the exact legacy Wilson report and omits its illustrative placeh
 test("approval precedes reports with the same displayed second", () => {
   const ticket = { ...goal, approval: { ...goal.approval, approved_at: "2026-12-01T12:00:00.500Z" } };
   const html = render([{ ...submitted, status: "working", online: true, claimed_at: submitted.updated_at }], { ticket });
-  assert(html.indexOf("Approved for dispatch") < html.indexOf("Assignment claimed"));
+  assert(html.indexOf("Approved for the queue") < html.indexOf("Assignment claimed"));
   assert(html.indexOf("Assignment claimed") < html.indexOf("Agent report"));
 });
 

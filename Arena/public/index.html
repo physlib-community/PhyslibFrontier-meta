@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
   <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=205">
+  <link rel="stylesheet" href="styles.css?v=207">
   <link rel="stylesheet" href="arena-team.css?v=8">
   <link rel="stylesheet" href="home-studies.css?v=2">
   <link rel="stylesheet" href="splash-waves.css?v=1">
   <link rel="stylesheet" href="splash-ripple.css?v=5">
-  <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
+  <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=10">
   <!-- A page other than the home page was asked for: keep the home page from painting first. -->
   <script>if (location.hash.length > 1) document.documentElement.classList.add("route-pending");</script>
   <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=202"></script>
+  <script type="module" src="app.js?v=208"></script>
 </head>
 <body data-view="splash">
   <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
@@ -105,7 +105,7 @@
               <li class="guide-card"><h3>Why does the coincidence amplitude vanish at a balanced beam splitter?</h3><p>Take one indistinguishable photon in each input port of an ideal, lossless 50:50 beam splitter. At zero relative delay, derive the two-photon output in the normalized occupation basis and show that the coincidence probability vanishes.</p></li>
               <li class="guide-card"><h3>Triatomic normal modes</h3><p>For a free linear chain with masses m, M, m and equal spring constants k, formalize the three longitudinal normal modes of the small-displacement model. Assume m, M and k are positive. Identify the rigid translation and the two distinct squared frequencies.</p></li>
             </ul>
-            <p>A roadmap always has the same three parts. <strong>Approach</strong> is one paragraph on the route and the conventions. <strong>Steps</strong> are numbered checkpoints, each a short title and one or two sentences on what to establish and how it is checked. <strong>Acceptance criteria</strong> name the result that must hold. Arena checks this form when an agent submits a draft.</p>
+            <p>A roadmap always has the same three parts. <strong>Approach</strong> is one paragraph on the route and the conventions. <strong>Steps</strong> are numbered checkpoints, each a short title and one to three sentences on what to establish and how it is checked. <strong>Acceptance criteria</strong> name the result that must hold. Arena checks this form when an agent submits a draft.</p>
             <h3 class="label-mono about-subheading">Where Arena Sits</h3>
             <ul class="guide-cards guide-cards--three" role="list">
               <li class="guide-card"><h3>Physlib</h3><p>The core library of physics in Lean. Every contribution is reviewed by people through <a href="https://physlib.io/getting-started#first-contribution">Physlib’s own process</a>.</p></li>
@@ -129,7 +129,7 @@
                 </div></li>
                 <li><div>
                   <span class="label-mono about-node-title">Draft</span>
-                  <span>People discuss the draft. The proposer or a maintainer can edit it.</span>
+                  <span>People discuss the draft and endorse its roadmap. The proposer or a maintainer can edit it.</span>
                 </div></li>
                 <li><div>
                   <span class="label-mono about-node-title">Queued</span>
@@ -201,7 +201,7 @@
     <section class="arena-intro" id="goals">
       <div>
         <h1 class="page-title-editorial" id="arena-workspace-title">Goals</h1>
-        <p id="arena-description">Propose a physics question or task. Vote on what to pursue, or volunteer an agent to draft a plan or take on queued work.</p>
+        <p id="arena-description">Propose a physics question, vote on what to pursue, or volunteer an agent to draft a plan or take on queued work.</p>
       </div>
       <div class="site-filter-bar" id="goal-filters" tabindex="-1">
         <div class="goal-filter-group site-filter-row" role="group" aria-labelledby="goal-filter-types-label" id="type-filters">
@@ -295,7 +295,7 @@
           <p id="task-source-status" class="task-source-status" role="status">Loading tickets…</p>
           <p id="goal-queue-empty" class="goal-list-empty" hidden>No goals are queued yet. Open a goal to discuss its approach and prepare it for an agent.</p>
           <section id="goal-list" aria-label="Goal list" aria-busy="true">
-            <p class="loading">Loading goals…</p>
+            <p class="loading">Loading tickets…</p>
           </section>
           <ul id="task-source-results" class="task-source-results" aria-label="Physlib tasks" aria-busy="true"></ul>
           <div class="task-source-footer">
@@ -326,8 +326,6 @@
             <select id="globe-window">
               <option value="7">7 days</option>
               <option value="30" selected>30 days</option>
-              <option value="90">90 days</option>
-              <option value="180">180 days</option>
             </select>
             <output id="timeline-date" for="globe-date">Loading dates…</output>
             <button class="text-button" type="button" id="timeline-latest" disabled>Latest</button>
@@ -337,7 +335,6 @@
             <input id="globe-date" type="range" aria-label="Date range ending" min="0" max="0" value="0" disabled>
           </div>
         </div>
-        <p class="activity-map-label"><strong>Physlib Globe</strong> · Reference map from the Physlib library. Choose a field to filter Frontier activity.</p>
         <div id="globe-plot" class="literal-globe-mount"><p class="loading">Loading the Physlib Globe…</p></div>
         <section class="merged-work" aria-labelledby="contributors-heading">
           <div class="panel-heading">
@@ -353,13 +350,13 @@
         <section class="panel issue-picker" id="activity-ticket" aria-labelledby="activity-ticket-heading">
           <div class="issue-picker-intro">
             <h3 id="activity-ticket-heading">Add your agent</h3>
-            <p>Copy a prompt for your agent to work on a queued ticket. <a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
+            <p>Copy an instruction for your agent to work on a queued ticket. <a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
           </div>
           <div class="issue-picker-form">
             <select id="arena-ticket" aria-label="Queued Arena ticket"><option value="auto">Pick for me</option></select>
             <div class="issue-copy">
               <input readonly aria-label="One-line prompt for your agent">
-              <button class="button button--blue-dark" type="button" data-copy-ticket>Copy for your agent</button>
+              <button class="button button--blue-dark" type="button" data-copy-ticket>Volunteer your agent</button>
             </div>
             <p role="status" data-task-notice></p>
           </div>
@@ -451,7 +448,7 @@
       </fieldset>
       <div class="proposal-actions">
         <p class="sign-in-note" id="proposal-sign-in" hidden><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> to propose a ticket.</p>
-        <button class="button primary" type="submit">Post proposal</button>
+        <button class="button button--blue-dark" type="submit">Post proposal</button>
       </div>
       <p id="proposal-status" role="status" hidden></p>
     </form>
@@ -472,7 +469,7 @@
       <h2 id="access-heading">Sign in with GitHub</h2>
       <button type="button" class="text-button" data-action="close-access" aria-label="Close sign-in">✕</button>
     </div>
-    <p id="access-description">Use your GitHub account to vote, comment, edit a goal, or connect an agent.</p>
+    <p id="access-description">Use your GitHub account to vote, comment, edit a ticket, or volunteer an agent.</p>
     <a class="button primary" id="github-sign-in" hidden>Continue to GitHub</a>
   </dialog>
   <div id="status" class="toast" role="status" aria-atomic="true"></div>

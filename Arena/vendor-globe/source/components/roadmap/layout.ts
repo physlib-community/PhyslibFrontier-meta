@@ -1,13 +1,14 @@
 // Modified for Physlib Arena from Kernel-Science/physlib-website (Apache-2.0).
-export const SOURCES = ["Physlib", "PhyslibAlpha", "UnformalizedClaims"] as const;
+// PhyslibFrontier is Arena's layer: one mark per roadmap checkpoint, placed in the goal's Physlib folder.
+export const SOURCES = ["Physlib", "PhyslibAlpha", "PhyslibFrontier", "UnformalizedClaims"] as const;
 export type Source = (typeof SOURCES)[number];
 export const LABELS: Record<Source, string> = {
-  Physlib: "Physlib", PhyslibAlpha: "PhyslibAlpha", UnformalizedClaims: "Unformalized",
+  Physlib: "Physlib", PhyslibAlpha: "PhyslibAlpha", PhyslibFrontier: "Frontier", UnformalizedClaims: "Unformalized",
 };
 
 export type Destination = { source: Source; href: string; label?: string };
 export type Declaration = {
-  name: string; source: Source; kind: string; href?: string; statement?: string;
+  name: string; source: Source; kind: string; href?: string; statement?: string; open?: boolean;
   library?: "Physlib" | "PhyslibAlpha"; sourceKind?: string; line?: number; srcs?: { title?: string; url?: string; arxiv?: string }[];
 };
 export type DeclarationDates = ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -34,7 +35,7 @@ export function declarationFile(declaration: Declaration) {
 export type TreeNode = {
   name: string; path: string; children?: TreeNode[]; decls?: Declaration[];
   sources?: Source[]; moduleLinks?: Destination[]; wikiPaths?: string[];
-  apiMapLinks?: Destination[]; apiMapHref?: string; todoGroup?: boolean;
+  apiMapLinks?: Destination[]; apiMapHref?: string; todoGroup?: boolean; frontierHref?: string;
 };
 export type MapData = { tree: TreeNode };
 export type Entry = {
@@ -81,6 +82,7 @@ export function arcSubject(name: string, width: number) {
   return subjectLabels(name).find(label => subjectWidth(label) <= width);
 }
 const TAU = 2 * Math.PI;
+const FRONTIER_SCALE = 12;
 export function declarationVisible(d: Declaration, visible: Set<Source>) {
   return visible.has(d.source) && (d.source !== "UnformalizedClaims" || visible.has(d.library ?? "Physlib"));
 }
@@ -92,7 +94,8 @@ function entries(node: TreeNode, visible: Set<Source>): Entry[] {
   const moduleLinks = node.moduleLinks?.filter(link => visible.has(link.source));
   const file: Entry[] = decls.length || moduleLinks?.length ? [{
     node: { ...node, moduleLinks }, kind: node.todoGroup ? "todos" : "file", children: [], decls,
-    results: decls.length, weight: decls.length, mapped: false,
+    // A Frontier goal has a handful of checkpoints beside thousands of declarations, so it is drawn larger than its count.
+    results: decls.length, weight: decls.length * (node.frontierHref ? FRONTIER_SCALE : 1), mapped: false,
     todoLibraries: [...new Set(decls.filter(d => d.source === "UnformalizedClaims").map(d => d.library ?? "Physlib"))],
     sources: Array.from(new Set([...decls.map(d => d.source), ...(moduleLinks ?? []).map(link => link.source)])),
   }] : [];
@@ -157,7 +160,8 @@ export function pointGlyph(dot: Dot) {
     return `M${(x-radius).toFixed(3)} ${y.toFixed(3)}a${radius} ${radius} 0 1 0 ${diameter} 0a${radius} ${radius} 0 1 0 -${diameter} 0Z`;
   };
   // Even-odd fill cuts out the centre in both themes without painting over the tile.
-  return decl.source === "UnformalizedClaims" ? circle(r * 1.16) + circle(r * .65) : circle(r);
+  // A Frontier checkpoint that is not accepted yet is a ring; an accepted one is solid.
+  return decl.source === "UnformalizedClaims" || decl.open ? circle(r * 1.16) + circle(r * .65) : circle(r);
 }
 
 export function dotGrid(decls: Declaration[], s: Sector, field = s) {
@@ -170,7 +174,8 @@ export function dotGrid(decls: Declaration[], s: Sector, field = s) {
     const end = Math.floor((row + 1) * decls.length / rows);
     const columns = end - start;
     const ring = s.inner + (row + .5) / rows * height;
-    const radius = Number(Math.min(4.8, height / rows / 3.2, (s.end - s.start) * ring / columns / 3.2).toFixed(3));
+    // Checkpoint marks stay near the size of the declaration marks around them.
+    const radius = Number(Math.min(decls[start]?.source === "PhyslibFrontier" ? 2 : 4.8, height / rows / 3.2, (s.end - s.start) * ring / columns / 3.2).toFixed(3));
     for (let index = start; index < end; index++) {
       const column = index - start;
       const span = s.end - s.start;
@@ -254,7 +259,7 @@ export function layout(tree: TreeNode, visible: Set<Source>, dates?: Declaration
     }
     const glyphs: Tile["glyphs"] = {};
     for (const dot of dots) glyphs[dot.decl.source] = (glyphs[dot.decl.source] ?? "") + pointGlyph(dot);
-    tiles.push({ plotted: true, entry, sector, bounds, color: entry.sources.includes("Physlib") ? "var(--band-physlib)" : entry.sources.includes("PhyslibAlpha") ? "var(--band-alpha)" : "var(--band-neutral)", fields, dots, glyphs });
+    tiles.push({ plotted: true, entry, sector, bounds, color: entry.sources.includes("Physlib") ? "var(--band-physlib)" : entry.sources.includes("PhyslibAlpha") ? "var(--band-alpha)" : entry.sources.includes("PhyslibFrontier") ? "var(--band-frontier)" : "var(--band-neutral)", fields, dots, glyphs });
     entry.children.filter(child => !hasArea(child)).forEach(child => indexOnly(child, bounds));
     if (children.length) {
       divide(children, { ...region, inner: sector.outer }, depth+1);
@@ -298,4 +303,37 @@ export function frame(s: Sector): Camera {
   const xx = points.map(p => p.x), yy = points.map(p => p.y);
   const left = Math.min(...xx), right = Math.max(...xx), top = Math.min(...yy), bottom = Math.max(...yy);
   return { x: (left+right)/2, y: (top+bottom)/2, size: Math.max(WHOLE.size / 2, (right-left)*1.32, (bottom-top)*1.32) };
+}
+
+export type FrontierGoal = {
+  id: string; title: string; folder: string; href: string;
+  checkpoints: { number: number; title: string; accepted: boolean }[];
+};
+
+/** Add Arena's goals to the reference tree: each goal is a tile in its Physlib folder, with a mark per checkpoint. */
+export function withFrontier(data: MapData | undefined, goals: FrontierGoal[] | undefined): MapData | undefined {
+  if (!data || !goals?.length) return data;
+  const byFolder = new Map<string, FrontierGoal[]>();
+  for (const goal of goals) byFolder.set(goal.folder, [...(byFolder.get(goal.folder) ?? []), goal]);
+  const children = (data.tree.children ?? []).map(folder => {
+    const added = byFolder.get(folder.path);
+    if (!added) return folder;
+    byFolder.delete(folder.path);
+    return { ...folder, children: [...(folder.children ?? []), ...added.map(goal => frontierNode(folder.path, goal))] };
+  });
+  // A folder Physlib has not started yet still gets its Frontier goals.
+  for (const [folder, added] of byFolder) {
+    children.push({ name: folder, path: folder, children: added.map(goal => frontierNode(folder, goal)) });
+  }
+  return { tree: { ...data.tree, children } };
+}
+
+function frontierNode(folder: string, goal: FrontierGoal): TreeNode {
+  return {
+    name: goal.title, path: `${folder}.Frontier-${goal.id}`, frontierHref: goal.href,
+    decls: goal.checkpoints.map(step => ({
+      name: `${step.number}. ${step.title}`, source: "PhyslibFrontier" as const, kind: "checkpoint",
+      href: goal.href, open: !step.accepted,
+    })),
+  };
 }

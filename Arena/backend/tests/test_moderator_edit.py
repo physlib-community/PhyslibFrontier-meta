@@ -8,7 +8,7 @@ import test_goal_approval as fixture
 
 
 class ModeratorEditTests(unittest.TestCase):
-    def test_maintainer_edits_a_submitted_draft_then_another_approves(self):
+    def test_maintainer_edits_a_draft_then_approves(self):
         host = fixture.GoalApprovalTests()
         host.setUp()
         self.addCleanup(host.doCleanups)
@@ -22,19 +22,16 @@ class ModeratorEditTests(unittest.TestCase):
                 return data
 
             goal = post("/api/goals", fixture.FIELDS, author)["created"]
-            post("/api/goals/submit-for-review", {"id": goal, "revision": 1}, author)
             edit = {"id": goal, "revision": 1, "title": fixture.FIELDS["title"], "category": fixture.FIELDS["category"],
                     "description": "Compare the two normalizations at leading order.",
                     "evidence": fixture.FIELDS["evidence"],
                     "roadmap": "# Steps\n1. State the identity.\n2. Compare the limit.\nDepends on 1"}
-            # The proposer's draft is locked once submitted, and other people can never edit it.
-            post("/api/goals/edit", edit, author, status=409)
-            post("/api/goals/edit", edit, outsider, status=409)
+            # Other people can never edit the draft.
+            post("/api/goals/edit", edit, outsider, status=403)
             board = post("/api/goals/edit", edit, maintainer)
             saved = next(g for g in board["goals"] if g["id"] == goal)
             self.assertEqual((saved["revision"], saved["roadmap"], saved["queued"]), (2, edit["roadmap"], False))
-            # The corrected draft is still waiting for approval, and the editing maintainer may approve it.
-            self.assertIsNotNone(saved["review_submitted_at"])
+            # The editing maintainer may approve the corrected draft.
             self.assertTrue(saved["can_approve"] and saved["can_edit_draft"])
             post("/api/goals/queue", {"id": goal, "revision": 1, "queued": True}, maintainer, status=409)
             board = post("/api/goals/queue", {"id": goal, "revision": 2, "queued": True}, maintainer)

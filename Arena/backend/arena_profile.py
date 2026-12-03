@@ -50,7 +50,7 @@ def contributor_profile(board, workers, user, *, maintainer):
         # The inbox contains the drafts this maintainer can sign off on.
         board_view = board.get(user.voter, hosted=True, is_maintainer=True)
         result["approvals"] = [{"id": g["id"], "title": g["title"], "revision": g["revision"],
-                                "date": g["review_submitted_at"] or g.get("updated_at")}
+                                "date": g["updated_at"]}
                                for g in sorted(board_view["goals"], key=lambda g: -g["votes"])
                                if g["can_approve"] and g["roadmap"].strip()]
         approved = {(goal["id"], goal["revision"]): goal["title"] for goal in board_view["goals"]

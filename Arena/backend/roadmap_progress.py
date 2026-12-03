@@ -100,10 +100,13 @@ def roadmap_acceptance_criteria(roadmap: str) -> str:
 
 MAX_STEP_TITLE_CHARS = 80
 MAX_STEP_BODY_CHARS = 400
-MAX_APPROACH_CHARS = 900
+MAX_APPROACH_CHARS = 1200
 MAX_CRITERIA_CHARS = 600
 MIN_PROMPT_CHARS = 120
 STEP_RANGE = (1, 12)
+MAX_STEP_SENTENCES = 3
+MAX_CRITERIA_SENTENCES = 3
+SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(]|\s*$)")
 ROADMAP_HEADINGS = ["# Approach", "# Steps", "# Acceptance criteria"]
 
 
@@ -148,9 +151,9 @@ def draft_problems(description: str, roadmap: str) -> list[str]:
     if not shaped:
         return problems
     approach = _section(roadmap, "# Approach")
-    if not approach or len(approach) > MAX_APPROACH_CHARS:
-        problems.append(f"'# Approach' is one paragraph of at most {MAX_APPROACH_CHARS} characters. "
-                        f"Yours has {len(approach)}.")
+    if not approach or len(approach) > MAX_APPROACH_CHARS or re.search(r"\n\s*\n|^\s*([-*] |\d+[.)] )", approach, re.M):
+        problems.append(f"'# Approach' is one paragraph of at most {MAX_APPROACH_CHARS} characters, with no list or "
+                        f"blank line. Yours has {len(approach)} characters.")
     steps = roadmap_checkpoints(roadmap)
     if not steps:
         problems.append("Under '# Steps', number the steps 1, 2, 3 in order at the start of a line, and make each "
@@ -163,12 +166,18 @@ def draft_problems(description: str, roadmap: str) -> list[str]:
         if len(title) > MAX_STEP_TITLE_CHARS or "`" in title or "**" in title or title.endswith("."):
             problems.append(f"Step {number}: start with a plain title of at most {MAX_STEP_TITLE_CHARS} characters "
                             "on its own line, with no full stop, bold or code. Put the detail on the lines below it.")
-        if not body or len(body) > MAX_STEP_BODY_CHARS:
-            problems.append(f"Step {number}: under the title, write one or two sentences of at most "
-                            f"{MAX_STEP_BODY_CHARS} characters saying what to establish and how it is checked. "
-                            f"Yours has {len(body)}.")
+        sentences = len(SENTENCE_END.findall(body))
+        if not body or len(body) > MAX_STEP_BODY_CHARS or sentences > MAX_STEP_SENTENCES or "\n\n" in body:
+            problems.append(f"Step {number}: under the title, write one to {MAX_STEP_SENTENCES} sentences in one "
+                            f"paragraph of at most {MAX_STEP_BODY_CHARS} characters, saying what to establish and how "
+                            f"it is checked. Yours has {len(body)} characters and {sentences} sentences.")
+    step_lines = [line for line, _ in _roadmap_lines(_section(roadmap, "# Steps"))]
+    if any(STEP_ITEM.match(line) and step_lines[i - 1].strip() for i, line in enumerate(step_lines) if i):
+        problems.append("Leave a blank line between steps.")
     criteria = roadmap_acceptance_criteria(roadmap)
-    if not criteria or len(criteria) > MAX_CRITERIA_CHARS:
-        problems.append(f"'# Acceptance criteria' is one to three sentences of at most {MAX_CRITERIA_CHARS} "
-                        f"characters. Yours has {len(criteria)}.")
+    sentences = len(SENTENCE_END.findall(criteria))
+    if not criteria or len(criteria) > MAX_CRITERIA_CHARS or sentences > MAX_CRITERIA_SENTENCES or "\n\n" in criteria:
+        problems.append(f"'# Acceptance criteria' is one to {MAX_CRITERIA_SENTENCES} sentences in one paragraph of at "
+                        f"most {MAX_CRITERIA_CHARS} characters. Yours has {len(criteria)} characters and "
+                        f"{sentences} sentences.")
     return problems

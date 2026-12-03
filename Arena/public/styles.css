@@ -515,7 +515,8 @@ html::-webkit-scrollbar { display: none; }
 :is(#goal-workspace, #goal-reading) .question-activity a { font-size: inherit; }
 :is(#goal-workspace, #goal-reading) .question-activity img { display: none; }
 #goal-workspace .goal-details { margin: 0 .5rem 1.5rem calc(var(--goal-vote-width) + var(--goal-column-gap)); padding-top: .75rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-@media (min-width: 64rem) { #goal-workspace :is(.goal-summary, .goal-details .direction-text) { text-align: justify; } }
+/* Prose that fills its column is justified, on every page. Narrow cards stay ragged. */
+@media (min-width: 48rem) { :is(#goal-workspace, #goal-reading) :is(.goal-summary, .goal-details .direction-text) { text-align: justify; hyphens: auto; } }
 #goal-workspace .goal-details p { font-size: var(--text-base); line-height: 1.65; }
 #goal-workspace .goal-details h4 { margin-bottom: .375rem; font-size: var(--text-base); font-weight: 600; }
 #goal-workspace .goal-details a { font-size: inherit; }
@@ -919,8 +920,6 @@ a.arena-profile:hover, .arena-profile a:hover { text-decoration: underline; }
 #globe-plot aside[aria-label="Physlib Globe information"] dd { margin-inline-start: 0; }
 #globe-plot aside[aria-label="Physlib Globe information"] h2[title$=".lean"] { text-wrap: wrap; }
 #globe-plot :is(a[data-context-action], aside a[href*="/api-maps"]) { color: var(--accent); }
-.activity-map-label { margin: 0 0 8px; color: var(--muted); font-size: var(--text-sm); }
-.activity-map-label strong { color: var(--foreground); }
 .merged-work { margin-top: 12px; }
 .contributor-list { margin: 0; padding: 0 12px; list-style: none; }
 .contributor { display: grid; grid-template-columns: 26px minmax(6rem, 15%) minmax(0, 1fr) clamp(6.75rem, 12vw, 9.5rem) 8.25rem 4.8rem; align-items: center; gap: 3px 9px; min-width: 0; height: 46px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }

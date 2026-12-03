@@ -1,6 +1,7 @@
 .viewer {
   --rm-physlib: #245e9e;
   --rm-alpha: #a64d11;
+  --rm-frontier: #0f766e;
   --rm-todo: #353535;
   --rule: color-mix(in srgb, var(--foreground) 17%, var(--surface));
   border: 1px solid var(--rule);
@@ -12,6 +13,7 @@
 :global([data-theme="dark"]) .viewer {
   --rm-physlib: #80b9fa;
   --rm-alpha: #f6ab6a;
+  --rm-frontier: #5fd4c4;
   --rm-todo: #b5b5b5;
 }
 .controls, .caption, .filters { display: flex; align-items: center; }
@@ -173,12 +175,14 @@
   --band-physlib: #458cc2; --tile-physlib: #91c1e4; --soft-physlib: #d1e4f2;
   --band-alpha: #d18a39; --tile-alpha: #f5bd65; --soft-alpha: #f6e3c8;
   --file-alpha: #eed5b0;
+  --band-frontier: #58b3a6; --tile-frontier: #c4e8e1;
   --soft-neutral: #cdd3db;
 }
 :global([data-theme="dark"]) .viewer {
   --band-physlib: #246ba2; --tile-physlib: #215487; --soft-physlib: #182f49;
   --band-alpha: #805425; --tile-alpha: #69491f; --soft-alpha: #3c2b1b;
   --file-alpha: #4a351e;
+  --band-frontier: #1f6f66; --tile-frontier: #134e48;
   --soft-neutral: #383f48;
 }
 .fileProvenance { display: block; color: var(--muted); font-size: .72rem; }

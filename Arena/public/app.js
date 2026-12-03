@@ -1,14 +1,14 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
-import { createArenaProfile } from "./arena-profile.js?v=11";
-import { createActivityTicketPicker } from "./issue-picker.js?v=31";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=26";
-import { initGlobe } from "./globe.js?v=18";
+import { createArenaProfile } from "./arena-profile.js?v=12";
+import { createActivityTicketPicker } from "./issue-picker.js?v=32";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=29";
+import { initGlobe } from "./globe.js?v=23";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=42";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=44";
 import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=35";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=37";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=11";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=12";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -372,7 +372,7 @@ async function loadTaskSources(offset = 0, back = []) {
   if (!query.get("q").trim()) query.delete("q");
   query.set("offset", offset);
   taskSourceResults.setAttribute("aria-busy", "true");
-  taskSourceStatus.textContent = "Loading tasks…";
+  taskSourceStatus.textContent = "Loading tickets…";
   for (const button of taskSourcePages.querySelectorAll("button")) button.disabled = true;
   try {
     const feed = await request(`api/task-sources?${query}`);
@@ -399,7 +399,7 @@ async function loadTaskSources(offset = 0, back = []) {
     taskSources = [];
     renderTaskSources();
     taskSourcePages.hidden = true;
-    taskSourceStatus.innerHTML = 'Tasks could not load. <button type="button" class="text-button" data-action="retry-sources">Try again</button>';
+    taskSourceStatus.innerHTML = 'Tickets could not load. <button type="button" class="text-button" data-action="retry-sources">Try again</button>';
   } finally {
     if (call === taskSourceCall) taskSourceResults.setAttribute("aria-busy", "false");
   }
@@ -696,7 +696,7 @@ function goalPipelineStatus(goal) {
   if (issueStatus || goal.assignees?.length || githubSources[sourceId]?.assignees?.length ||
       upstreamAssignment({ source_id: sourceId }) || workers.length) return "in-progress";
   if (goal.queued) return "queued";
-  return (goal.can_draft ?? (isFrontierGoal(goal) && !goal.roadmap?.trim() && !goal.review_submitted_at)) ? "proposal" : "draft";
+  return (goal.can_draft ?? (isFrontierGoal(goal) && !goal.roadmap?.trim())) ? "proposal" : "draft";
 }
 
 function available(goal) {
@@ -914,7 +914,7 @@ function renderGoals() {
             ${nativeEntry && proposal ? `<span class="goal-question-actions prompt-tools">
               ${previewing ? `
                 ${canEdit ? `<button type="button" class="text-button" id="edit-proposal-${id}" data-action="edit-proposal" data-id="${id}">Edit</button>` : ""}
-                <button type="button" class="text-button" id="history-proposal-${id}" data-action="proposal-history" data-id="${id}">View history</button>`
+                <button type="button" class="text-button" id="history-proposal-${id}" data-action="proposal-history" data-id="${id}">View History</button>`
                 : `<button type="button" class="text-button" id="back-to-proposal-${id}" data-action="back-to-proposal" data-id="${id}"><span aria-hidden="true">←</span> Back to ticket</button>`}
             </span>` : ""}
           </div>
@@ -1095,7 +1095,7 @@ function askForAccess({ retry = false } = {}) {
   const explanation = document.querySelector("#access-description");
   if (configured) {
     explanation.textContent = retry ? "GitHub sign-in did not complete. Try again to continue." :
-      "Use your GitHub account to vote, comment, edit a prompt, or connect an agent.";
+      "Use your GitHub account to vote, comment, edit a ticket, or volunteer an agent.";
   } else {
     explanation.textContent = readOnly() ? "This Arena preview is read-only." : "GitHub sign-in is unavailable in this preview.";
   }
@@ -1222,7 +1222,7 @@ async function loadGoals({ background = false } = {}) {
     if (readingView()) renderGoalReading();
     else {
       goalList.setAttribute("aria-busy", "false");
-      goalList.innerHTML = '<p class="loading">Goals could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
+      goalList.innerHTML = '<p class="loading">Tickets could not load. <button type="button" class="text-button" data-action="retry-goals">Try again</button></p>';
     }
     renderQueue();
   } finally {
@@ -1304,7 +1304,7 @@ document.addEventListener("click", async (event) => {
         if (commentDraft) directionDrafts.set(goal.id, { text: commentDraft, revision: goal.revision });
         editInPlace(goal);
       }
-      else announce("This goal’s prompt is already owned by another contributor.");
+      else announce("This ticket’s prompt is already owned by another contributor.");
     } catch (error) {
       announce(error.message);
     } finally {
@@ -1453,7 +1453,7 @@ document.addEventListener("click", async (event) => {
     document.getElementById(`comment-${id}`)?.querySelector('[data-action="edit-direction"]').focus();
     return;
   }
-  if (action === "toggle-goal-queue" || action === "submit-goal-review" || action === "return-to-proposal") {
+  if (action === "toggle-goal-queue" || action === "return-to-proposal") {
     const goal = goals.find((item) => item.id === id);
     if (!goal || mutating) return;
     const revision = Number(button.dataset.revision);
@@ -1463,15 +1463,14 @@ document.addEventListener("click", async (event) => {
       announce("This ticket changed. Review the latest revision before continuing.");
       return;
     }
-    const submitting = action === "submit-goal-review";
     const returning = action === "return-to-proposal";
     const queued = button.dataset.queued === "true";
     const canQueue = queued && goal.approval_required ? goal.can_approve : goal.can_manage_queue;
-    const allowed = returning ? goal.can_return_to_proposal : submitting ? goal.can_submit_for_review : canQueue;
+    const allowed = returning ? goal.can_return_to_proposal : canQueue;
     if (!allowed || !canWrite()) return;
     mutating = button.disabled = true;
     try {
-      const endpoint = returning ? "return-to-proposal" : submitting ? "submit-for-review" : "queue";
+      const endpoint = returning ? "return-to-proposal" : "queue";
       const board = await request(`api/goals/${endpoint}`, endpoint === "queue" ? { id, queued, revision } : { id, revision });
       goals = board.goals;
       if (returning) {
@@ -1483,7 +1482,7 @@ document.addEventListener("click", async (event) => {
       renderGoals();
       const focus = document.getElementById(button.id) ?? goalReading.querySelector(".ticket-results h2");
       focus?.focus({ preventScroll: true });
-      announce(submitting ? "Submitted for review." : queued ? (goal.approval_required ? "Revision approved and queued." : "Ticket queued.") : "Ticket paused.");
+      announce(queued ? (goal.approval_required ? "Revision approved and queued." : "Ticket queued.") : "Ticket paused.");
     } catch (error) {
       announce(error.message);
     } finally {
@@ -1537,7 +1536,7 @@ document.addEventListener("click", async (event) => {
       renderGoals();
     }
     document.getElementById(button.id)?.focus({ preventScroll: true });
-    announce(kind === "direction" ? (value ? "Comment liked." : "Like removed.") : `${direction === 1 ? "Upvote" : "Downvote"} ${value ? "recorded" : "removed"}.`);
+    announce(kind === "roadmap" ? (value ? "Roadmap endorsed." : "Endorsement removed.") : kind === "direction" ? (value ? "Comment liked." : "Like removed.") : `${direction === 1 ? "Upvote" : "Downvote"} ${value ? "recorded" : "removed"}.`);
   } catch (error) {
     announce(error.message);
   } finally {

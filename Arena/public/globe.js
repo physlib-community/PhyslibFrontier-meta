@@ -6,15 +6,15 @@ const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeS
 const dayNumber = (value) => Math.floor(Date.parse(value) / DAY);
 
 const ACTIVITY_BARS = 18;
-const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""] };
+const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""], review: ["In review", "accent"] };
 // Arena events recorded by this Arena: [label, site-tag tone].
 const ARENA_EVENT = {
   task: ["Proposed", ""], revision: ["Revised", ""], queued: ["Queued", "accent"], claim: ["Claimed", ""],
   report: ["Report", ""], submission: ["Submitted", "accent"], verdict: ["Decision", ""],
 };
 // A Lean change on the Core server, by where its review stands.
-const CHANGE = { merged: ["Lean merged", "success"], passed: ["Lean passed", "success"], blocked: ["Lean blocked", "warning"],
-  "in-review": ["Lean in review", ""], abandoned: ["Lean abandoned", ""] };
+const CHANGE = { merged: ["Merged", "success"], passed: ["Passed review", "success"], blocked: ["Changes needed", "warning"],
+  "in-review": ["In review", ""], abandoned: ["Abandoned", ""] };
 const VERDICT = { accept: ["Accepted", "success"], "request-changes": ["Changes requested", "warning"], reopen: ["Reopened", "warning"] };
 function age(date, now) {
   const seconds = Math.max(0, Math.floor((now - date) / 1000));
@@ -47,7 +47,28 @@ export function initGlobe({ request, escape, identicon }) {
   let mounted = false;
   let page = 0;
   let loading = false;
+  let globe = null;
+  let frontierKey = "";
   const rendered = new WeakMap();
+
+  // The Globe's Frontier layer: every goal with a roadmap sits in its Physlib folder, one mark per checkpoint.
+  // A solid mark is an accepted checkpoint; a ring is one still open.
+  async function refreshFrontier() {
+    if (!globe) return;
+    try {
+      const board = await request("api/board");
+      const steps = goal => goal.checkpoints?.length ? goal.checkpoints : goal.planned_checkpoints ?? [];
+      const goals = board.goals.filter(goal => goal.folder && steps(goal).length).map(goal => ({
+        id: goal.id, title: goal.title, folder: goal.folder, href: `#roadmap/${encodeURIComponent(goal.id)}/status`,
+        checkpoints: steps(goal).map(step => ({ number: step.checkpoint, title: step.title, accepted: step.state === "accepted" })),
+      }));
+      const key = JSON.stringify(goals);
+      if (key !== frontierKey) {
+        frontierKey = key;
+        globe.setFrontier(goals);
+      }
+    } catch { /* The reference map stays as it is until the board can be read again. */ }
+  }
 
   function inSubject(pr) {
     return !subject || pr.folders?.includes(subject);
@@ -80,7 +101,7 @@ export function initGlobe({ request, escape, identicon }) {
     const date = Date.parse(item.date);
     if (!item.author || item.author === "GitHub" || !Number.isInteger(item.number) || !(date >= start && date < end)) return;
     const key = item.author.toLowerCase();
-    const person = people.get(key) ?? { name: item.author, latest: 0, prs: new Map() };
+    const person = people.get(key) ?? { name: item.author, latest: 0, prs: new Map(), generated: Boolean(item.generated_avatar) };
     const previous = person.prs.get(item.number);
     if (previous?.status === "merged" && status !== "merged") return;
     if (date >= (previous?.date ?? 0)) {
@@ -125,7 +146,10 @@ export function initGlobe({ request, escape, identicon }) {
     const title = escape(taskTitle);
     const task = taskUrl ? `<a class="contributor-task" href="${escape(taskUrl)}" title="${title}">${title}</a>`
       : `<span class="contributor-task" title="${title}">${title}</span>`;
-    return `<li class="contributor"><img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt=""><a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>${task}
+    // A Core server account is not a GitHub account, so it gets a generated avatar and no profile link.
+    const who = person.generated ? `${identicon(name)}<span class="contributor-name">${escape(name)}</span>`
+      : `<img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt=""><a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`;
+    return `<li class="contributor">${who}${task}
       ${contributorSpark(person, range, pulls)}<span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
       <time class="contributor-count" datetime="${new Date(latest).toISOString()}" title="${escape(fullTime.format(latest))}">${dateText}</time></li>`;
   }
@@ -158,7 +182,8 @@ export function initGlobe({ request, escape, identicon }) {
     let subjectEvents, rows, rowMarkup;
     if (arenaOnly) {
       // Arena events carry no library folder, so a Globe field cannot select them.
-      subjectEvents = feed.events.filter(event => !event.sample && (!subject || event.folders?.includes(subject)));
+      // A saved edit is not news: the list shows proposals, claims, submissions and decisions.
+      subjectEvents = feed.events.filter(event => !event.sample && event.kind !== "revision" && (!subject || event.folders?.includes(subject)));
       rows = subjectEvents.filter(event => Date.parse(event.date) >= range.start && Date.parse(event.date) < range.end);
       rowMarkup = arenaEventRow;
     } else {
@@ -238,8 +263,8 @@ export function initGlobe({ request, escape, identicon }) {
     refresh();
     if (mounted) return;
     mounted = true;
-    import("./vendor-globe/physlib-globe.js?v=9").then(({ mountLiteralGlobe }) => {
-      mountLiteralGlobe(plot, {
+    import("./vendor-globe/physlib-globe.js?v=13").then(({ mountLiteralGlobe }) => {
+      globe = mountLiteralGlobe(plot, {
         onSubject: (selection) => {
           const path = typeof selection === "string" ? selection : selection?.path;
           subject = path?.split(/[/.]/)[0] || null;
@@ -247,11 +272,12 @@ export function initGlobe({ request, escape, identicon }) {
           render();
         },
       });
+      refreshFrontier();
     }).catch(() => {
       plot.innerHTML = '<p class="loading">Couldn’t load the Physlib Globe.</p>';
     });
     setInterval(() => {
-      if (!document.hidden && !plot.closest("[hidden]")) refresh();
+      if (!document.hidden && !plot.closest("[hidden]")) { refresh(); refreshFrontier(); }
     }, 30_000);
   }
 

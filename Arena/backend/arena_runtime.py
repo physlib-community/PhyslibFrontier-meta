@@ -217,6 +217,16 @@ class ArenaRuntime:
                         "number": change["number"], "folders": [goal["folder"]] if goal.get("folder") else [],
                         "sample": False})
             activity["events"].sort(key=lambda event: event["date"], reverse=True)
+            if activity["library"]["state"] == "unconfigured":
+                # With no GitHub library feed, the Core server's changes are the contributions: who uploaded what,
+                # how many lines it adds, and whether it has merged.
+                pulls = [{"number": change["number"], "title": change["subject"], "author": change["owner"] or "agent",
+                          "date": change["updated"], "state": "merged" if change["review"] == "merged" else "review",
+                          "folders": [goals[change["goal_id"]]["folder"]] if goals.get(change["goal_id"], {}).get("folder") else [],
+                          "additions": change["additions"], "url": change["url"], "generated_avatar": True}
+                         for change in self.frontier_changes.snapshot()[0]
+                         if change["review"] != "abandoned" and activity["from"] <= change["updated"][:10] <= activity["through"]]
+                activity["library"] = {"state": "ready", "pulls": pulls, "source": "core"}
         return {**activity, "sample_data": self.synthetic or self.board.has_sample_data()}
 
     def _goal_locks(self, assignments=None):
@@ -237,6 +247,9 @@ class ArenaRuntime:
         for goal in payload["goals"]:
             goal["brief"] = goal_brief(goal)
             goal["checkpoints"] = catalog.get(goal["id"], {}).get("steps", [])
+            # A draft's steps are not claimable yet, but the Globe shows them as planned work in the goal's folder.
+            goal["planned_checkpoints"] = [] if goal["checkpoints"] or not goal["roadmap"] else [
+                {"checkpoint": step["checkpoint"], "title": step["title"]} for step in task_checkpoints(goal)]
         if created:
             payload["created"] = created
         return payload

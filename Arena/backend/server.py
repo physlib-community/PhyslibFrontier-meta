@@ -362,7 +362,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
         auth = arena.auth
         path = urlsplit(self.path).path
         if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue",
-                        "/api/goals/submit-for-review", "/api/goals/draft", "/api/goals/edit-proposal", "/api/directions",
+                        "/api/goals/draft", "/api/goals/edit-proposal", "/api/directions",
                         "/api/goals/draft-invite", "/api/goals/draft-agent", "/api/goals/return-to-proposal",
                         "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/evidence-vote",
                         "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
@@ -544,8 +544,6 @@ class ArenaHandler(BaseHTTPRequestHandler):
                                         source=source, queued=payload.get("queued", False),
                                         author_login=editor_login, roadmap=payload.get("roadmap", ""),
                                         goal_type=payload.get("goal_type"), hosted=arena.hosted)
-            elif path == "/api/goals/submit-for-review":
-                board.submit_goal_for_review(voter, payload.get("id"), payload.get("revision"), hosted=arena.hosted)
             elif path == "/api/goals/draft-invite":
                 invite = board.invite_draft(payload.get("id"), payload.get("revision"), volunteer_login=editor_login)
                 return self.json(HTTPStatus.CREATED, invite, cookie)

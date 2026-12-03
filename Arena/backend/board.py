@@ -225,8 +225,7 @@ def can_edit_proposal(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> b
 
 def editable_native_draft(row: sqlite3.Row) -> bool:
     return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed'
-            and bool(row['roadmap'].strip()) and not row['queued'] and row['review_submitted_at'] is None
-            and row['approved_at'] is None)
+            and bool(row['roadmap'].strip()) and not row['queued'] and row['approved_at'] is None)
 
 
 def can_edit_native_draft(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> bool:
@@ -365,6 +364,8 @@ class Board:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN editor_login TEXT')
             if 'roadmap' not in revision_columns:
                 conn.execute("ALTER TABLE goal_revisions ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
+            conn.execute('CREATE TABLE IF NOT EXISTS roadmap_endorsements ('
+                         'target_id TEXT NOT NULL, voter TEXT NOT NULL, PRIMARY KEY (target_id, voter))')
             if 'review_submitted_at' not in revision_columns:
                 conn.execute('ALTER TABLE goal_revisions ADD COLUMN review_submitted_at TEXT')
             if 'goal_type' not in revision_columns:
@@ -418,6 +419,10 @@ class Board:
                 }
                 for row in counts
             }
+            for row in conn.execute('SELECT target_id, COUNT(*) AS total, SUM(voter = ?) AS personal '
+                                    'FROM roadmap_endorsements GROUP BY target_id', (voter,)):
+                tallies[('roadmap', row['target_id'])] = {'votes': row['total'], 'vote': int(bool(row['personal'])),
+                                                           'voted': bool(row['personal'])}
             upvotes = {row['target_id']: row['upvotes'] for row in counts if row['kind'] == 'goal'}
             upvoters = {row['target_id']: upvoter_names(row['upvoter_logins']) for row in counts if row['kind'] == 'goal'}
             no_votes = {'votes': 0, 'vote': 0, 'voted': False}
@@ -474,6 +479,7 @@ class Board:
             goals = []
             for row in conn.execute('''
                 SELECT goals.*, initial.saved_at AS created_at, saved.revision AS saved_revision, saved.review_submitted_at,
+                       saved.saved_at AS updated_at,
                        approval.approver_login, approval.approved_at
                 FROM goals LEFT JOIN goal_revisions AS initial
                     ON initial.goal_id = goals.id AND initial.revision = 1
@@ -489,7 +495,6 @@ class Board:
                                       and goal_locked is not None and not locked)
                 can_approve = needs_approval and is_maintainer and not owns_goal and not queued
                 proposer = can_edit_proposal(row, voter, hosted=hosted)
-                review_submitted_at = row['review_submitted_at'] if needs_approval else None
                 can_manage_queue = owns_goal
                 if needs_approval:
                     can_manage_queue = (owns_goal or is_maintainer) and not locked if queued else can_approve
@@ -504,6 +509,9 @@ class Board:
                     'author_login': row['author_login'],
                     'sample_author': None if row['source_id'] else sample_author(row['author_voter'], row['author_login']),
                     'draft_contributors': draft_contributors.get(row['id'], []),
+                    # Upvotes say the question is worth asking. Endorsements say this roadmap is the way to answer it.
+                    'roadmap_endorsements': tallies.get(('roadmap', f"{row['id']}@{row['revision']}"), no_votes)['votes'],
+                    'roadmap_endorsed': tallies.get(('roadmap', f"{row['id']}@{row['revision']}"), no_votes)['voted'],
                     'draft_assignment': draft_assignments.get(row['id']) if can_draft else None,
                     'created_at': row['created_at'],
                     'can_edit': (can_draft and proposer if native_goal(row) else owns_goal or can_edit_community),
@@ -517,8 +525,7 @@ class Board:
                     'can_manage_queue': can_manage_queue,
                     'approval_required': needs_approval,
                     'can_approve': can_approve,
-                    'can_submit_for_review': needs_approval and owns_goal and not queued and review_submitted_at is None,
-                    'review_submitted_at': review_submitted_at,
+                    'updated_at': row['updated_at'],
                     'approval': approval_details(row),
                     'upvotes': upvotes.get(row['id'], 0),
                     'upvoters': upvoters.get(row['id'], []),
@@ -665,13 +672,31 @@ class Board:
         id = checked_text(id, 'Vote target', 128)
         if kind == 'direction' and (type(voted) not in (int, bool) or voted not in (0, 1)):
             raise ValueError('Choose whether to like this comment.')
-        if kind not in ('goal', 'direction') or type(voted) not in (int, bool) or voted not in (-1, 0, 1):
+        if kind == 'roadmap' and (type(voted) not in (int, bool) or voted not in (0, 1)):
+            raise ValueError('Choose whether to endorse this roadmap.')
+        if kind not in ('goal', 'direction', 'roadmap') or type(voted) not in (int, bool) or voted not in (-1, 0, 1):
             raise ValueError('Choose an upvote, downvote, or no vote for a goal or comment.')
         value = int(voted)
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
             if kind == 'goal':
                 target = conn.execute('SELECT 1 FROM goals WHERE id = ?', (id,)).fetchone()
+            elif kind == 'roadmap':
+                # An endorsement is for one saved roadmap: "<goal id>@<revision>". An edit starts the count again.
+                goal_id, _, revision = id.rpartition('@')
+                target = conn.execute("SELECT 1 FROM goals WHERE id = ? AND CAST(revision AS TEXT) = ? AND TRIM(roadmap) != ''",
+                                      (goal_id, revision)).fetchone()
+                if target is None:
+                    if conn.execute('SELECT 1 FROM goals WHERE id = ?', (goal_id,)).fetchone() is None:
+                        raise KeyError(id)
+                    raise GoalConflict('This roadmap has changed. Load the current draft before endorsing it.')
+                if value:
+                    conn.execute('INSERT OR IGNORE INTO roadmap_endorsements (target_id, voter) VALUES (?, ?)', (id, voter))
+                else:
+                    conn.execute('DELETE FROM roadmap_endorsements WHERE target_id = ? AND voter = ?', (id, voter))
+                total = conn.execute('SELECT COUNT(*) FROM roadmap_endorsements WHERE target_id = ?', (id,)).fetchone()[0]
+                return {'id': id, 'votes': total, 'vote': value, 'voted': value == 1,
+                        'endorsements': total, 'endorsed': value == 1}
             else:
                 target = conn.execute('SELECT 1 FROM directions WHERE id = ? AND deleted = 0', (id,)).fetchone()
             if target is None:
@@ -1032,21 +1057,24 @@ class Board:
             editing_draft = source_backed_only and native_goal(current)
             moderating = False
             if editing_draft:
-                # A maintainer may correct a draft until it is approved, including while it awaits review.
+                # The proposer or a maintainer may correct a draft until a maintainer approves it.
                 moderating = (is_maintainer and approval_required(current, hosted) and moderated_native_draft(current)
                               and not can_edit_native_draft(current, voter, hosted=hosted))
                 locked = goal_locked is not None and goal_locked(goal_id, current['revision'])
+                if locked:
+                    raise GoalConflict('An agent is working on this draft.')
                 if moderating:
-                    if locked and current['review_submitted_at'] is None:
-                        raise GoalConflict('An agent is working on this draft.')
-                elif not editable_native_draft(current) or locked:
-                    raise GoalConflict('This prompt and roadmap can only be edited before the draft is submitted for review.')
+                    pass
+                elif not editable_native_draft(current):
+                    raise GoalConflict('This prompt and roadmap can only be edited before a maintainer approves the draft.')
                 elif not can_edit_native_draft(current, voter, hosted=hosted):
                     raise PermissionError('Only the proposer or a maintainer can edit this draft.')
                 if queued or title != current['title'] or category != current['category']:
                     raise ValueError('Edit the prompt, answer criteria, and roadmap here.')
                 if roadmap == '':
                     raise ValueError('Enter a roadmap for this draft.')
+                if roadmap is not None and roadmap_checkpoints(current['roadmap']) and not roadmap_checkpoints(roadmap):
+                    raise ValueError("Keep the numbered steps under '# Steps': 1, 2, 3 in order, each at the start of a line.")
             fields = goal_fields(title, category, description, evidence, source_backed=bool(current['source_id']))
             needs_approval = approval_required(current, hosted)
             is_queued = queued_for_dispatch(current, needs_approval)
@@ -1059,7 +1087,7 @@ class Board:
                     raise PermissionError('Only the author can pause or queue this goal.')
             if (not owns_goal or (needs_approval and is_queued)) and goal_locked is not None and not moderating:
                 if goal_locked(goal_id, current['revision']):
-                    raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
+                    raise GoalConflict('An agent is working on this goal.')
             if (editing_draft or needs_approval or is_queued or current['source_workspace']) and revision is None:
                 raise ValueError('Choose the current goal revision before saving.')
             self._check_current_revision(current, revision)
@@ -1083,34 +1111,6 @@ class Board:
                 ''', (*fields, next_roadmap, next_queued, goal_id))
                 promoter = voter if next_queued and not is_queued else None
                 self._save_revision(conn, goal_id, editor_login, promoted_by=promoter)
-                if moderating and current['review_submitted_at'] is not None:
-                    # The corrected draft keeps its place in the approval queue.
-                    conn.execute('UPDATE goal_revisions SET review_submitted_at = ? WHERE goal_id = ? AND revision = ?',
-                                 (current['review_submitted_at'], goal_id, current['revision'] + 1))
-
-    def submit_goal_for_review(self, voter: str, goal_id: str, revision: int | None, *, hosted: bool) -> None:
-        voter = checked_text(voter, 'Voter', 128)
-        goal_id = checked_text(goal_id, 'Goal', 128)
-        check_revision(revision)
-        if revision is None:
-            raise ValueError('Choose the current ticket revision to submit for review.')
-        with closing(self.connect()) as conn, conn:
-            conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
-            if current is None:
-                raise KeyError(goal_id)
-            if not approval_required(current, hosted) or current['author_voter'] != voter:
-                raise PermissionError('Only the author can submit a native Arena ticket for review.')
-            self._check_current_revision(current, revision)
-            if queued_for_dispatch(current, needs_approval=True):
-                raise GoalConflict('This revision is already approved for dispatch.')
-            if not current['description'].strip() or not current['evidence'].strip():
-                raise ValueError('Add a prompt and answer criteria before submitting for review.')
-            submitted_at = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
-            conn.execute('''
-                UPDATE goal_revisions SET review_submitted_at = ?
-                WHERE goal_id = ? AND revision = ? AND review_submitted_at IS NULL
-            ''', (submitted_at, goal_id, revision))
 
     def set_goal_queued(self, voter: str, goal_id: str, queued: bool, *, revision: int | None = None,
                         editor_login: str | None = None, hosted=False, maintainer_id: str | None = None,
@@ -1151,7 +1151,7 @@ class Board:
                 conn.execute('UPDATE goals SET queued = 1 WHERE id = ?', (goal_id,))
                 return
             if needs_approval and goal_locked is not None and goal_locked(goal_id, current['revision']):
-                raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
+                raise GoalConflict('An agent is working on this goal.')
             conn.execute('UPDATE goals SET queued = ?, revision = revision + 1 WHERE id = ?', (queued, goal_id))
             self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 

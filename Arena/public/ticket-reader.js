@@ -1,5 +1,5 @@
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=11";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=12";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
 
 export function ticketTarget(hash = location.hash) {
@@ -175,27 +175,26 @@ export function createTicketReader(root, {
     if (signedOut() && !readOnly && !edit && stage === "draft" && goal.approval_required) {
       return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
         <button type="button" class="button button--blue-dark" disabled>Approve and queue</button>
-        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> as a maintainer to sign off on this draft.</p>
+        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> as a maintainer to approve this draft.</p>
       </div>`;
     }
     if (!goal.approval_required && !canReturn) return "";
     const revision = escape(goal.revision);
     const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
-    const submitted = Boolean(goal.review_submitted_at);
     const ready = Boolean(goal.description?.trim() && goal.evidence?.trim());
     let action = "";
     let label = "";
     if (goal.approval_required && !readOnly && !edit && (stage === "draft" || stage === "queued")) {
       if (goal.can_approve || (goal.queued && goal.can_manage_queue)) {
         action = "toggle-goal-queue";
-        label = goal.queued ? "Pause dispatch" : "Approve and queue";
+        label = goal.queued ? "Pause" : "Approve and queue";
       }
     }
     const blocked = action && !goal.queued && !ready;
     const note = blocked ? "Add a prompt and answer criteria first." :
-      edit && (submitted || approval) ? "Saving changes restarts review." : "";
+      edit && approval ? "Saving changes means the draft needs a new approval." : "";
     if (!action && !note && !canReturn) return "";
-    const intent = action === "submit-goal-review" ? "submit" : goal.queued ? "pause" : "approve";
+    const intent = goal.queued ? "pause" : "approve";
     return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
       ${action ? `<button type="button" id="ticket-review-${id}-${revision}-${intent}" class="button${goal.queued || blocked ? "" : " button--blue-dark"}" data-action="${action}" data-id="${id}" data-revision="${revision}"${action === "toggle-goal-queue" ? ` data-queued="${!goal.queued}"` : ""}${blocked ? ` disabled aria-describedby="ticket-review-note-${id}"` : ""}>${label}</button>` : ""}
       ${canReturn ? `<button type="button" id="ticket-review-${id}-${revision}-return" class="button button--secondary" data-action="return-to-proposal" data-id="${id}" data-revision="${revision}">Return to Proposal</button>` : ""}

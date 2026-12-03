@@ -184,6 +184,14 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
             moderator = request("/api/profile", cookie=maintainer)[1]
             self.assertEqual(moderator["role"], "Maintainer")
+            # Endorsing a roadmap is separate from upvoting its ticket, and belongs to one saved revision.
+            endorse = {"kind": "roadmap", "id": f"{goal_id}@1", "value": 1}
+            status, board_view = request("/api/vote", endorse, cookie=claimant)
+            self.assertEqual(status, 200, board_view)
+            endorsed, = board_view["goals"]
+            self.assertEqual((endorsed["roadmap_endorsements"], endorsed["roadmap_endorsed"], endorsed["votes"]), (1, True, 0))
+            self.assertEqual(request("/api/vote", {**endorse, "id": f"{goal_id}@2"}, cookie=claimant)[0], 409)
+            self.assertEqual(request("/api/vote", {**endorse, "value": -1}, cookie=claimant)[0], 400)
             # A draft needs no submission step: a maintainer who is not its author can sign off at once.
             self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
             self.assertEqual(moderator["pending_reviews"], [])
@@ -228,52 +236,37 @@ class GoalApprovalTests(unittest.TestCase):
         with self.serve(read_only=True) as request:
             self.assertEqual(request("/api/profile", cookie=maintainer)[0], 401)
 
-    def test_review_submission_belongs_to_the_author_and_saved_revision(self):
+    def test_a_draft_needs_no_submission_and_stays_editable_until_approved(self):
         author = self.session(PARTICIPANT)
         maintainer = self.session(MAINTAINER)
-        submit_path = "/api/goals/submit-for-review"
         with self.serve() as request:
             status, response = request("/api/goals", {**FIELDS, "evidence": "", "roadmap": ""}, cookie=author)
             self.assertEqual(status, 200, response)
             goal_id = response["created"]
-            submit = {"id": goal_id, "revision": 1}
-            self.assertTrue(response["goals"][0]["can_submit_for_review"])
-            self.assertEqual(request(submit_path, submit)[0], 401)
-            self.assertEqual(request(submit_path, submit, cookie=maintainer)[0], 403)
-            self.assertEqual(request(submit_path, {"id": goal_id}, cookie=author)[0], 400)
-            self.assertEqual(request(submit_path, submit, cookie=author)[0], 400)
-
+            self.assertEqual(request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)[0], 404)
             self.upvote(request, goal_id, author, maintainer)
-            first_draft = {**FIELDS, **submit, "roadmap": "1. Derive it.\n# Acceptance criteria\nCheck the special case."}
-            status, response = request("/api/goals/draft", first_draft, cookie=maintainer)
+            roadmap = "# Steps\n1. Derive it.\n# Acceptance criteria\nCheck the special case."
+            status, response = request("/api/goals/draft", {**FIELDS, "id": goal_id, "revision": 1, "roadmap": roadmap},
+                                       cookie=maintainer)
             self.assertEqual(status, 200, response)
-            self.assertEqual(request(submit_path, submit, cookie=author)[0], 409)
-            submit["revision"] = 2
-            status, response = request(submit_path, submit, cookie=author)
-            self.assertEqual(status, 200, response)
-            pending, = response["goals"]
-            submitted_at = pending["review_submitted_at"]
-            self.assertTrue(submitted_at)
-            self.assertFalse(pending["can_submit_for_review"])
-            self.assertFalse(pending["queued"])
-            self.assertIsNone(pending["approval"])
-            retry = request(submit_path, submit, cookie=author)
-            self.assertEqual(retry[0], 200)
-            self.assertEqual(retry[1]["goals"][0]["review_submitted_at"], submitted_at)
+            draft, = response["goals"]
+            self.assertNotIn("can_submit_for_review", draft)
+            # The draft is in the maintainer's inbox as soon as it is saved.
             approval = request("/api/profile", cookie=maintainer)[1]["approvals"]
-            self.assertEqual(approval, [{"id": goal_id, "title": FIELDS["title"], "revision": 2, "date": submitted_at}])
-            queue = {**submit, "queued": True}
+            self.assertEqual(approval, [{"id": goal_id, "title": FIELDS["title"], "revision": 2, "date": draft["updated_at"]}])
+            self.assertTrue(draft["updated_at"])
+            queue = {"id": goal_id, "revision": 2, "queued": True}
             self.assertEqual(request("/api/goals/queue", queue, cookie=author)[0], 403)
-            self.assertEqual(request("/api/workers/invite", {"goal_id": goal_id, "revision": 2}, cookie=author)[0], 409)
-
-            status, response = request("/api/goals/edit-proposal", {
-                **FIELDS, **submit, "description": "Check the updated prompt.",
-            }, cookie=author)
-            self.assertEqual(status, 409, response)
-            status, response = request("/api/goals/queue", queue, cookie=maintainer)
+            edit = {"id": goal_id, "revision": 2, "title": FIELDS["title"], "category": FIELDS["category"],
+                    "description": "Check the updated prompt.", "evidence": draft["evidence"], "roadmap": roadmap}
+            self.assertEqual(request("/api/goals/edit", {**edit, "roadmap": "No steps."}, cookie=author)[0], 400)
+            self.assertEqual(request("/api/goals/edit", edit, cookie=author)[0], 200)
+            self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 409)
+            status, response = request("/api/goals/queue", {**queue, "revision": 3}, cookie=maintainer)
             self.assertEqual(status, 200, response)
             self.assertTrue(response["goals"][0]["queued"])
-            self.assertEqual(response["goals"][0]["approval"]["revision"], 2)
+            self.assertEqual(response["goals"][0]["approval"]["revision"], 3)
+            self.assertEqual(request("/api/goals/edit", {**edit, "revision": 3}, cookie=author)[0], 409)
             self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
 
     def test_proposer_can_return_an_unapproved_draft_and_keep_its_history(self):
@@ -360,9 +353,6 @@ class GoalApprovalTests(unittest.TestCase):
             public, = request("/api/board")[1]["goals"]
             self.assertEqual(public["draft_contributors"], [{"author_login": volunteer_login, "sample_author": None}])
             self.assertEqual(history[1]["description"], FIELDS["description"])
-            review = {"id": goal_id, "revision": 2}
-            self.assertEqual(request("/api/goals/submit-for-review", review, cookie=volunteers[winner])[0], 403)
-            self.assertEqual(request("/api/goals/submit-for-review", review, cookie=author)[0], 200)
 
     def test_proposal_without_evidence_uses_first_draft_acceptance_criteria(self):
         author = self.session(AUTHOR)
@@ -384,7 +374,6 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(status, 200, result)
             self.assertEqual(result["goals"][0]["evidence"], "Show the limits agree.\n- State the assumptions.")
             review = {"id": goal_id, "revision": 2}
-            self.assertEqual(request("/api/goals/submit-for-review", review, cookie=author)[0], 200)
             self.assertEqual(request("/api/goals/queue", {**review, "queued": True}, cookie=maintainer)[0], 200)
 
     def test_agent_draft_is_exclusive_retryable_and_credited_to_the_volunteer(self):
@@ -511,9 +500,8 @@ class GoalApprovalTests(unittest.TestCase):
                     self.assertEqual(request("/api/goals/draft", {
                         **draft, "roadmap": "# Steps\n1. Check the limit.\n# Acceptance criteria\nShow agreement.",
                     }, cookie=volunteer)[0], 200)
-                    self.assertEqual(request("/api/goals/submit-for-review", {"id": goal_id, "revision": 2}, cookie=author)[0], 200)
 
-    def test_proposal_draft_rejects_existing_review_and_upstream_tasks(self):
+    def test_proposal_draft_rejects_upstream_tasks(self):
         author = self.session(AUTHOR)
         volunteer = self.session(PARTICIPANT)
         board = Board(self.database)
@@ -523,11 +511,9 @@ class GoalApprovalTests(unittest.TestCase):
             status, created = request("/api/goals", {**FIELDS, "roadmap": ""}, cookie=author)
             self.assertEqual(status, 200, created)
             goal_id = created["created"]
-            self.assertEqual(request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)[0], 200)
-            for id in (goal_id, source):
-                self.assertEqual(request("/api/goals/draft", {"id": id, "revision": 1, **FIELDS}, cookie=volunteer)[0], 409)
+            self.assertEqual(request("/api/goals/draft", {"id": source, "revision": 1, **FIELDS}, cookie=volunteer)[0], 409)
             goals = request("/api/board")[1]["goals"]
-            self.assertTrue(all(not goal["can_draft"] for goal in goals))
+            self.assertEqual({goal["id"]: goal["can_draft"] for goal in goals}, {goal_id: True, source: False})
 
     def test_approval_is_separate_from_editing_discussion_and_votes(self):
         author = self.session(AUTHOR)

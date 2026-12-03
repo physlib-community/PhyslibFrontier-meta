@@ -42,14 +42,14 @@ def trailers(message):
     return {key: value for key, value in TRAILER.findall(message or "")}
 
 
-def _record(*, number, url, subject, status, sha, updated, owner, message, votes, files=()):
+def _record(*, number, url, subject, status, sha, updated, owner, message, votes, files=(), additions=None):
     found = trailers(message)
     review = "merged" if status == "merged" else "abandoned" if status == "abandoned" else (
         "blocked" if any(votes.get(label) == -1 for label in LABELS)
         else "passed" if all(votes.get(label) == 1 for label in LABELS) else "in-review")
     return {
         "number": number, "url": url, "subject": subject, "status": status, "review": review,
-        "sha": sha, "updated": updated, "owner": owner,
+        "sha": sha, "updated": updated, "owner": owner, "additions": additions,
         "goal_id": found.get("Goal"), "claim": found.get("Arena-Claim"), "task": found.get("Task"),
         "votes": {label: votes.get(label, 0) for label in LABELS},
         "evidence_files": sorted(path for path in files if GOAL_FILE.fullmatch(path)),
@@ -97,6 +97,7 @@ class GerritCore:
                 sha=change.get("current_revision"), updated=change.get("updated", "")[:19].replace(" ", "T") + "Z",
                 owner=owner.get("username") or owner.get("name"),
                 message=revision.get("commit", {}).get("message", ""), votes=votes,
+                additions=change.get("insertions") if type(change.get("insertions")) is int else None,
                 files=[path for path in revision.get("files", {}) if path != "/COMMIT_MSG"]))
         return records
 

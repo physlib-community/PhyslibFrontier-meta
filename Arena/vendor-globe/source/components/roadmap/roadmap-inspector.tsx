@@ -11,12 +11,12 @@ export function RoadmapInspector({ entry, counts }: {
   counts: RoadmapCounts;
 }) {
   const title = entry && (
-    entry.kind === "file" ? entry.node.name + ".lean"
+    entry.kind === "file" ? (entry.node.frontierHref ? entry.node.name : entry.node.name + ".lean")
       : entry.kind === "todos" ? "Unformalized" : pretty(entry.node.name)
   );
   const included = sources.filter(source => counts[source] > 0);
   const total = counts.Physlib + counts.PhyslibAlpha;
-  const showPath = entry?.kind === "file";
+  const showPath = entry?.kind === "file" && !entry.node.frontierHref;
   const folders = showPath ? entry.node.path.split(".").slice(0, -1).map(pretty).join(" › ") : "";
   const breadcrumb = folders && title ? folders + " › " + title : undefined;
   return <section className={styles.inspectorStats} aria-label={title ?? "Map totals"} data-overall={entry ? undefined : true}>
@@ -31,6 +31,7 @@ export function RoadmapInspector({ entry, counts }: {
       {included.map(source => <div key={source}>
         <dt>{source}{entry ? " Declarations" : ""}</dt><dd>{number.format(counts[source])}</dd>
       </div>)}
+      {counts.PhyslibFrontier > 0 && <div><dt>Frontier Checkpoints</dt><dd>{number.format(counts.PhyslibFrontier)}</dd></div>}
       {counts.UnformalizedClaims > 0 && <div><dt>Unformalized</dt><dd>{number.format(counts.UnformalizedClaims)}</dd></div>}
     </dl>
   </section>;

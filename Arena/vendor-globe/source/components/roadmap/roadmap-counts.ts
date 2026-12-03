@@ -3,7 +3,7 @@ import { SOURCES, type Entry, type Source } from "./layout";
 export type RoadmapCounts = Record<Source, number>;
 
 function emptyCounts(): RoadmapCounts {
-  return { Physlib: 0, PhyslibAlpha: 0, UnformalizedClaims: 0 };
+  return { Physlib: 0, PhyslibAlpha: 0, PhyslibFrontier: 0, UnformalizedClaims: 0 };
 }
 
 export function roadmapCounts(roots: Entry[]) {
