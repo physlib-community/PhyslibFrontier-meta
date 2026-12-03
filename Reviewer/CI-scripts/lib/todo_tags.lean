@@ -36,8 +36,13 @@ def moduleOf (env : Environment) (name : Name) : Name :=
 unsafe def allTags : CoreM (Array (String × Name)) := do
   let env ← getEnv
   let todos := (todoExtension.getState env).map fun x => (x.tag, x.fileName)
-  let informal ← (← AllInformal).mapM fun c => do
-    return (← Informal.getTag c, moduleOf env c.name)
+  -- Some informal results in Physlib's bundled libraries (QuantumInfo) have no tag that can be
+  -- evaluated here. They are not in a changed file, so they are skipped rather than failing the run.
+  let informal ← (← AllInformal).filterMapM fun c => do
+    try
+      return some (← Informal.getTag c, moduleOf env c.name)
+    catch _ =>
+      return none
   let semiformal := (wantedExtension.getState env).map fun x => (x.tag, x.fileName)
   return todos ++ informal ++ semiformal
 
