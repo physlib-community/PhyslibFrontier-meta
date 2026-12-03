@@ -4,7 +4,7 @@ import { createActivityTicketPicker } from "./issue-picker.js?v=31";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=25";
 import { initGlobe } from "./globe.js?v=18";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=40";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=41";
 import { observeTicketMath } from "./ticket-math.js?v=2";
 import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=35";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
@@ -553,6 +553,11 @@ function siteChevron(direction = "right") {
 }
 
 function githubProfile(login, { avatarOnly = false, chip = false } = {}) {
+  // The preview's sign-in people are not GitHub accounts, so they get a generated avatar and no link.
+  if (access.sample_data && login.startsWith("preview-")) {
+    return avatarOnly ? `<span class="arena-avatar" title="${escape(login)}">${sampleAvatar(login, true)}</span>`
+      : `<span class="arena-profile contributor-name${chip ? " site-tag" : ""}">${sampleAvatar(login)}${escape(login)}</span>`;
+  }
   const key = encodeURIComponent(login);
   const avatarLabel = avatarOnly ? ` class="arena-avatar" aria-label="${escape(login)}" title="${escape(login)}"` : ` class="arena-profile contributor-name${chip ? " site-tag" : ""}"`;
   return `<a${avatarLabel} href="https://github.com/${key}"><img src="https://avatars.githubusercontent.com/${key}?s=40" loading="lazy" alt="">${avatarOnly ? "" : escape(login)}</a>`;

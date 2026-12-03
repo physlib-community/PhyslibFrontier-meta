@@ -151,6 +151,8 @@ export function createTicketReader(root, {
     return `${author}${time}`;
   }
 
+  const signedOut = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-signed-out");
+
   function ticketProgress(goal) {
     const stage = goalPipelineStatus(goal);
     const { completed_steps: done, total_steps: total } = (stage === "in-progress" ? getRoadmapProgress?.(goal) : null) ?? {};
@@ -168,8 +170,16 @@ export function createTicketReader(root, {
   function ticketReview(goal, { readOnly, edit }) {
     const stage = goalPipelineStatus(goal);
     const canReturn = !readOnly && !edit && stage === "draft" && goal.can_return_to_proposal;
-    if (!goal.approval_required && !canReturn) return "";
     const id = escape(goal.id);
+    // Signed out, a draft still shows its next step, greyed out, with the sign-in beside it.
+    if (signedOut() && !readOnly && !edit && stage === "draft" && goal.approval_required) {
+      const waiting = Boolean(goal.review_submitted_at);
+      return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
+        <button type="button" class="button button--blue-dark" disabled>${waiting ? "Approve and queue" : "Submit for review"}</button>
+        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> ${waiting ? "as a maintainer to approve this draft." : "as the proposer to submit this draft."}</p>
+      </div>`;
+    }
+    if (!goal.approval_required && !canReturn) return "";
     const revision = escape(goal.revision);
     const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
     const submitted = Boolean(goal.review_submitted_at);
@@ -250,8 +260,10 @@ export function createTicketReader(root, {
       : '<a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>';
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
-    const editDraft = view === "roadmap" && !readOnly && !edit && goal?.can_edit_draft
-      ? `<button class="text-button" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>` : "";
+    const draftStage = goal && goalPipelineStatus(goal) === "draft";
+    const editDraft = view !== "roadmap" || readOnly || edit ? ""
+      : goal?.can_edit_draft ? `<button class="text-button" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>`
+      : draftStage && signedOut() ? '<button class="text-button" type="button" data-action="access" title="Sign in with GitHub to edit this draft">Edit</button>' : "";
     return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editDraft}${history}</span></nav>`;
   }
 

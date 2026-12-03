@@ -1058,9 +1058,9 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 
 /* Signed out, the proposal form is shown but can't be filled in: the button says what is needed. */
 #proposal-form[data-locked] > :not(.proposal-actions, #proposal-status) { opacity: .45; }
-.sign-in-note { margin: 0 auto 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; text-align: start; }
+:is(p, #x).sign-in-note { margin: 0 auto 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; text-align: start; }
 .sign-in-note .text-button { padding: 0; color: var(--accent); font: inherit; text-decoration: underline; }
 .proposal-actions { align-items: center; }
 .direction-compose:has(.sign-in-note) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .direction-compose:has(.sign-in-note) textarea { grid-column: 1 / -1; opacity: .45; }
-.direction-compose .sign-in-note { margin: 0; }
+.direction-compose p.sign-in-note { margin: 0; font-size: var(--text-xs); }
