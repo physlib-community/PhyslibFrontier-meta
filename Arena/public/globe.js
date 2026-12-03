@@ -16,7 +16,7 @@ function contributionLines(ticket, lean) {
   const parts = [[lean, 1, "Lean"], [ticket?.roadmap, 1, "roadmap"], [ticket?.proposals, 5, "proposals"],
     [ticket?.comments, 2, "comments"], [ticket?.votes, 1, "votes"]].filter(([count]) => count > 0);
   return { total: parts.reduce((sum, [count, weight]) => sum + count * weight, 0),
-    detail: parts.map(([count, weight, label]) => `${count.toLocaleString()} ${label}${weight > 1 ? ` ×${weight}` : ""}`).join(" · ") };
+    detail: parts.map(([count, weight, label]) => `${count.toLocaleString()} ${count === 1 && weight > 1 ? label.slice(0, -1) : label}${weight > 1 ? ` ×${weight}` : ""}`).join(" · ") };
 }
 function age(date, now) {
   const seconds = Math.max(0, Math.floor((now - date) / 1000));
