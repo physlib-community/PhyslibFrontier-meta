@@ -1,8 +1,8 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=12";
 import { createActivityTicketPicker } from "./issue-picker.js?v=32";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=32";
-import { initGlobe } from "./globe.js?v=29";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=33";
+import { initGlobe } from "./globe.js?v=30";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=46";
 import { observeTicketMath } from "./ticket-math.js?v=2";

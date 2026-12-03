@@ -478,7 +478,7 @@ class Workers:
                         return {'worker': _public(previous, now)}
                     if previous['updated_at'] <= now - ONLINE_SECONDS:
                         raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
-                if (previous['checkpoint'] is not None and changes.get('status') == 'evidence-ready'
+                if (changes.get('status') == 'evidence-ready'
                         and not (changes.get('summary', previous['summary']) or changes.get('evidence_url', previous['evidence_url']))):
                     raise WorkerError('Include a result summary or evidence link before submitting.')
                 if 'completed_steps' in changes:

@@ -1200,6 +1200,13 @@ class Board:
         direction_id = checked_text(direction_id, 'Comment', 128)
         text = checked_text(text, 'Comment', 1000)
         with closing(self.connect()) as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            # Likes were given to the old words. A rewritten comment starts again, so it can't inherit a place at
+            # the top of an agent's brief.
+            conn.execute('''
+                DELETE FROM votes WHERE kind = 'direction' AND target_id = ?
+                    AND EXISTS (SELECT 1 FROM directions WHERE id = ? AND author_voter = ? AND text != ?)
+            ''', (direction_id, direction_id, voter, text))
             result = conn.execute('''
                 UPDATE directions
                 SET edited_at = CASE WHEN text != ? THEN ? ELSE edited_at END, text = ?

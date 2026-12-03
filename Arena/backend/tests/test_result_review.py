@@ -139,10 +139,10 @@ class ResultReviewTests(unittest.TestCase):
         self.assertNotIn('previous_submission', self.pair())
 
     def test_competing_decisions_record_one_outcome_and_empty_evidence_cannot_pass(self):
-        agent = self.submit('')
-        self.post('/api/workers/review', self.decision(agent), self.reviewer, status=409)
-        self.post('/api/workers/review', self.decision(agent, 'request-changes', 'Supply the evidence.'), self.reviewer)
-        retry = self.submit()
+        # A result with neither a summary nor an evidence link is refused at submission, for any kind of claim.
+        retry = self.pair()
+        self.post('/api/workers/report', {'status': 'evidence-ready', 'summary': ''}, token=retry['token'], status=400)
+        self.post('/api/workers/report', {'status': 'evidence-ready', 'summary': 'Counted 140 states.'}, token=retry['token'])
         with ThreadPoolExecutor(max_workers=2) as pool:
             responses = list(pool.map(lambda d: self.request('/api/workers/review', d, cookie=self.reviewer),
                                       (self.decision(retry), self.decision(retry, 'request-changes', 'Show the table.'))))

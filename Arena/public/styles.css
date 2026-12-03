@@ -1094,5 +1094,6 @@ button.ticket-history-link { padding: 0; border: 0; background: none; cursor: po
 .diagram-key--code::before { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
 .diagram-key--trusted::before { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .proposal-help { margin: .5rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
-.change-votes, .change-files { margin: .25rem 0 0; }
-.change-files code { font-size: inherit; }
+.activity-sort { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
+.activity-sort select { font: inherit; color: var(--foreground); }
+.result-endorsements { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }

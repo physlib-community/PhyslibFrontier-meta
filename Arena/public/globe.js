@@ -21,6 +21,7 @@ export function initGlobe({ request, escape, identicon }) {
   const date = document.querySelector("#globe-date");
   const dateLabel = document.querySelector("#timeline-date");
   const period = document.querySelector("#globe-window");
+  const sort = document.querySelector("#contributors-sort");
   const latest = document.querySelector("#timeline-latest");
   const ticks = document.querySelector("#timeline-ticks");
   const eventList = document.querySelector("#globe-contributors");
@@ -155,7 +156,12 @@ export function initGlobe({ request, escape, identicon }) {
     const subjectEvents = pulls.filter(inSubject);
     const people = new Map();
     for (const pr of subjectEvents) recordContribution(people, pr, pr.state, range);
-    const rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
+    // "Most lines added" ranks people by the Lean they have had merged, through the selected date.
+    const merged = name => pulls.reduce((total, pr) => total + (pr.state === "merged" && pr.author === name
+      && dayNumber(pr.date) <= selected && Number.isInteger(pr.additions) ? pr.additions : 0), 0);
+    const recent = (left, right) => right.latest - left.latest || left.name.localeCompare(right.name);
+    const rows = [...people.values()].sort(sort.value === "lines"
+      ? (left, right) => merged(right.name) - merged(left.name) || recent(left, right) : recent);
     const rowMarkup = person => contributorRow(person, range, pulls);
     const title = "Recent Activity";
     heading.textContent = subject ? `${title} · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : title;
@@ -216,6 +222,7 @@ export function initGlobe({ request, escape, identicon }) {
   }
 
   period.addEventListener("change", () => { page = 0; render(); });
+  sort.addEventListener("change", () => { page = 0; render(); });
   previousPage.addEventListener("click", () => { page--; render(); });
   nextPage.addEventListener("click", () => { page++; render(); });
   date.addEventListener("input", () => setDate(Number(date.value)));
