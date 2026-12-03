@@ -119,7 +119,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
         </ul>
         <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
           <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly || signedOut ? " disabled" : ""}>${escape(draft?.text)}</textarea>
-          ${signedOut && !readOnly ? '<p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button><br>to comment.</p>' : ""}
+          ${signedOut && !readOnly ? '<p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> to comment.</p>' : ""}
           <button class="button button--blue-dark" type="submit"${readOnly || signedOut ? " disabled" : ""}>Comment</button>
         </form>
       </section>
