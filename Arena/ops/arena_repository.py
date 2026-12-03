@@ -244,6 +244,8 @@ def document(args):
     snapshot = fingerprint([byline, ticket.get('created_at'), snapshots])
     lines = [f'# Arena ticket `{args.ticket}`, revision {args.revision}', '',
              f'Original Arena credit: {byline}.']
+    if not loopback:
+        lines.append(f'Arena ticket: {base}/#roadmap/{args.ticket}')
     if ticket.get('created_at'):
         lines.append(f'Created: {ticket["created_at"]}.')
     if loopback:
