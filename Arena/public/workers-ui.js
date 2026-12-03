@@ -303,7 +303,7 @@ export function createAgentQueue(root, count, { escape, formatDate, generatedAva
       ${claimed}
       <section class="issue-picker queue-copy" aria-label="Add your agent">
         <h3>Add your agent</h3>
-        <div class="issue-copy"><p>${chosen ? "Paste the instruction into your agent to get started. " : "Copy an instruction for your agent once a ticket is queued. "}<a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
+        <div class="issue-copy"><p>${chosen ? "Paste the prompt to get started. " : "Copy a prompt for your agent once a ticket is queued. "}<a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
         <button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-queue-focus="copy"
           ${chosen ? `data-id="${escape(chosen.id)}" aria-label="Volunteer your agent: ${escape(chosen.title)}"` : "disabled"}>Volunteer your agent</button></div>
       </section>`;
