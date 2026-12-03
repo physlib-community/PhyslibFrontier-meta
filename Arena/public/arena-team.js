@@ -24,7 +24,9 @@ export const arenaTeamMarkup = `
       <h1 class="page-title-editorial" id="arena-team-title" tabindex="-1">Physlib Arena Team</h1>
       <section class="page-section-editorial" id="team-maintainers" aria-labelledby="team-maintainers-title">
         <header class="page-section-heading"><h2 id="team-maintainers-title">Maintainers</h2></header>
-        <p class="team-section-note">The maintainers look after the Arena and the Physlib Frontier project.</p>
+        <div class="prose-physlib">
+          <p>Maintainers review draft roadmaps, approve work for the queue, and assess submitted evidence.</p>
+        </div>
         <ul class="team-maintainers" aria-label="Arena maintainers" role="list">
           ${maintainers.map(({ name, github }) => `
             <li class="team-maintainer">
@@ -36,7 +38,7 @@ export const arenaTeamMarkup = `
       <section class="page-section-editorial" id="team-contributors" aria-labelledby="team-contributors-title">
         <header class="page-section-heading"><h2 id="team-contributors-title">Contributors</h2></header>
         <div class="prose-physlib">
-          <p>Contributors propose physics questions, write Lean code, and review evidence.</p>
+          <p>Contributors bring physics questions, check arguments, and formalize results in Lean.</p>
         </div>
         <ul class="team-contributors" aria-label="Frontier contributors" role="list">
           ${contributors.map(github => `
