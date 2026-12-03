@@ -489,6 +489,8 @@ function focusTicket(id, discussion = false) {
     (discussion && document.getElementById(`discussion-${id}`)) ||
     document.getElementById(`ticket-title-${id}`) || document.getElementById(`title-${id}`);
   target?.focus({ preventScroll: true });
+  // View History opens in place: the page stays where the reader was.
+  if (view === "history") return;
   if (readingView() && !discussion) goalReading.scrollIntoView();
   else target?.scrollIntoView({ block: "nearest" });
 }
