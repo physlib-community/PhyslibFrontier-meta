@@ -48,7 +48,7 @@ export const arenaTeamMarkup = `
       <section class="page-section-editorial" id="team-contact" aria-labelledby="team-contact-title">
         <header class="page-section-heading"><h2 id="team-contact-title">Contact</h2></header>
         <div class="prose-physlib">
-          <p>Email Joseph Tooby-Smith at <a href="mailto:js4814@bath.ac.uk">js4814@bath.ac.uk</a>.</p>
+          <p>Email Sabrina Pasterski at <a href="mailto:spasterski@perimeterinstitute.ca">spasterski@perimeterinstitute.ca</a>.</p>
           <p>For questions about the Arena, join the discussion on <a href="${discussionURL}">Lean Zulip</a>.</p>
           <p><a href="#arena-policies">Arena Policies</a></p>
         </div>
