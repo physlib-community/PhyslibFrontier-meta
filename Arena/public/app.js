@@ -1,14 +1,14 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
-import { createArenaProfile } from "./arena-profile.js?v=4";
-import { createActivityTicketPicker } from "./issue-picker.js?v=21";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=17";
-import { initGlobe } from "./globe.js?v=15";
+import { createArenaProfile } from "./arena-profile.js?v=11";
+import { createActivityTicketPicker } from "./issue-picker.js?v=24";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=21";
+import { initGlobe } from "./globe.js?v=18";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=33";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=34";
 import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=25";
-import { arenaTeamMarkup } from "./arena-team.js?v=10";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=4";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=28";
+import { arenaTeamMarkup } from "./arena-team.js?v=11";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=8";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -67,11 +67,6 @@ const proposal = document.querySelector("#proposal-dialog");
 const proposalForm = document.querySelector("#proposal-form");
 const proposalContext = document.querySelector("#proposal-context");
 const proposalStatus = document.querySelector("#proposal-status");
-const aiRoadmapDialog = document.querySelector("#ai-roadmap-dialog");
-const aiRoadmapForm = document.querySelector("#ai-roadmap-form");
-const aiRoadmapPrompt = document.querySelector("#ai-roadmap-prompt");
-const aiRoadmapStatus = document.querySelector("#ai-roadmap-status");
-let aiRoadmapDraft;
 const taskSourceSection = document.querySelector("#task-sources");
 const taskSourceFilter = document.querySelector("#task-source-filter");
 const goalFilters = document.querySelector("#goal-filters");
@@ -281,7 +276,6 @@ let goalPipelineDirty = false;
 let boardRead = 0;
 let boardLoading = false;
 let boardPaintPending = false;
-let lastQueueMarkup = "";
 let editingDirection = null;
 let inlineEdit = null;
 let inlineHistory = null;
@@ -456,48 +450,6 @@ function openDraft(sourceId, comment) {
   if (!proposal.open) proposal.showModal();
 }
 
-function openRoadmapDraft(goal) {
-  if (aiRoadmapDialog.open) return;
-  aiRoadmapDraft = goal;
-  aiRoadmapForm.reset();
-  aiRoadmapStatus.textContent = "";
-  aiRoadmapPrompt.hidden = true;
-  const url = new URL(revisionBriefURL(goal));
-  url.searchParams.set("view", "roadmap");
-  document.querySelector("#ai-roadmap-prompt-link").href = url.href;
-  aiRoadmapDialog.showModal();
-}
-
-async function copyRoadmapPrompt(button) {
-  const draft = aiRoadmapDraft;
-  const current = () => aiRoadmapDialog.open && aiRoadmapDraft === draft;
-  button.disabled = true;
-  try {
-    const response = await fetch(document.querySelector("#ai-roadmap-prompt-link").href);
-    if (!response.ok) throw new Error("The prompt could not load. Try again.");
-    const text = await response.text();
-    if (!current()) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      if (!current()) return;
-      aiRoadmapStatus.textContent = "Prompt copied. Paste it into your AI assistant.";
-      button.focus();
-    } catch {
-      if (!current()) return;
-      aiRoadmapPrompt.value = text;
-      aiRoadmapPrompt.hidden = false;
-      aiRoadmapPrompt.focus();
-      aiRoadmapPrompt.select();
-      aiRoadmapStatus.textContent = "Copy the selected prompt into your AI assistant.";
-    }
-  } catch (error) {
-    if (current()) aiRoadmapStatus.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-
-aiRoadmapDialog.addEventListener("close", () => { if (!aiRoadmapDialog.open) aiRoadmapDraft = undefined; });
 
 // Activity links identify a stored record within a question. Existing #goal links
 // continue to open the current question.
@@ -618,6 +570,8 @@ function sampleAvatar(login, labelled = false) {
   const hue = sampleAvatarHues.get(login) ?? (pattern >>> 0) % 360;
   return `<svg class="sample-avatar" color="oklch(var(--sample-avatar-lightness) .14 ${hue})" viewBox="0 0 7 7" ${label} focusable="false"><path fill="currentColor" d="${pixels.join("")}"/></svg>`;
 }
+
+const agentQueue = createAgentQueue(queueStages, queueCount, { escape, formatDate, generatedAvatar: sampleAvatar, relativeAge: workerAge });
 
 function taskByline(task, isSource = false) {
   const sourceId = isSource ? task.id : task.source_id;
@@ -769,11 +723,6 @@ function renderQueue(groups = queueGroups()) {
     !groups.waiting.some((goal) => isGithubIssue(goal.source_id));
   const claimable = ready ? rank([...groups.waiting, ...groups.claimed]).filter(available) : [];
   const chosen = claimable.find((goal) => goal.id === openGoal) ?? claimable[0];
-  const focused = document.activeElement;
-  const queueScroll = queueStages.querySelector("#queue-order")?.scrollTop ?? 0;
-  const previewSize = 4;
-  const goalLink = (goal, body, current = false) => `<a class="queue-card-link" href="#goal-${escape(goal.id)}"
-    data-queue-focus="${escape(goal.id)}"${current ? ' aria-current="true"' : ""}>${body}</a>`;
   const claimFromGoal = (goal) => {
     const pr = githubIssuePanel.activePR(goal.source_id);
     const workers = goalWorkers(goal);
@@ -784,10 +733,11 @@ function renderQueue(groups = queueGroups()) {
     const status = pr ? (pr.draft ? "Draft PR" : "In review")
       : worker ? workerStatus[worker.status] ?? worker.status : "Assigned on GitHub";
     const description = [worker?.name || owner, status].filter(Boolean).join(" · ");
-    const title = `<span class="queue-title">${escape(goal.title)}</span>`;
     const href = sourceURL(pr?.url) || (worker?.status === "evidence-ready" && !isGithubIssue(goal.source_id)
       ? `#roadmap/${encodeURIComponent(goal.id)}/results` : `#goal-${goal.id}`);
-    return { title, href, owner, sampleOwner: worker?.sample_owner, description, time: pr?.created_at ?? worker?.claimed_at ?? upstream?.claimed_at };
+    return { title: goal.title, href, owner, description,
+      avatarName: worker?.sample_owner || worker?.owner || worker?.name,
+      time: pr?.created_at ?? worker?.claimed_at ?? upstream?.claimed_at };
   };
   const claims = groups.claimed.map(claimFromGoal);
   claims.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
@@ -801,49 +751,7 @@ function renderQueue(groups = queueGroups()) {
     githubAssignmentState === "stale" ? "Showing the last available GitHub assignments." : "GitHub assignments are unavailable.";
   const claimMessage = ready ? (upstreamReady ? "" : upstreamMessage) :
     claims.length ? "Showing the last available claims." : "Current claims are unavailable.";
-  queueCount.textContent = ready ? String(groups.waiting.length) : "";
-  const claimed = `<section class="queue-stage" id="workers" aria-labelledby="queue-claims-title">
-    <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready && upstreamReady ? claims.length : ""}</span></div>
-    ${claimMessage && !loading ? `<p role="status">${claimMessage}</p>` : ""}
-    ${claims.length ? `<ul>${claims.map(({ title, href, owner, sampleOwner, description, time }) => `<li>
-      <a class="queue-card-link queue-claim-line" href="${escape(href)}" title="${escape(description)}">
-        ${owner ? `<img class="queue-owner" alt="${escape(owner)}" src="https://avatars.githubusercontent.com/${encodeURIComponent(owner)}?s=40">` :
-          sampleOwner ? sampleAvatar(sampleOwner, true) : '<span aria-hidden="true"></span>'}
-        ${title}
-        <span class="sr-only">${escape(description)}</span>
-        ${time ? `<time datetime="${escape(time)}" title="${escape(formatDate(time))}"></time>` : ""}
-      </a>
-    </li>`).join("")}</ul>` : ready && upstreamReady ? "<p>No current claims.</p>" : ""}
-  </section>`;
-  const markup = `<section class="queue-stage" id="queue-next" aria-label="Waiting for an agent">
-    ${!ready ? `<p role="status">${queueMessage}</p>` :
-      groups.waiting.length ? `<ol id="queue-order"${groups.waiting.length > previewSize ? ' tabindex="0"' : ""} aria-label="Tickets in priority order">${groups.waiting.map((goal, index) => `<li>${goalLink(goal,
-        `<span class="queue-position" aria-hidden="true">${index + 1}</span><span class="queue-ticket"><span class="queue-title">${escape(goal.title)}</span></span>`,
-        goal.id === chosen?.id)}</li>`).join("")}</ol>` : "<p>No tickets waiting.</p>"}
-    </section>
-    ${claimed}
-    <section class="issue-picker queue-copy" aria-label="Add your agent">
-      <h3>Add your agent</h3>
-      <div class="issue-copy"><p>${chosen ? "Paste the prompt to get started. " : ""}<a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
-      <button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-queue-focus="copy"
-        ${chosen ? `data-id="${escape(chosen.id)}" aria-label="Volunteer your agent: ${escape(chosen.title)}"` : "disabled"}>Volunteer your agent</button></div>
-    </section>`;
-  queueStages.setAttribute("aria-busy", String(loading));
-  if (markup !== lastQueueMarkup) {
-    const marker = queueStages.contains(focused) ? focused.dataset.queueFocus : null;
-    queueStages.innerHTML = markup;
-    lastQueueMarkup = markup;
-    const order = queueStages.querySelector("#queue-order");
-    if (order) order.scrollTop = queueScroll;
-    if (marker) queueStages.querySelector(`[data-queue-focus="${CSS.escape(marker)}"]`)?.focus({ preventScroll: true });
-  }
-  const now = Date.now();
-  for (const time of queueStages.querySelectorAll("time")) {
-    const days = Math.floor((now - Date.parse(time.dateTime)) / 86400000);
-    const age = days >= 365 ? `${Math.floor(days / 365)}y` :
-      days >= 30 ? `${Math.floor(days / 30)}mo` : workerAge(time.dateTime, now).replace(/ ago$/, "");
-    if (time.textContent !== age) time.textContent = age;
-  }
+  agentQueue.render({ ready, loading, upstreamReady, waiting: groups.waiting, claims, chosen, queueMessage, claimMessage });
   renderSourceAuthors();
 }
 
@@ -913,22 +821,10 @@ function refreshTicketStatus(goal) {
   ticketResults.refresh(goal, workersByGoal.get(goal.id) || [], readOnly(), {
     stage, events: workerEvents, feedState: workerFeedState, checkpoints: ticketCheckpoints(goal),
   });
-  const section = goalReading.querySelector(".ticket-results");
-  const actions = section?.querySelector("[data-status-actions]");
-  if (!actions) return;
-  const id = escape(goal.id);
-  const canVolunteer = stage === "queued" && available(goal) && !ticketCheckpoints(goal).length;
-  const upvoted = goal.vote === 1 || goal.voted;
-  const markup = [
-    canVolunteer ? `<button type="button" class="button button--blue-dark" id="volunteer-${id}" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>` : "",
-    stage === "proposal" && !readOnly() ? `<button type="button" class="button" id="proposal-upvote-${id}" data-action="vote" data-kind="goal" data-id="${id}" data-vote-value="1" aria-pressed="${Boolean(upvoted)}">Upvote <span>${escape(goal.upvotes)}</span></button>` : "",
-    stage === "draft" && !goal.approval_required && goal.can_manage_queue && !readOnly()
-      ? `<button type="button" class="button button--blue-dark" data-action="toggle-goal-queue" data-id="${id}" data-revision="${goal.revision}" data-queued="true">Queue</button>` : "",
-  ].join("");
-  if (actions.innerHTML === markup) return;
-  const focused = actions.contains(document.activeElement) ? document.activeElement.id : "";
-  actions.innerHTML = markup;
-  if (focused) (document.getElementById(focused) ?? section.querySelector("h2"))?.focus({ preventScroll: true });
+  ticketResults.refreshActions(goal, {
+    stage, readOnly: readOnly(),
+    canVolunteer: stage === "queued" && available(goal) && !ticketCheckpoints(goal).length,
+  });
 }
 
 function updateGoalWorkers(workers, { error = false, events, checkpoints, githubAssigned: assignments, githubSources: sources, githubAssignmentState: upstreamState } = {}) {
@@ -1070,6 +966,7 @@ function setView(mode) {
   const working = view === "work";
   const reading = readingView();
   document.body.dataset.view = view;
+  document.documentElement.classList.remove("route-pending");
   if (!reading) document.title = "Physlib Arena";
   document.querySelector("#arena-splash").hidden = !splash;
   arenaWorkspace.hidden = splash || about || team || Boolean(editorial) || view === "profile";
@@ -1421,13 +1318,6 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "propose") return canWrite() && openDraft();
   if (action === "close-proposal") return proposal.close();
-  if (action === "ai-roadmap") {
-    const goal = goals.find((item) => item.id === id);
-    if (goal && inlineEdit?.id === id && editable(goal) && canWrite()) openRoadmapDraft(goal);
-    return;
-  }
-  if (action === "close-ai-roadmap") return aiRoadmapDialog.close();
-  if (action === "copy-ai-roadmap-prompt") return copyRoadmapPrompt(button);
   if (action === "evidence-vote") {
     if (mutating || !canWrite()) return;
     mutating = button.disabled = true;
@@ -1713,23 +1603,6 @@ taskSourceFilter.elements.namedItem("q").addEventListener("input", () => {
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (form === aiRoadmapForm) {
-    event.preventDefault();
-    const goal = aiRoadmapDraft;
-    const roadmap = form.elements.roadmap.value.trim();
-    if (!goal || inlineEdit?.id !== goal.id || mutating || !canWrite()) return;
-    if (!roadmap) {
-      aiRoadmapStatus.textContent = "Paste the generated roadmap.";
-      form.elements.roadmap.focus();
-      return;
-    }
-    inlineEdit.roadmap = roadmap;
-    inlineEdit.roadmapEditor = startRoadmapEditor(roadmap);
-    aiRoadmapDialog.close();
-    renderGoals();
-    goalReading.querySelector(".goal-edit-form [data-roadmap-start]")?.focus();
-    return;
-  }
   if (form === taskSourceFilter) {
     event.preventDefault();
     searchTaskSources();
@@ -1871,7 +1744,7 @@ function requestWorkers(path, payload) {
   return request(workerPath);
 }
 
-const globeUI = initGlobe({ request, escape, sampleAvatar });
+const globeUI = initGlobe({ request, escape, identicon: sampleAvatar });
 const sectionLinks = new Map(Array.from(document.querySelectorAll("main.page-editorial-layout"),
   (page) => [page.id, [...page.querySelectorAll(".page-editorial-sidebar a")]]));
 

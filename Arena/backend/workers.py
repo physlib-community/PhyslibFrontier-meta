@@ -213,6 +213,9 @@ def _public(worker: sqlite3.Row, now: float) -> dict:
         'claimed_at': _timestamp(claimed_at) if claimed_at is not None else None,
         'updated_at': _timestamp(worker['updated_at']),
         'online': active and not archived and worker['updated_at'] > now - ONLINE_SECONDS,
+        # A claim lapses this long after the agent's last report.
+        'claim_expires_at': (_timestamp(worker['updated_at'] + ONLINE_SECONDS)
+                             if active and not archived and worker['revision'] is not None else None),
     }
 
 

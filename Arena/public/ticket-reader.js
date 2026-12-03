@@ -1,5 +1,5 @@
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=7";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=8";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
 
 export function ticketTarget(hash = location.hash) {
@@ -269,7 +269,6 @@ export function createTicketReader(root, {
       ${edit ? `<form class="goal-edit-form ticket-edit-form" id="edit-ticket-${id}" data-goal="${id}">
         <fieldset class="ticket-edit-section"><legend id="prompt-${id}" tabindex="-1">Prompt</legend>${promptInputs(goal, edit)}</fieldset>
         <fieldset class="ticket-edit-section"><legend id="steps-${id}" tabindex="-1">Roadmap</legend>
-          ${!readOnly && editable(goal) ? `<div class="prompt-tools"><button type="button" class="button button--blue-light" data-action="ai-roadmap" data-id="${id}">${edit.roadmap?.trim() ? "Revise with AI" : "Draft with AI"}</button></div>` : ""}
           ${roadmapInputs(edit.roadmapEditor, edit.roadmap, escape)}
         </fieldset>
         ${editControls(edit, id, readOnly)}

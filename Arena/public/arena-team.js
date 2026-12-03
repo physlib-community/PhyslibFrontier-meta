@@ -27,7 +27,7 @@ export const arenaTeamMarkup = `
         <p class="team-section-note">Maintainers review draft roadmaps, approve work for the queue, and assess submitted evidence.</p>
         <ul class="team-maintainers" aria-label="Arena maintainers" role="list">
           ${maintainers.map(({ name, github }) => `
-            <li class="team-maintainer">
+            <li class="team-maintainer site-card">
               <h3>${name}</h3>
               <a href="https://github.com/${github}" aria-label="${name} on GitHub">@${github}</a>
             </li>`).join("")}

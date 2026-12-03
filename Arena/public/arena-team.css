@@ -20,7 +20,7 @@
 #team .team-section-note {
   margin-block: 0 1rem;
   color: var(--muted);
-  font-size: .875rem;
+  font-size: var(--text-base);
   line-height: 1.625;
 }
 
@@ -39,11 +39,9 @@
 }
 
 #team .team-maintainer {
+  /* Surface comes from the shared .site-card in styles.css. */
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: .75rem;
-  background: var(--surface);
-  font-size: .875rem;
+  font-size: var(--text-base);
   line-height: 1.5rem;
 }
 

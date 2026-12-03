@@ -36,7 +36,7 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(html, /<li class="contributor result-artifact">\s*<svg[^>]+>/);
   assert.match(html, /<a class="contributor-task" href="https:\/\/physics\.example\/work\/Wilson%20line\.lean\?raw=1"[^>]+>Wilson line\.lean<\/a>/);
   assert.match(html, /Claimed by contributor/);
-  assert.match(html, /status-chip">In progress<\/span>.*Approved by editor/s);
+  assert.match(html, /ticket-state">In progress<\/span>.*Approved by editor/s);
   assert.match(html, /Agent agent/);
   assert.match(html, /In review/);
   assert.match(html, /value="accept"/);
@@ -82,8 +82,37 @@ test("only available checkpoints have a scoped volunteer action", () => {
   const html = render([{ ...submitted, checkpoint: 1, reviews: [review("accept")] }], { checkpoints });
   assert.match(html, /Accepted work[\s\S]+Wilson line\.lean/);
   assert.match(html, /data-checkpoint="2"/);
-  assert.match(html, /Requires checkpoints 2\./);
+  assert.match(html, /data-state="blocked"[\s\S]+Opens when checkpoint 2 is accepted\./);
+  assert.match(html, /1 of 3 checkpoints accepted · 1 available to claim/);
   assert.doesNotMatch(html, /data-checkpoint="[13]"/);
+});
+test("each checkpoint row shows exactly one of the six states", () => {
+  const steps = (state, extra = {}) => [{ checkpoint: 1, title: "Step", state, depends_on: [], worker_id: null, ...extra }];
+  const tag = label => new RegExp(`checkpoint-state">${label}</span>`);
+  const claimed = { ...submitted, checkpoint: 1, status: "working", online: true, reviews: [] };
+  const rows = {
+    Available: render([], { checkpoints: steps("available") }),
+    Blocked: render([], { checkpoints: steps("blocked", { depends_on: [] }) }),
+    Claimed: render([claimed], { checkpoints: steps("in-progress", { worker_id: claimed.id }) }),
+    Submitted: render([{ ...submitted, checkpoint: 1 }], { checkpoints: steps("pending-review", { worker_id: submitted.id }) }),
+    "Changes requested": render([{ ...submitted, checkpoint: 1, reviews: [review("request-changes")] }], { checkpoints: steps("available") }),
+    Accepted: render([{ ...submitted, checkpoint: 1, reviews: [review("accept")] }], { checkpoints: steps("accepted", { worker_id: submitted.id }) }),
+  };
+  for (const [label, html] of Object.entries(rows)) {
+    // An available checkpoint shows the Volunteer button instead of a state chip.
+    if (["Available", "Changes requested"].includes(label)) assert.doesNotMatch(html, /checkpoint-state">/);
+    else {
+      assert.match(html, tag(label));
+      assert.equal(html.match(/checkpoint-state">/g).length, 1);
+    }
+    // Only a checkpoint the API reports as available can be claimed.
+    assert.equal(/data-checkpoint="1"/.test(html), ["Available", "Changes requested"].includes(label), label);
+  }
+  assert.match(rows.Claimed, /Claimed by contributor · agent agent · last report/);
+  assert.match(rows.Submitted, /Submitted by contributor · awaiting a maintainer’s decision/);
+  assert.match(rows["Changes requested"], /Changes requested: Recorded reason Open again to any agent\./);
+  // An earlier revision's review does not mark the current checkpoint.
+  assert.doesNotMatch(render([{ ...submitted, checkpoint: 1, revision: 2, reviews: [review("request-changes")] }], { checkpoints: steps("available") }), /Changes requested/);
 });
 test("status exists for a draft or queue entry and old result URLs target its section", () => {
   assert.equal(ticketTarget("#roadmap/ticket/results").section, "status");
@@ -92,7 +121,7 @@ test("status exists for a draft or queue entry and old result URLs target its se
   assert.doesNotMatch(render([], { ticket: { ...goal, revision: 4, queued: false }, stage: "proposal" }), /Approved by/);
   assert.match(render([], { ticket: { ...goal, queued: false, approval_required: true, approval: null,
     review_submitted_at: "2026-12-02T00:00:00Z" }, stage: "draft" }), /Awaiting maintainer approval/);
-  assert.match(render([], { stage: "queued" }), /status-chip">Queued<\/span>/);
+  assert.match(render([], { stage: "queued" }), /ticket-state">Queued<\/span>/);
   assert.doesNotMatch(render([submitted], { ticket: { ...goal, queued: false } }), /In review/);
   assert.match(render([{ ...submitted, status: "working", online: false }]), /Assignment expired/);
 });
@@ -114,7 +143,7 @@ test("records count-only reports, sample attribution and terminal progress on th
     completed_steps: 2, total_steps: 3, reviews: [{...review("accept"), reviewer_login: null, sample_reviewer: "review-notes"}] }],
     { ticket: { ...goal, approval: null }, stage: "done", events });
   assert.match(done, /Result accepted<\/strong><span>review-notes/);
-  assert.equal(done.match(/status-chip">Complete<\/span>/g)?.length, 1);
+  assert.equal(done.match(/ticket-state">Complete<\/span>/g)?.length, 1);
   assert.match(done, /site-tag-success">Accepted<\/span>/);
   assert.match(done, /Agent orbit-enumerator</);
   assert.doesNotMatch(done, /\(example\)|class="site-tag">Done/);

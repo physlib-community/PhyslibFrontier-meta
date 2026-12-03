@@ -17,7 +17,10 @@ from arena_runtime import (
 )
 from board import Board, DraftTicketError, GoalConflict, MAX_ROADMAP_CHARS, SourceVoteMoved
 from frontier_activity import FrontierLibrary
+from frontier_core import FrontierChanges, open_core
 from github_auth import AuthError, GithubAuth
+from arena_profile import save_profile_details
+from preview_auth import MAINTAINER_IDS, PreviewAuth
 from github_issue_writes import IssueWriteError
 from issue_claims import IssueClaimError
 from task_sources import TASK_FOLDERS, TASK_GOAL_TYPES, TASK_KINDS, TASK_SUBJECTS
@@ -44,6 +47,7 @@ STATIC = {
     "/arena-team.css": ("arena-team.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/agent-choice.js": ("agent-choice.js", "text/javascript"),
+    "/agent-guide.md": ("agent-guide.md", "text/markdown"),
     "/agent-guide.txt": ("agent-guide.txt", "text/plain"),
     "/arena-agent.py": ("arena-agent.py", "text/plain"),
     "/globe.js": ("globe.js", "text/javascript"),
@@ -121,7 +125,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Length", "0")
-        for cookie in cookies:
+        for cookie in filter(None, cookies):
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
 
@@ -171,8 +175,17 @@ class ArenaHandler(BaseHTTPRequestHandler):
         board = arena.board
         url = urlsplit(self.path)
         path = unquote(url.path)
+        if hasattr(arena.auth, "chooser") and self.headers.get("Host", "").startswith("localhost:"):
+            # A preview session belongs to one address. Send the other spelling of this computer to it.
+            return self.redirect(arena.public_origin + self.path)
         if path in {"/auth/github/start", "/auth/github/callback"}:
             return self.oauth(path, url.query)
+        if path == "/auth/preview" and hasattr(arena.auth, "chooser"):
+            # The test-person chooser exists only on a local preview, and answers only this computer.
+            if self.headers.get("Host", "").rsplit(":", 1)[0] not in {"127.0.0.1", "localhost"}:
+                return self.json(HTTPStatus.FORBIDDEN, {"error": "Preview sign-in works only on this computer."})
+            hashes = parse_qs(url.query, max_num_fields=5).get("return", [""])
+            return self.respond(HTTPStatus.OK, "text/html; charset=utf-8", arena.auth.chooser(hashes[0]).encode())
         if self.frontend_dir is not None and path in STATIC:
             name, mime_type = STATIC[path]
             asset = self.frontend_dir / name
@@ -239,6 +252,8 @@ class ArenaHandler(BaseHTTPRequestHandler):
             return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row, pinned=True)) for row in rows]})
         if path == "/healthz":
             return self.json(HTTPStatus.OK, {"ok": True})
+        if path == "/api/frontier":
+            return self.json(HTTPStatus.OK, arena.frontier_feed())
         if path == "/api/workers":
             user = arena.user(self.headers.get("Cookie"))
             reviewer_id = arena.maintainer_id(user)
@@ -351,7 +366,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                         "/api/goals/draft-invite", "/api/goals/draft-agent", "/api/goals/return-to-proposal",
                         "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/evidence-vote",
                         "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
-                        "/api/issue-claims", "/api/issue-claims/release", "/api/issue-write"}:
+                        "/api/issue-claims", "/api/issue-claims/release", "/api/issue-write", "/api/profile"}:
             return self.json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             return self.json(HTTPStatus.FORBIDDEN, {"error": "Open the goal board to make changes."})
@@ -431,6 +446,13 @@ class ArenaHandler(BaseHTTPRequestHandler):
                 return self.json(HTTPStatus.OK, result)
             except IssueWriteError as error:
                 return self.json(error.status, {"error": str(error)})
+            except ValueError as error:
+                return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+        if path == "/api/profile":
+            if not user:
+                return self.json(HTTPStatus.UNAUTHORIZED, {"error": "Sign in to edit your profile."})
+            try:
+                return self.json(HTTPStatus.OK, {"details": save_profile_details(board, user, self.read_json())})
             except ValueError as error:
                 return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
         voter, cookie = self.voter(user)
@@ -541,7 +563,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
             elif path == "/api/goals/queue":
                 arena.set_goal_queued(voter, payload, editor_login=editor_login, maintainer_id=maintainer_id)
             elif path == "/api/goals/edit":
-                arena.edit_goal(voter, payload, editor_login=editor_login)
+                arena.edit_goal(voter, payload, editor_login=editor_login, is_maintainer=maintainer_id is not None)
             elif path == "/api/directions/delete":
                 if cookie is not None:
                     raise PermissionError("Use the browser that posted this comment to delete it.")
@@ -574,13 +596,13 @@ class ArenaHandler(BaseHTTPRequestHandler):
 def make_handler(board, _legacy_activity=None, *, frontend_dir=None, workers=None, cookie_path="/", cookie_name="oracle_voter",
                  auth=None, public_origin=None, issues=None, task_sources=None, github_sources=None,
                  issue_detail=None, preview_writes=True, maintainer_ids=(), frontier_library=None,
-                 issue_claims=None, issue_writer=None):
+                 issue_claims=None, issue_writer=None, frontier_changes=None):
     """Bind one runtime and its HTTP settings to a request-handler class."""
     arena = ArenaRuntime(
         board, workers=workers, auth=auth, public_origin=public_origin, preview_writes=preview_writes,
         maintainer_ids=maintainer_ids, issues=issues, task_sources=task_sources, github_sources=github_sources,
         issue_detail=issue_detail, issue_claims=issue_claims, issue_writer=issue_writer,
-        frontier_library=frontier_library,
+        frontier_library=frontier_library, frontier_changes=frontier_changes,
     )
     assets_dir = frontend_dir
 
@@ -606,7 +628,13 @@ def main():
     parser.add_argument("--public-origin")
     parser.add_argument("--frontier-library", metavar="OWNER/REPOSITORY:LEAN/PATH",
                         help="Show commits at this path in a public Frontier library.")
+    parser.add_argument("--frontier-core", metavar="gerrit:URL|github:OWNER/REPOSITORY",
+                        help="Read Frontier changes and review votes from this Core server.")
+    parser.add_argument("--frontier-core-public-url",
+                        help="The Core server's address as agents and readers reach it, if it differs.")
     parser.add_argument("--public-read-only", action="store_true", help="Serve public Arena views without GitHub sign-in or writes.")
+    parser.add_argument("--preview-sign-in", action="store_true",
+                        help="Local preview only: sign in as a test contributor or maintainer instead of with GitHub.")
     parser.add_argument("--cookie-path", default="/")
     parser.add_argument("--github-client-id-file", type=Path)
     parser.add_argument("--github-client-secret-file", type=Path)
@@ -617,6 +645,9 @@ def main():
     if args.frontend_dir is not None and not (args.frontend_dir / "index.html").is_file():
         parser.error("--frontend-dir must point to the PhyslibArena public/ directory containing index.html.")
     auth_options = (args.public_origin, args.github_client_id_file, args.github_client_secret_file)
+    if args.preview_sign_in:
+        if any(auth_options) or args.public_read_only or args.github_issue_writes or args.maintainer_github_id:
+            parser.error("--preview-sign-in is for a local preview and cannot be combined with public or GitHub options.")
     if args.public_read_only:
         if not args.public_origin:
             parser.error("--public-read-only requires --public-origin.")
@@ -632,12 +663,23 @@ def main():
         parser.error("--maintainer-github-id must be a numeric GitHub account ID.")
     args.database.parent.mkdir(parents=True, exist_ok=True)
     auth = None
-    if args.public_origin and not args.public_read_only:
+    if args.preview_sign_in:
+        auth = PreviewAuth(args.cookie_path)
+        args.public_origin = f"http://127.0.0.1:{args.port}"
+        args.maintainer_github_id = list(MAINTAINER_IDS)
+    elif args.public_origin and not args.public_read_only:
         try:
             auth = GithubAuth(args.database.with_name("github-auth.sqlite3"), args.github_client_id_file.read_text().strip(),
                               args.github_client_secret_file.read_text().strip(), args.public_origin, args.cookie_path,
                               issue_writes=args.github_issue_writes)
         except (OSError, ValueError) as error:
+            parser.error(str(error))
+    frontier_changes = None
+    if args.frontier_core:
+        try:
+            options = {"public_url": args.frontier_core_public_url} if args.frontier_core_public_url else {}
+            frontier_changes = FrontierChanges(open_core(args.frontier_core, **options))
+        except (TypeError, ValueError) as error:
             parser.error(str(error))
     try:
         handler = make_handler(
@@ -645,6 +687,7 @@ def main():
             frontend_dir=args.frontend_dir, auth=auth, public_origin=args.public_origin, cookie_path=args.cookie_path,
             preview_writes=not args.public_read_only, maintainer_ids=args.maintainer_github_id,
             frontier_library=FrontierLibrary(args.frontier_library) if args.frontier_library else None,
+            frontier_changes=frontier_changes,
         )
     except ValueError as error:
         parser.error(str(error))

@@ -1,15 +1,21 @@
-import { sampleLibraryPRs, sampleLibraryThrough } from "./sample-library-prs.js?v=2";
-
 const DAY = 86_400_000;
 const PAGE_SIZE = 8;
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const monthAndDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dayNumber = (value) => Math.floor(Date.parse(value) / DAY);
-const usesSampleLibrary = (feed) => Boolean(feed?.sample_data && feed.library.state === "unconfigured");
 
 const ACTIVITY_BARS = 18;
 const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""] };
+// Arena events recorded by this Arena: [label, site-tag tone].
+const ARENA_EVENT = {
+  task: ["Proposed", ""], revision: ["Revised", ""], queued: ["Queued", "accent"], claim: ["Claimed", ""],
+  report: ["Report", ""], submission: ["Submitted", "accent"], verdict: ["Decision", ""],
+};
+// A Lean change on the Core server, by where its review stands.
+const CHANGE = { merged: ["Lean merged", "success"], passed: ["Lean passed", "success"], blocked: ["Lean blocked", "warning"],
+  "in-review": ["Lean in review", ""], abandoned: ["Lean abandoned", ""] };
+const VERDICT = { accept: ["Accepted", "success"], "request-changes": ["Changes requested", "warning"], reopen: ["Reopened", "warning"] };
 function age(date, now) {
   const seconds = Math.max(0, Math.floor((now - date) / 1000));
   if (seconds < 5) return "Just now";
@@ -19,7 +25,7 @@ function age(date, now) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-export function initGlobe({ request, escape, sampleAvatar }) {
+export function initGlobe({ request, escape, identicon }) {
   const plot = document.querySelector("#globe-plot");
   const date = document.querySelector("#globe-date");
   const dateLabel = document.querySelector("#timeline-date");
@@ -89,7 +95,7 @@ export function initGlobe({ request, escape, sampleAvatar }) {
     people.set(key, person);
   }
 
-  function contributorSpark({ name, prs, latestAdditions }, { day, start, end }, allPulls, sample) {
+  function contributorSpark({ name, prs, latestAdditions }, { day, start, end }, allPulls) {
     if (!prs) return "";
     const span = Math.max(1, end - start);
     const bins = Array(ACTIVITY_BARS).fill(0);
@@ -104,49 +110,74 @@ export function initGlobe({ request, escape, sampleAvatar }) {
     const title = `${label}. ${fullDate.formatRange(new Date(start), new Date(day * DAY))}`;
     const bars = bins.map(count => `<i${count ? "" : ' class="idle"'} style="--activity:${count ? Math.max(14, Math.round(100 * count / max)) : 0}%" aria-hidden="true"></i>`).join("");
     const mergedLines = allPulls.filter(pr => pr.state === "merged" && pr.author === name && dayNumber(pr.date) <= day);
-    const knownLines = (sample || mergedLines.length > 0) && mergedLines.every(pr => Number.isInteger(pr.additions));
+    const knownLines = mergedLines.length > 0 && mergedLines.every(pr => Number.isInteger(pr.additions));
     const periodTotal = knownLines ? `<span class="contributor-total" title="Lines added in recorded merged PRs through this date">${mergedLines.reduce((total, pr) => total + pr.additions, 0).toLocaleString()}</span>` : "";
     const latestTotal = Number.isInteger(latestAdditions) && latestAdditions >= 0
       ? `<sup class="contributor-delta" title="Lines added to this library in the latest PR">+${latestAdditions.toLocaleString()}</sup>` : "";
     return `<span class="contributor-metrics"><span class="contributor-spark" role="img" aria-label="${escape(label)}" title="${escape(title)}">${bars}</span><span class="contributor-additions">${latestTotal}${periodTotal}</span></span>`;
   }
 
-  function contributorRow(person, range, pulls, sample) {
+  function contributorRow(person, range, pulls) {
     const { name, latest, status, taskUrl, taskTitle } = person;
     const login = encodeURIComponent(name);
-    const avatar = sample ? sampleAvatar(name) : `<img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt="">`;
-    const author = sample ? `<span class="contributor-name">${escape(name)}</span>`
-      : `<a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`;
     const [label, tone] = CONTRIBUTION[status];
-    const dateText = sample || selected < last ? monthAndDay.format(latest) : age(latest, Date.now());
+    const dateText = selected < last ? monthAndDay.format(latest) : age(latest, Date.now());
     const title = escape(taskTitle);
     const task = taskUrl ? `<a class="contributor-task" href="${escape(taskUrl)}" title="${title}">${title}</a>`
       : `<span class="contributor-task" title="${title}">${title}</span>`;
-    return `<li class="contributor">${avatar}${author}${task}
-      ${contributorSpark(person, range, pulls, sample)}<span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
+    return `<li class="contributor"><img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt=""><a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>${task}
+      ${contributorSpark(person, range, pulls)}<span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
       <time class="contributor-count" datetime="${new Date(latest).toISOString()}" title="${escape(fullTime.format(latest))}">${dateText}</time></li>`;
   }
 
+  // One row per event this Arena recorded. Seeded sample events are never listed.
+  function arenaEventRow(event) {
+    const when = Date.parse(event.date);
+    const [label, tone] = (event.kind === "verdict" && VERDICT[event.detail]) || (event.kind === "change" && CHANGE[event.detail]) || ARENA_EVENT[event.kind] || ["Update", ""];
+    const name = event.login || event.name || "Unsigned contributor";
+    const login = event.login && encodeURIComponent(event.login);
+    const avatar = login ? `<img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt="">` : identicon(name);
+    const author = login ? `<a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`
+      : `<span class="contributor-name">${escape(name)}</span>`;
+    const id = encodeURIComponent(event.goal_id);
+    const href = event.kind === "task" ? `#goal-${id}` : ["claim", "report", "submission", "verdict", "change"].includes(event.kind) ? `#roadmap/${id}/status` : `#roadmap/${id}`;
+    const title = escape(event.title);
+    return `<li class="contributor contributor-event">${avatar}${author}<a class="contributor-task" href="${href}" title="${title}">${title}</a>
+      <span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
+      <time class="contributor-count" datetime="${escape(event.date)}" title="${escape(fullTime.format(when))}">${selected < last ? monthAndDay.format(when) : age(when, Date.now())}</time></li>`;
+  }
+
   function render() {
-    const sample = usesSampleLibrary(feed);
-    const pulls = sample ? sampleLibraryPRs : feed?.library.pulls ?? [];
-    const subjectEvents = pulls.filter(inSubject);
+    // Pull requests come only from the configured Frontier library feed. Without one,
+    // the list shows the events this Arena itself recorded.
+    const library = feed?.library.state ?? "loading";
+    const arenaOnly = library === "unconfigured";
+    const pulls = feed?.library.pulls ?? [];
     const start = Math.max(first, selected - Number(period.value) + 1);
     const range = { day: selected, start: start * DAY, end: (selected + 1) * DAY };
-    const people = new Map();
-    const sampleGoals = sample && new Set(feed.events.filter(event => event.sample).map(event => event.goal_id));
-    for (const pr of subjectEvents) {
-      const item = sample && !sampleGoals.has(pr.goalId) ? { ...pr, url: null } : pr;
-      recordContribution(people, item, pr.state, range);
+    let subjectEvents, rows, rowMarkup;
+    if (arenaOnly) {
+      // Arena events carry no library folder, so a Globe field cannot select them.
+      subjectEvents = feed.events.filter(event => !event.sample && (!subject || event.folders?.includes(subject)));
+      rows = subjectEvents.filter(event => Date.parse(event.date) >= range.start && Date.parse(event.date) < range.end);
+      rowMarkup = arenaEventRow;
+    } else {
+      subjectEvents = pulls.filter(inSubject);
+      const people = new Map();
+      for (const pr of subjectEvents) recordContribution(people, pr, pr.state, range);
+      rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
+      rowMarkup = person => contributorRow(person, range, pulls);
     }
-    const rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
-    heading.textContent = subject ? `Recent Contributions · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : "Recent Contributions";
+    const title = arenaOnly ? "Recent Arena Activity" : "Recent Contributions";
+    heading.textContent = subject ? `${title} · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : title;
     const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     page = Math.max(0, Math.min(page, pageCount - 1));
-    const unavailable = failed || feed?.library.state === "unavailable";
-    const loading = !feed || feed.library.state === "loading";
-    const empty = unavailable ? "Couldn’t load pull requests." : loading ? "Loading pull requests…" : "No pull requests in this period.";
-    setMarkup(eventList, rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(person => contributorRow(person, range, pulls, sample)).join("") ||
+    const unavailable = failed || library === "unavailable";
+    const empty = unavailable ? "Couldn’t load pull requests." : !feed || library === "loading" ? "Loading pull requests…"
+      : !arenaOnly ? "No pull requests in this period."
+      : subject ? "Arena activity is not mapped to Globe fields yet. Clear the field to see all activity."
+      : "No Arena activity in this period. Pull requests appear here once a Frontier library feed is connected.";
+    setMarkup(eventList, rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(rowMarkup).join("") ||
       `<li class="loading">${empty}</li>`);
     pages.hidden = pageCount < 2;
     previousPage.disabled = page === 0;
@@ -180,9 +211,8 @@ export function initGlobe({ request, escape, sampleAvatar }) {
       if (result.scope !== "frontier") throw new Error("Frontier activity unavailable");
       const wasLatest = selected === null || selected === last;
       feed = result;
-      const sample = usesSampleLibrary(feed);
-      last = dayNumber(sample ? sampleLibraryThrough : feed.through);
-      first = sample ? last - 179 : dayNumber(feed.from);
+      last = dayNumber(feed.through);
+      first = dayNumber(feed.from);
       selected = wasLatest ? last : Math.max(first, Math.min(last, selected));
       date.min = first;
       date.max = last;

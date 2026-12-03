@@ -13,7 +13,8 @@ from urllib.parse import unquote
 from uuid import uuid4
 
 from github_auth import LOGIN as GITHUB_LOGIN
-from roadmap_progress import roadmap_acceptance_criteria
+from task_sources import TASK_FOLDERS
+from roadmap_progress import draft_problems, roadmap_acceptance_criteria, roadmap_checkpoints
 
 
 ARENA_SEED_AUTHOR = "preview-author"
@@ -231,6 +232,12 @@ def can_edit_native_draft(row: sqlite3.Row, voter: str | None, *, hosted: bool) 
            and sample_author(row['author_voter'], row['author_login']) is not None)
 
 
+def moderated_native_draft(row: sqlite3.Row) -> bool:
+    """A draft a maintainer may still correct: saved with a roadmap and not yet approved."""
+    return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed'
+            and bool(row['roadmap'].strip()) and not row['queued'] and row['approved_at'] is None)
+
+
 def approval_details(row: sqlite3.Row) -> dict | None:
     if row['approved_at'] is None:
         return None
@@ -332,6 +339,8 @@ class Board:
                 conn.execute("ALTER TABLE goals ADD COLUMN roadmap TEXT NOT NULL DEFAULT ''")
             if 'goal_type' not in goal_columns:
                 conn.execute('ALTER TABLE goals ADD COLUMN goal_type TEXT')
+            if 'folder' not in goal_columns:
+                conn.execute('ALTER TABLE goals ADD COLUMN folder TEXT')
             direction_columns = {column['name'] for column in conn.execute('PRAGMA table_info(directions)')}
             for column in ('author_voter', 'author_login', 'created_at', 'edited_at'):
                 if column not in direction_columns:
@@ -484,6 +493,7 @@ class Board:
                     can_manage_queue = (owns_goal or is_maintainer) and not locked if queued else can_approve
                 goals.append({
                     **dispatch_fields(row),
+                    'folder': row['folder'],   # the Physlib folder; set with the first draft, outside saved revisions
                     **({'goal_types': [row['goal_type']]} if row['goal_type'] else {}),
                     'prs': json.loads(row['prs']),
                     'status': row['status'],
@@ -495,8 +505,9 @@ class Board:
                     'draft_assignment': draft_assignments.get(row['id']) if can_draft else None,
                     'created_at': row['created_at'],
                     'can_edit': (can_draft and proposer if native_goal(row) else owns_goal or can_edit_community),
-                    'can_edit_draft': editable_native_draft(row) and not locked
-                                      and can_edit_native_draft(row, voter, hosted=hosted),
+                    'can_edit_draft': not locked and (
+                        (editable_native_draft(row) and can_edit_native_draft(row, voter, hosted=hosted))
+                        or (needs_approval and is_maintainer and moderated_native_draft(row))),
                     'can_draft': can_draft,
                     'can_return_to_proposal': proposer and self._proposal_before_draft(conn, row) is not None,
                     'can_volunteer_draft': (can_draft and upvotes.get(row['id'], 0) >= DRAFT_UPVOTES_REQUIRED
@@ -940,20 +951,30 @@ class Board:
             ''', (code_hash, goal_id, revision, volunteer_login, expires))
         return {'pairing_code': code, 'expires_at': draft_expiry(expires)}
 
+    @staticmethod
+    def _draft_receipt(goal_id, revision, folder, roadmap) -> dict:
+        # Echo what Arena parsed, so the agent can confirm the checkpoints it meant.
+        return {'goal_id': goal_id, 'revision': revision, 'status': 'draft', 'folder': folder,
+                'checkpoints': [{key: step[key] for key in ('checkpoint', 'title', 'depends_on')}
+                                for step in roadmap_checkpoints(roadmap)]}
+
     def draft_agent(self, token: str, payload: dict, *, build_brief) -> dict:
         if not isinstance(token, str) or not DRAFT_PAIRING_CODE.fullmatch(token):
             raise DraftTicketError('A valid Arena draft ticket is required.', 401)
         action = payload.get('action')
         if action == 'claim' and payload.keys() == {'action'}:
             submission_hash = None
-        elif action == 'submit' and payload.keys() == {'action', 'description', 'roadmap'}:
+        elif action == 'submit' and payload.keys() == {'action', 'description', 'roadmap', 'folder'}:
+            folder = payload['folder']
+            if not isinstance(folder, str) or folder not in TASK_FOLDERS:
+                raise ValueError('Choose the Physlib folder this work belongs in: ' + ', '.join(sorted(TASK_FOLDERS)) + '.')
             description = checked_text(payload['description'], 'Prompt', 2500)
             roadmap = checked_text(payload['roadmap'], 'Roadmap', MAX_ROADMAP_CHARS)
             if ARENA_CREDENTIAL.search(unquote(description)) or ARENA_CREDENTIAL.search(unquote(roadmap)):
                 raise ValueError('Remove Arena credentials before publishing the draft.')
-            submission_hash = sha256(json.dumps((description, roadmap)).encode('ascii')).hexdigest()
+            submission_hash = sha256(json.dumps((description, roadmap, folder)).encode('ascii')).hexdigest()
         else:
-            raise ValueError('Send a claim, or submit the prompt and roadmap from a claimed draft ticket.')
+            raise ValueError('Send a claim, or submit the prompt, roadmap and Physlib folder from a claimed draft ticket.')
         code_hash = sha256(token.encode('ascii')).hexdigest()
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -966,7 +987,7 @@ class Board:
             goal_id, revision = ticket['goal_id'], ticket['revision']
             if ticket['submitted_revision'] is not None:
                 if submission_hash == ticket['submission_hash']:
-                    return {'goal_id': goal_id, 'revision': ticket['submitted_revision']}
+                    return self._draft_receipt(goal_id, ticket['submitted_revision'], folder, roadmap)
                 raise GoalConflict('This Arena draft ticket has already been submitted.')
             goal = self._draftable_proposal(conn, goal_id, revision)
             brief, expires = ticket['brief'], ticket['expires_at']
@@ -981,14 +1002,19 @@ class Board:
                 return {'goal_id': goal_id, 'revision': revision, 'brief': brief, 'expires_at': draft_expiry(expires)}
             if brief is None:
                 raise GoalConflict('Claim this proposal draft before submitting it.')
+            problems = draft_problems(description, roadmap)
+            if problems:
+                raise ValueError('The draft was not saved. ' + ' '.join(problems))
             self._save_first_draft(conn, goal, description, roadmap, ticket['volunteer_login'])
+            conn.execute('UPDATE goals SET folder = ? WHERE id = ?', (folder, goal_id))
             conn.execute('UPDATE goal_draft_tickets SET submitted_revision = ?, submission_hash = ? WHERE code_hash = ?',
                          (revision + 1, submission_hash, code_hash))
-            return {'goal_id': goal_id, 'revision': revision + 1}
+            return self._draft_receipt(goal_id, revision + 1, folder, roadmap)
 
     def edit_goal(self, voter: str, goal_id: str, title: str, category: str, description: str, evidence: str,
                   *, queued: bool | None = None, revision: int | None = None, goal_locked=None,
-                  editor_login: str | None = None, roadmap: str | None = None, hosted=False, source_backed_only=False) -> None:
+                  editor_login: str | None = None, roadmap: str | None = None, hosted=False, source_backed_only=False,
+                  is_maintainer=False) -> None:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = checked_text(goal_id, 'Goal', 128)
         if roadmap is not None:
@@ -1002,11 +1028,19 @@ class Board:
             if current is None:
                 raise KeyError(goal_id)
             editing_draft = source_backed_only and native_goal(current)
+            moderating = False
             if editing_draft:
-                if not editable_native_draft(current) or (goal_locked is not None and goal_locked(goal_id, current['revision'])):
+                # A maintainer may correct a draft until it is approved, including while it awaits review.
+                moderating = (is_maintainer and approval_required(current, hosted) and moderated_native_draft(current)
+                              and not can_edit_native_draft(current, voter, hosted=hosted))
+                locked = goal_locked is not None and goal_locked(goal_id, current['revision'])
+                if moderating:
+                    if locked and current['review_submitted_at'] is None:
+                        raise GoalConflict('An agent is working on this draft.')
+                elif not editable_native_draft(current) or locked:
                     raise GoalConflict('This prompt and roadmap can only be edited before the draft is submitted for review.')
-                if not can_edit_native_draft(current, voter, hosted=hosted):
-                    raise PermissionError('Only the proposer can edit this draft.')
+                elif not can_edit_native_draft(current, voter, hosted=hosted):
+                    raise PermissionError('Only the proposer or a maintainer can edit this draft.')
                 if queued or title != current['title'] or category != current['category']:
                     raise ValueError('Edit the prompt, answer criteria, and roadmap here.')
                 if roadmap == '':
@@ -1021,7 +1055,7 @@ class Board:
                     raise PermissionError('Only the author can edit this draft.')
                 if next_queued != is_queued:
                     raise PermissionError('Only the author can pause or queue this goal.')
-            if (not owns_goal or (needs_approval and is_queued)) and goal_locked is not None:
+            if (not owns_goal or (needs_approval and is_queued)) and goal_locked is not None and not moderating:
                 if goal_locked(goal_id, current['revision']):
                     raise GoalConflict('An agent is working on this goal or its draft is awaiting review.')
             if (editing_draft or needs_approval or is_queued or current['source_workspace']) and revision is None:
@@ -1047,6 +1081,10 @@ class Board:
                 ''', (*fields, next_roadmap, next_queued, goal_id))
                 promoter = voter if next_queued and not is_queued else None
                 self._save_revision(conn, goal_id, editor_login, promoted_by=promoter)
+                if moderating and current['review_submitted_at'] is not None:
+                    # The corrected draft keeps its place in the approval queue.
+                    conn.execute('UPDATE goal_revisions SET review_submitted_at = ? WHERE goal_id = ? AND revision = ?',
+                                 (current['review_submitted_at'], goal_id, current['revision'] + 1))
 
     def submit_goal_for_review(self, voter: str, goal_id: str, revision: int | None, *, hosted: bool) -> None:
         voter = checked_text(voter, 'Voter', 128)

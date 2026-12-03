@@ -96,3 +96,21 @@ def roadmap_acceptance_criteria(roadmap: str) -> str:
         elif collecting:
             criteria.append(line)
     return "\n".join(criteria).strip() if criteria else ""
+
+
+def draft_problems(description: str, roadmap: str) -> list[str]:
+    """What an agent's draft must fix before Arena saves it. Empty means the draft passes."""
+    problems = []
+    if re.match(r"\s*#", description):
+        problems.append("Send the prompt as plain prose, without a heading.")
+    top = [line.rstrip() for line, fenced in _roadmap_lines(roadmap) if not fenced and TOP_HEADING.match(line)]
+    for heading in ("# Steps", "# Acceptance criteria"):
+        if top.count(heading) != 1:
+            problems.append(f"The roadmap needs exactly one top-level '{heading}' section.")
+    steps = roadmap_checkpoints(roadmap) if "# Steps" in top else []
+    if "# Steps" in top and not steps:
+        problems.append("Under '# Steps', number the steps 1, 2, 3 in order at the start of a line, and make each "
+                        "'Depends on' line name only earlier steps.")
+    if "# Acceptance criteria" in top and not roadmap_acceptance_criteria(roadmap):
+        problems.append("The '# Acceptance criteria' section is empty.")
+    return problems

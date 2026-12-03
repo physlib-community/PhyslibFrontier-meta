@@ -94,8 +94,9 @@ def request(client, base, path, *, payload=None, status=200, headers=None, decod
     except HTTPError as error:
         response = error
     with response:
-        require(response.status == status, f"{path} returned HTTP {response.status}, expected {status}.")
         body = response.read()
+        require(response.status == status,
+                f"{path} returned HTTP {response.status}, expected {status}: {body[:300].decode('utf-8', 'replace')}")
         return json.loads(body) if decode else body
 
 
@@ -125,7 +126,7 @@ def exercise_writes(base):
     claimed = request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={"action": "claim"})
     require(PROMPT in claimed["brief"] and COMMENT in claimed["brief"], "Draft claim has the wrong planning brief.")
     request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={
-        "action": "submit", "description": PROMPT,
+        "action": "submit", "description": PROMPT, "folder": "Mathematics",
         "roadmap": "# Steps\n1. Restore the three databases and check the recovered records.\n\n"
                    "# Acceptance criteria\nRead the question, discussion, and vote after recovery.",
     })
@@ -248,7 +249,7 @@ def exercise_hosted(base, sessions, frontend, scratch):
                "\n# Fixture appendix\n")
     roadmap += "𐐷" * (1_000_000 - len(roadmap))
     submission = {"action": "submit", "description": "Enumerate all even subsets of four labeled objects.",
-                  "roadmap": roadmap}
+                  "roadmap": roadmap, "folder": "Mathematics"}
     call(draft_path, submission, token=draft_ticket, status=409)
     claimed = call(draft_path, {"action": "claim"}, token=draft_ticket)
     require(claimed["goal_id"] == goal_id and claimed["revision"] == 2 and feedback in claimed["brief"]
@@ -257,7 +258,9 @@ def exercise_hosted(base, sessions, frontend, scratch):
     oversized = call(draft_path, {**submission, "roadmap": roadmap + "𐐷"}, token=draft_ticket, status=400)
     require("1000000 characters" in oversized["error"], "The draft rejected its roadmap length for the wrong reason.")
     receipt = call(draft_path, submission, token=draft_ticket)
-    require(receipt == {"goal_id": goal_id, "revision": 3}, "Draft did not create the next saved revision.")
+    require({key: receipt[key] for key in ("goal_id", "revision", "status", "folder")} ==
+            {"goal_id": goal_id, "revision": 3, "status": "draft", "folder": "Mathematics"} and receipt["checkpoints"],
+            "Draft did not create the next saved revision.")
     require(call(draft_path, submission, token=draft_ticket) == receipt, "Draft submit retry changed the receipt.")
     call(draft_path, {**submission, "description": "Different prompt"}, token=draft_ticket, status=409)
     draft = {"id": goal_id, "revision": 3}

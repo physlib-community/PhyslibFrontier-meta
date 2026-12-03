@@ -99,7 +99,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
       ticketAction = `<a href="#roadmap/${encodeURIComponent(goal.id)}">View Prompt and Roadmap <span aria-hidden="true">→</span></a>`;
     } else if (inline && !readOnly) {
       if (goal.can_volunteer_draft) {
-        ticketAction = `<button class="text-button" type="button" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>`;
+        ticketAction = `<button class="text-button" type="button" data-action="volunteer-agent" data-id="${id}">Draft with AI</button>`;
       } else {
         const message = goal.draft_assignment ? "A volunteer’s agent is drafting." : "Upvote to help move this proposal to Draft.";
         ticketAction = `<span class="proposal-draft-note">${message}</span>`;

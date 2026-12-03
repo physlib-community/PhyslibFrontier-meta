@@ -88,6 +88,24 @@ def roadmap_brief(goal, feedback, *, draft_prompt=False):
     )
 
 
+def frontier_brief(upload):
+    """Fixed instructions for sending Lean work to the Core server, appended to a claim's brief."""
+    return "\n".join([
+        "", "Submitting Lean work",
+        f"Lean work goes to Physlib Frontier on the Core server, {upload['url']}. Arena stores no code.",
+        f"Clone {upload['git']} and commit on top of {upload['branch']}. Reusable results go in PhyslibFrontier/. "
+        f"The files for this goal go in {upload['goal_folder']}: Evidence/Challenge.lean, Evidence/Solution.lean, "
+        "Evidence/*.md and ScratchPad/*.md.",
+        "End the commit message with these lines, so the reviewers and Arena can find the change:",
+        *("  " + line for line in upload["trailers"]),
+        f"Upload it to {upload['ref']}. The reviewer servers then run a security check, the build and CI, "
+        "and a code review, and vote Security-Check, Verified and Code-Review. A change merges once all three pass. "
+        "Fix what a failed vote names and upload a new version.",
+        "Arena finds the change through its Arena-Claim line and shows its votes beside your result. "
+        "Name the change in your summary when you submit to Arena.", "",
+    ])
+
+
 def task_checkpoints(goal):
     if goal.get("source_id") or goal.get("issue_number") or goal.get("source_workspace"):
         return []
@@ -123,7 +141,8 @@ class ArenaRuntime:
 
     def __init__(self, board, *, workers=None, auth=None, public_origin=None, preview_writes=True,
                  maintainer_ids=(), issues=None, task_sources=None, github_sources=None,
-                 issue_detail=None, issue_claims=None, issue_writer=None, frontier_library=None):
+                 issue_detail=None, issue_claims=None, issue_writer=None, frontier_library=None,
+                 frontier_changes=None):
         self.hosted = auth is not None
         self.public_read_only = bool(public_origin and auth is None and not preview_writes)
         self.maintainer_ids = frozenset(maintainer_ids)
@@ -151,6 +170,7 @@ class ArenaRuntime:
         self.issue_claims = issue_claims or IssueClaims(board.database.with_name(board.database.stem + "-issue-claims.sqlite3"))
         self.issue_writer = issue_writer if issue_writer is not None else write_issue
         self.frontier_library = frontier_library
+        self.frontier_changes = frontier_changes
         self._assignment_lock = Lock()
 
     def user(self, cookie):
@@ -177,6 +197,22 @@ class ArenaRuntime:
 
     def activity(self):
         activity = frontier_activity(self.board, self.workers, self.frontier_library)
+        goals = {goal["id"]: goal for goal in self.board.get(hosted=self.hosted)["goals"]}
+        # Each Arena event carries its goal's Physlib folder, so the Globe can filter by field.
+        for event in activity["events"]:
+            folder = goals.get(event.get("goal_id"), {}).get("folder")
+            event["folders"] = [folder] if folder else []
+        if self.frontier_changes:
+            # Lean changes on the Core server that name an Arena goal, with where their review stands.
+            for change in self.frontier_changes.snapshot()[0]:
+                goal = goals.get(change["goal_id"])
+                if goal and activity["from"] <= change["updated"][:10] <= activity["through"]:
+                    activity["events"].append({
+                        "kind": "change", "goal_id": goal["id"], "title": goal["title"], "date": change["updated"],
+                        "name": change["owner"], "login": None, "detail": change["review"], "url": change["url"],
+                        "number": change["number"], "folders": [goal["folder"]] if goal.get("folder") else [],
+                        "sample": False})
+            activity["events"].sort(key=lambda event: event["date"], reverse=True)
         return {**activity, "sample_data": self.board.has_sample_data()}
 
     def _goal_locks(self, assignments=None):
@@ -204,7 +240,27 @@ class ArenaRuntime:
     def worker_feed(self, *, reviewer_id=None, voter_id=None):
         feed = self.workers.get(reviewer_id=reviewer_id, voter_id=voter_id)
         goals = self.board.get(hosted=self.hosted)["goals"]
-        return {**feed, "checkpoints": checkpoint_catalog(goals, feed["workers"])}
+        feed = {**feed, "checkpoints": checkpoint_catalog(goals, feed["workers"])}
+        if self.frontier_changes:
+            # Attach the Core server's review of each claim's change. Arena only reads it.
+            linked = self.frontier_changes.by_claim()
+            feed["workers"] = [dict(worker, change=linked.get(worker["id"])) for worker in feed["workers"]]
+            feed["frontier"] = self.frontier_changes.feed()["core"]
+        return feed
+
+    def frontier_feed(self):
+        if not self.frontier_changes:
+            return {"core": None, "changes": []}
+        return self.frontier_changes.feed()
+
+    def frontier_upload(self, goal_id, worker_id=None):
+        """How an agent uploads a change for this goal so the reviewers and Arena can find it."""
+        if not self.frontier_changes:
+            return None
+        core = self.frontier_changes.core.upload
+        return {**core, "goal_folder": f"Goals/{goal_id}/",
+                "trailers": ["Task: goal", f"Goal: {goal_id}",
+                             f"Arena-Claim: {worker_id or '<worker.id from the claim response>'}"]}
 
     def native_worker_feed(self, feed):
         return native_worker_feed(self.board, feed)
@@ -320,6 +376,9 @@ class ArenaRuntime:
             if checkpoint is not None and payload.get("revision") is None:
                 raise WorkerError("Choose the saved revision for this checkpoint.")
             brief = goal_brief(goal, issue, checkpoint=checkpoint)
+            upload = self.frontier_upload(goal["id"])
+            if upload:
+                brief += frontier_brief(upload)
             claimant_id = None
             if user and goal["approval"]:
                 claimant_id = user.id
@@ -336,7 +395,12 @@ class ArenaRuntime:
 
     def report_worker(self, token, payload):
         with self._assignment_lock:
-            return self.workers.report(token, payload, validate_task=self._validate_pairing)
+            result = self.workers.report(token, payload, validate_task=self._validate_pairing)
+        if "token" in result:
+            upload = self.frontier_upload(result["worker"]["goal_id"], result["worker"]["id"])
+            if upload:
+                result["frontier"] = upload
+        return result
 
     def draft_agent(self, token, payload):
         return self.board.draft_agent(
@@ -349,8 +413,19 @@ class ArenaRuntime:
                                                hosted=self.hosted, require_revision=True)
             if self.hosted and not goal["approval"]:
                 raise WorkerError("Result decisions require an approved native Arena ticket.", 409)
+            self._require_merged_change(payload)
             self.workers.review(payload, reviewer_id=reviewer_id, reviewer_login=reviewer_login,
                                 checkpoints=task_checkpoints(goal), checkpoint_only=checkpoint_only)
+
+    def _require_merged_change(self, payload):
+        """People judge evidence only after the reviewers have passed and merged its code."""
+        if not self.frontier_changes or payload.get("decision") != "accept":
+            return
+        self.frontier_changes.refresh()
+        change = self.frontier_changes.by_claim().get(payload.get("worker_id"))
+        if change and change["status"] != "merged":
+            raise WorkerError("This result's Frontier change has not passed review and merged. "
+                              "Accept it once Security-Check, Verified and Code-Review have passed.", 409)
 
     def set_goal_queued(self, voter, payload, *, editor_login, maintainer_id):
         with self._assignment_lock:
@@ -359,10 +434,11 @@ class ArenaRuntime:
                                        hosted=self.hosted, maintainer_id=maintainer_id,
                                        goal_locked=self._goal_locks() if self.hosted else None)
 
-    def edit_goal(self, voter, payload, *, editor_login):
+    def edit_goal(self, voter, payload, *, editor_login, is_maintainer=False):
         with self._assignment_lock:
             self.board.edit_goal(voter, payload.get("id"), payload.get("title"), payload.get("category"),
                                  payload.get("description"), payload.get("evidence"),
                                  queued=payload.get("queued"), revision=payload.get("revision"),
                                  goal_locked=self._goal_locks(), editor_login=editor_login,
-                                 roadmap=payload.get("roadmap"), hosted=self.hosted, source_backed_only=True)
+                                 roadmap=payload.get("roadmap"), hosted=self.hosted, source_backed_only=True,
+                                 is_maintainer=is_maintainer)

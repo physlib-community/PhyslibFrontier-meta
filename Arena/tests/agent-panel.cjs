@@ -78,7 +78,7 @@ async function measures(panel) {
       assert(statusHandoff.endsWith("Saved brief: " + brief.href));
       if (checkpoint) {
         assert(statusHandoff.startsWith(handoff + "\n"));
-        const blocked = status.locator(".checkpoint-row").filter({ hasText: "Waiting for prerequisites" });
+        const blocked = status.locator('.checkpoint-row[data-state="blocked"]');
         assert(await blocked.count(), "The worked roadmap should include a dependent checkpoint.");
         assert.equal(await blocked.getByRole("button", { name: /Volunteer your agent/ }).count(), 0);
       }

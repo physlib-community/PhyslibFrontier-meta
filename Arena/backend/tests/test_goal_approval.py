@@ -392,7 +392,7 @@ class GoalApprovalTests(unittest.TestCase):
         author, volunteer, second_volunteer = (self.session(user) for user in (AUTHOR, PARTICIPANT, REVIEWER))
         invite_path, agent_path = "/api/goals/draft-invite", "/api/goals/draft-agent"
         claim = {"action": "claim"}
-        submission = {"action": "submit", "description": "Derive and check the limit.",
+        submission = {"action": "submit", "folder": "QuantumMechanics", "description": "Derive and check the limit.",
                       "roadmap": "# Steps\n1. Derive the limit.\n\n# Acceptance criteria\nShow agreement."}
         with self.serve() as request:
             fields = {key: FIELDS[key] for key in ("title", "category", "description")}
@@ -451,7 +451,10 @@ class GoalApprovalTests(unittest.TestCase):
         with self.serve() as request:
             self.assertEqual(request(agent_path, claim, token=winning_token), (200, pinned))
             self.assertEqual(request(agent_path, {**submission, "description": winning_token}, token=winning_token)[0], 400)
-            receipt = {"goal_id": goal_id, "revision": 2}
+            receipt = request(agent_path, submission, token=winning_token)[1]
+            self.assertEqual({key: receipt[key] for key in ("goal_id", "revision", "status")},
+                             {"goal_id": goal_id, "revision": 2, "status": "draft"})
+            self.assertEqual([step["checkpoint"] for step in receipt["checkpoints"]], [1])
             self.assertEqual(request(agent_path, submission, token=winning_token), (200, receipt))
             self.assertEqual(request(agent_path, submission, token=winning_token), (200, receipt))
             self.assertEqual(request(agent_path, {**submission, "description": "Different"}, token=winning_token)[0], 409)
