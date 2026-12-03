@@ -7,15 +7,6 @@ const dayNumber = (value) => Math.floor(Date.parse(value) / DAY);
 
 const ACTIVITY_BARS = 18;
 const CONTRIBUTION = { merged: ["Merged", "success"], open: ["Open PR", "accent"], draft: ["Draft PR", ""], review: ["In review", "accent"] };
-// Arena events recorded by this Arena: [label, site-tag tone].
-const ARENA_EVENT = {
-  task: ["Proposed", ""], revision: ["Revised", ""], queued: ["Queued", "accent"], claim: ["Claimed", ""],
-  report: ["Report", ""], submission: ["Submitted", "accent"], verdict: ["Decision", ""],
-};
-// A Lean change on the Core server, by where its review stands.
-const CHANGE = { merged: ["Merged", "success"], passed: ["Passed review", "success"], blocked: ["Changes needed", "warning"],
-  "in-review": ["In review", ""], abandoned: ["Abandoned", ""] };
-const VERDICT = { accept: ["Accepted", "success"], "request-changes": ["Changes requested", "warning"], reopen: ["Reopened", "warning"] };
 function age(date, now) {
   const seconds = Math.max(0, Math.floor((now - date) / 1000));
   if (seconds < 5) return "Just now";
@@ -155,53 +146,24 @@ export function initGlobe({ request, escape, identicon }) {
   }
 
   // One row per event this Arena recorded. Seeded sample events are never listed.
-  function arenaEventRow(event) {
-    const when = Date.parse(event.date);
-    const [label, tone] = (event.kind === "verdict" && VERDICT[event.detail]) || (event.kind === "change" && CHANGE[event.detail]) || ARENA_EVENT[event.kind] || ["Update", ""];
-    const name = event.login || event.name || "Unsigned contributor";
-    const login = event.login && encodeURIComponent(event.login);
-    const avatar = login ? `<img src="https://avatars.githubusercontent.com/${login}?s=52" loading="lazy" alt="">` : identicon(name);
-    const author = login ? `<a class="contributor-name" href="https://github.com/${login}">${escape(name)}</a>`
-      : `<span class="contributor-name">${escape(name)}</span>`;
-    const id = encodeURIComponent(event.goal_id);
-    const href = event.kind === "task" ? `#goal-${id}` : ["claim", "report", "submission", "verdict", "change"].includes(event.kind) ? `#roadmap/${id}/status` : `#roadmap/${id}`;
-    const title = escape(event.title);
-    return `<li class="contributor contributor-event">${avatar}${author}<a class="contributor-task" href="${href}" title="${title}">${title}</a>
-      <span class="site-tag contributor-kind contributor-pr-kind${tone ? " site-tag-" + tone : ""}">${label}</span>
-      <time class="contributor-count" datetime="${escape(event.date)}" title="${escape(fullTime.format(when))}">${selected < last ? monthAndDay.format(when) : age(when, Date.now())}</time></li>`;
-  }
-
   function render() {
-    // Pull requests come only from the configured Frontier library feed. Without one,
-    // the list shows the events this Arena itself recorded.
+    // The list is the work agents contributed to PhyslibFrontier: one row per contributor, from the library's changes.
     const library = feed?.library.state ?? "loading";
-    const arenaOnly = library === "unconfigured";
     const pulls = feed?.library.pulls ?? [];
     const start = Math.max(first, selected - Number(period.value) + 1);
     const range = { day: selected, start: start * DAY, end: (selected + 1) * DAY };
-    let subjectEvents, rows, rowMarkup;
-    if (arenaOnly) {
-      // Arena events carry no library folder, so a Globe field cannot select them.
-      // A saved edit is not news: the list shows proposals, claims, submissions and decisions.
-      subjectEvents = feed.events.filter(event => !event.sample && event.kind !== "revision" && (!subject || event.folders?.includes(subject)));
-      rows = subjectEvents.filter(event => Date.parse(event.date) >= range.start && Date.parse(event.date) < range.end);
-      rowMarkup = arenaEventRow;
-    } else {
-      subjectEvents = pulls.filter(inSubject);
-      const people = new Map();
-      for (const pr of subjectEvents) recordContribution(people, pr, pr.state, range);
-      rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
-      rowMarkup = person => contributorRow(person, range, pulls);
-    }
-    const title = arenaOnly ? "Recent Arena Activity" : "Recent Contributions";
+    const subjectEvents = pulls.filter(inSubject);
+    const people = new Map();
+    for (const pr of subjectEvents) recordContribution(people, pr, pr.state, range);
+    const rows = [...people.values()].sort((left, right) => right.latest - left.latest || left.name.localeCompare(right.name));
+    const rowMarkup = person => contributorRow(person, range, pulls);
+    const title = "Recent Activity";
     heading.textContent = subject ? `${title} · ${subject.replace(/([a-z])([A-Z])/g, "$1 $2")}` : title;
     const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     page = Math.max(0, Math.min(page, pageCount - 1));
     const unavailable = failed || library === "unavailable";
-    const empty = unavailable ? "Couldn’t load pull requests." : !feed || library === "loading" ? "Loading pull requests…"
-      : !arenaOnly ? "No pull requests in this period."
-      : subject ? "Arena activity is not mapped to Globe fields yet. Clear the field to see all activity."
-      : "No Arena activity in this period. Pull requests appear here once a Frontier library feed is connected.";
+    const empty = unavailable ? "Couldn’t load contributions." : !feed || library === "loading" ? "Loading contributions…"
+      : "No contributions to PhyslibFrontier in this period.";
     setMarkup(eventList, rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(rowMarkup).join("") ||
       `<li class="loading">${empty}</li>`);
     pages.hidden = pageCount < 2;
