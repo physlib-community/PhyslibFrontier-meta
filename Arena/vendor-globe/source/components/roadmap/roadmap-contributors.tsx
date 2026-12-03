@@ -1,4 +1,4 @@
-// Modified for Physlib Arena from Kernel-Science/physlib-website (Apache-2.0).
+// Physlib Globe by Sabrina Pasterski. This is the Arena copy.
 "use client";
 
 import { useEffect, useMemo, useState } from "react";

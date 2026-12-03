@@ -12,7 +12,6 @@ from task_sources import ASSIGNED_LIMIT, GITHUB_LOGIN
 
 REPOSITORIES = {
     "issue": "leanprover-community/physlib",
-    "website-issue": "Kernel-Science/physlib-website",
 }
 REFRESH_SECONDS = 900
 RETRY_SECONDS = 30
@@ -161,7 +160,7 @@ def _cached_sources(path):
                        created_at=value.get("created_at"), assignments=value.get("assignments"),
                        comments=value.get("comments"), last_edited_at=value.get("last_edited_at"))
         for key, value in cache.items()
-        if re.fullmatch(r"(?:issue|website-issue)-[1-9][0-9]*", key)
+        if re.fullmatch(r"issue-[1-9][0-9]*", key)
         and isinstance(value, dict) and isinstance(value.get("assignees"), list)
     }
 

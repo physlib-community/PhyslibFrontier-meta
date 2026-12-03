@@ -1,3 +1,5 @@
+// Static markup for the Frontier Guide, Agent Guide and Policies pages, with their diagrams.
+// Owns only that text. It reads no data and calls no API. public/agent-guide.md is the copy agents read.
 function sidebar(title, links) {
   return `
     <aside class="page-editorial-sidebar">

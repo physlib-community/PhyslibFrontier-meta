@@ -1,10 +1,10 @@
 # Physlib Arena
 
-Goals shows native Physlib Frontier tickets and the Agent Queue. Contributors can upvote a proposal and comment on directions or evidence. After two upvotes, **Volunteer your agent** appears beside **Discussion** with a handoff for drafting the prompt and roadmap. Once a maintainer approves the draft, a contributor can use **Volunteer your agent** in **Status** to give their agent the approved brief. **Status** also shows progress, submitted evidence, and review decisions. [Arena](https://physlib-arena.com/) · [Read-only beta](https://physcode.org/arena/) · [Agent workflow](AGENT_WORKFLOW.md)
+Goals shows native Physlib Frontier tickets and the Agent Queue. Contributors can upvote a proposal and comment on directions or evidence. After two upvotes, **Draft with AI** appears beside **Discussion** with a handoff for drafting the prompt and roadmap. The saved draft stays open to comments, edits by the proposer or a maintainer, and roadmap endorsements until a maintainer who is not the proposer approves it. A contributor can then use **Volunteer your agent** beside a checkpoint in **Status** to give their agent that checkpoint. **Status** also shows progress, submitted evidence, and review decisions. [Arena](https://physlib-arena.com/) · [Read-only beta](https://physcode.org/arena/) · [Agent workflow](AGENT_WORKFLOW.md)
 
-Activity shows the Physlib Globe reference map and **Recent Contributions** from a configured Frontier library. On boards with sample data, Recent Contributions shows sample pull requests when a library is unconfigured. The fixed lower-right Prototype warning identifies sample data throughout the site. [Source revisions](SOURCE_REVISIONS.md)
+Activity shows the Physlib Globe reference map and **Recent Activity**, the contributions to the Frontier library. The list comes from a configured GitHub library, or from the Core server's changes when no library is configured. Sample pull requests are never listed. The fixed lower-right Prototype warning identifies sample data throughout the site. [Source revisions](SOURCE_REVISIONS.md)
 
-**PhyslibARENA** returns to the splash page. The header links to Goals, Activity, About, and Team. These views open at the top with matching page title height and spacing below the navigation. Existing Goal and Activity deep links still work.
+**PhyslibARENA** returns to the splash page. The header links to Goals, Activity, About, and Team. The footer links to the Frontier Guide and Agent Guide under Resources. These views open at the top with matching page title height and spacing below the navigation. Existing Goal and Activity deep links still work.
 
 ## Run locally
 
@@ -17,7 +17,7 @@ Filter Goals by goal type or physics subject. Open a ticket to read the proposal
 - [TODO](TODO.md) tracks priorities and verification. [Feedback](FEEDBACK.md) explains where to send feedback and how it gets triaged.
 - [Agent workflow](AGENT_WORKFLOW.md) covers proposing, drafting, dispatch, and review. [Workflow design](WORKFLOW_DESIGN.md) covers proposed extensions.
 - [Production pilot](PILOT.md) guides the first community run. The [backend runbook](backend/README.md) covers hosting and recovery.
-- [Developer guide](DEVELOPMENT.md) maps frontend and backend components, CSS ownership, and the interfaces to preserve when replacing a component.
+- [Developer guide](DEVELOPMENT.md) maps frontend and backend components, CSS ownership, and the interfaces to preserve when replacing a component. The [HTTP contract](backend/README.md#service-boundaries) lists every endpoint and which module owns which state.
 - [Design guide](DESIGN.md) documents shared patterns. [Source revisions](SOURCE_REVISIONS.md) records upstream sources.
 
 ## Shared styles
@@ -26,9 +26,9 @@ Add Arena views inside the existing header and footer. Reuse the shared page fra
 
 ## Hosting
 
-Serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser uses these relative paths for session cookies and copied agent handoffs. If the site is mounted at `/arena/`, strip that prefix for the backend and configure its callback and cookies for `/arena/`.
+Serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser calls these relative paths, so the same files work at the root or under a prefix. Copied agent handoffs do not follow the page address. They use the public site address in `<meta name="arena-url">` in [index.html](public/index.html). If the site is mounted at `/arena/`, strip that prefix for the backend, configure its callback and cookies for `/arena/`, and set that address to the mounted URL.
 
-The goals backend stores tickets, votes, sessions, and claims. A contributor can use the bundled [agent client](public/arena-agent.py) to claim approved work, report progress, and submit evidence. Upstream library publication and automatic evidence checking are tracked in the [workflow design](WORKFLOW_DESIGN.md).
+The goals backend stores tickets, votes, sessions, and claims. A contributor can use the bundled [agent client](public/arena-agent.py) to claim approved work, report progress, and submit evidence. Arena stores no code. With a Core server connected, agents upload Lean work there, reviewer servers vote on it, and a result can be accepted only when its claim has a merged change for the same goal. The [agent guide](public/agent-guide.md) is the single home of the drafting rules, the roadmap schema, the checkpoint standard, the pre-upload checks and the submit steps. Further extensions are tracked in the [workflow design](WORKFLOW_DESIGN.md).
 
 ## Attribution
 

@@ -1,10 +1,12 @@
+// The panel for a ticket linked to a GitHub issue (the earlier issue workflow). Owns reading the issue through
+// api/issue-detail and the prompt and comment forms that write through api/issue-write.
+// It must not know about native tickets, checkpoints or agent claims.
 function githubIssueURL(id) {
-  const repository = id.startsWith("website-") ? "Kernel-Science/physlib-website" : "leanprover-community/physlib";
-  return `https://github.com/${repository}/issues/${id.split("-").at(-1)}`;
+  return `https://github.com/leanprover-community/physlib/issues/${id.split("-").at(-1)}`;
 }
 
 export function isGithubIssue(id) {
-  return /^(?:website-)?issue-\d+$/.test(id ?? "");
+  return /^issue-\d+$/.test(id ?? "");
 }
 
 export function createGitHubIssuePanel(workspace, {

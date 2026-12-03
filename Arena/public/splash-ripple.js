@@ -1,3 +1,5 @@
+// The animated grid on the splash page. Owns one canvas and its pointer and motion handling.
+// It knows nothing about Arena data.
 const timeStep = 1000 / 120;
 const waveSpeed = 248;
 const wakeDuration = 2700;

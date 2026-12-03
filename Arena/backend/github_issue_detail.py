@@ -8,7 +8,7 @@ import re
 import subprocess
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from github_issue_sources import REPOSITORIES
 from github_issue_writes import agent_prompt, prompt_comment_text
@@ -16,7 +16,7 @@ from github_support import MAX_BYTES, read_github_graphql, read_github_json, tim
 from task_sources import GITHUB_LOGIN
 
 
-SOURCE_ID = re.compile(r"(issue|website-issue)-([1-9][0-9]{0,8})")
+SOURCE_ID = re.compile(r"(issue)-([1-9][0-9]{0,8})")
 USER_AGENT = "PhyslibArena-issue-detail"
 COMMENTS_PER_PAGE = 25
 EDITS_PER_ITEM = 10
@@ -128,23 +128,6 @@ def _edit_details(rows, reader):
     if not isinstance(nodes, list):
         return {}
     return {node["id"]: node for node in nodes if isinstance(node, dict) and isinstance(node.get("id"), str)}
-
-
-def read_github_json_with_cli(url, user_agent):
-    address = urlsplit(url)
-    if address.scheme != "https" or address.netloc != "api.github.com" or not address.path.startswith("/repos/"):
-        raise ValueError("Expected a GitHub repository API endpoint.")
-    endpoint = address.path + ("?" + address.query if address.query else "")
-    try:
-        result = subprocess.run(["gh", "api", "--hostname", "github.com", "--include", endpoint],
-                                capture_output=True, timeout=8, check=True)
-        headers, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
-        if not separator or len(body) > MAX_BYTES:
-            raise ValueError("GitHub CLI REST response was incomplete.")
-        return json.loads(body), any(line.lower().startswith(b"link:") and b'rel="next"' in line
-                                     for line in headers.splitlines())
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return read_github_json(url, user_agent)
 
 
 def read_github_graphql_with_cli(query, variables, user_agent):

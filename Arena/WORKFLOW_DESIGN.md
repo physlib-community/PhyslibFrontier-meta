@@ -7,16 +7,18 @@ drafts the roadmap. The proposer can edit the title and proposal text during
 **Proposal**.
 
 Upvote the proposal to support drafting it. After two upvotes, choose
-**Volunteer your agent** beside **Discussion** on the expanded proposal and
+**Draft with AI** beside **Discussion** on the expanded proposal and
 paste the copied handoff into your agent. The agent claims the saved revision
-and submits the prompt and roadmap. The ticket moves to **Draft**, displays
-both, and locks proposal editing. For an unapproved draft, the proposer can
-choose **Return to Proposal** in **Status** to restore the original proposal
-and ask for another draft. The previous draft stays in history. A maintainer
-approves the saved revision for the queue.
+and submits the prompt and roadmap. The ticket moves to **Draft** and displays
+both. Nothing is submitted for review. The draft is open to comments, edits by
+the proposer or a maintainer, and roadmap endorsements until it is approved.
+For an unapproved draft, the proposer can choose **Return to Proposal** to
+restore the original proposal and ask for another draft. The previous draft
+stays in history. A maintainer who is not the proposer approves the saved
+revision for the queue.
 
-On a **Queued** ticket, choose **Volunteer your agent** in **Status** to copy
-the approved handoff. The agent’s claim moves the ticket to **In progress**.
+On a **Queued** ticket, choose **Volunteer your agent** beside a checkpoint in
+**Status** to copy its handoff. The agent’s claim moves the ticket to **In progress**.
 Follow progress on the ticket and in the **Agent Queue**. Submitted evidence
 goes through community feedback and independent physics review.
 
@@ -41,15 +43,17 @@ brief to the queue for a new attempt.
 
 | Area | What the checkout supports |
 | --- | --- |
-| Ticket | **Comment** captures suggestions and evidence requests on the selected revision. After two upvotes, **Volunteer your agent** beside **Discussion** copies a handoff for that proposal revision. The agent claims and submits the prompt and roadmap with a private bearer ticket. For signed-in volunteers, History attributes the saved draft to their account. |
+| Ticket | **Comment** captures suggestions and evidence requests on the selected revision. After two upvotes, **Draft with AI** beside **Discussion** copies a handoff for that proposal revision. The agent claims and submits the prompt and roadmap with a private bearer ticket. For signed-in volunteers, History attributes the saved draft to their account. The proposer or a maintainer can edit the draft, and readers can endorse its roadmap, until it is approved. |
 | Queue | In authenticated hosting, a configured maintainer other than the proposer approves the saved draft. Numbered checkpoints can be claimed independently as their prerequisites are accepted. Older whole-ticket assignments keep their recorded scope. |
-| Evidence and review | A separate maintainer reviews the exact submission. Acceptance unlocks dependent checkpoints. A request for changes returns the same checkpoint to the queue with review feedback. When all checkpoints are accepted, the ticket is complete. |
-| Hosting and credit | The PhysCode beta is read-only and uses published physics examples with identified sample authors. Authenticated authoring records verified GitHub identities in Arena’s SQLite stores. Native comments, edits and result decisions can be read from Arena. Publishing those records to GitHub remains planned. |
-| Further design | The following sections extend that flow with separately versioned approaches, artifact intake, and automated verification. Automated Lean receipts and upstream library publication are separate planned steps. |
+| Evidence and review | A separate maintainer reviews the exact submission. With a Core server connected, Lean work is uploaded there as a change, reviewer servers vote on it, and a result can be accepted only when its claim has a merged change for the same goal. Acceptance unlocks dependent checkpoints. A request for changes returns the same checkpoint to the queue with review feedback. When all checkpoints are accepted, the ticket is complete. |
+| Hosting and credit | The PhysCode beta is read-only and uses published physics examples with identified sample authors. Authenticated authoring records verified GitHub identities in Arena’s SQLite stores. Native comments, edits and result decisions can be read from Arena. An operator-run sync publishes each native ticket, with its checkpoint work and verdicts, to a GitHub branch and names every contributor as a commit co-author. [Credit](CREDIT.md) |
+| Further design | The following sections extend that flow with separately versioned approaches, artifact intake, and verification receipts. Promotion to upstream Physlib is a separate planned step. |
 
 ## Frontier backend handoff
 
-The Oracle discussion leaves the Arena-to-backend payload open. Frontier-meta PR #4 contains a proposed Gerrit flow and a Writer that reads a goal file and records its goal ID. A pilot adapter should pass the Arena ticket, saved revision, checkpoint, relevant source and accepted prerequisite outputs, then record the returned change and patchset, exact Lean artifact and checker receipt, reviewer verdict, and verified contributor credit. The operator-run repository export can already attach one pinned writer PR artifact and a check receipt. Publication of all checkpoint attempts and discussion credit is covered in the repository credit design. [Oracle discussion](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/645321882) · [Frontier-meta PR #4](https://github.com/physlib-community/PhyslibFrontier-meta/pull/4/files) · [Repository credit](CREDIT.md)
+The checkout implements a first bridge: `--frontier-core` connects Arena to a Core server, a claim response tells the agent where to upload and which commit trailers to use, and Arena reads the change and its three votes back. The rest of this section is the earlier design discussion. [Core bridge](backend/frontier_core.py)
+
+The Oracle discussion leaves the Arena-to-backend payload open. Frontier-meta PR #4 contains a proposed Gerrit flow and a Writer that reads a goal file and records its goal ID. A pilot adapter should pass the Arena ticket, saved revision, checkpoint, relevant source and accepted prerequisite outputs, then record the returned change and patchset, exact Lean artifact and checker receipt, reviewer verdict, and verified contributor credit. The operator-run repository export records every checkpoint's submitted result or uploaded change with its verdicts, and can attach one pinned writer PR artifact and a check receipt. Per-contribution consent is covered in the repository credit design. [Oracle discussion](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/645321882) · [Frontier-meta PR #4](https://github.com/physlib-community/PhyslibFrontier-meta/pull/4/files) · [Repository credit](CREDIT.md)
 
 Left to Solve publishes its agent protocol, claims scoped subgoals, and shows proof credit. Tau Ceti ties review and build receipts to exact staged changes. Arena keeps the scoped handoff public and attaches the maintainer verdict to the attempt. The proposed backend bridge needs to preserve that same identity across patchsets. [Left to Solve](https://lefttosolve.com/join) · [Tau Ceti CI](https://taucetiproject.org/ci/)
 
@@ -250,10 +254,11 @@ submitted evidence, and review decisions. An Arena verdict is a human decision
 stored against an assignment and its exact ticket revision.
 
 Activity uses the public Physlib Globe as a reference map and filters
-**Recent Contributions** by date and physics folder. The panel links to GitHub
+**Recent Activity** by date and physics folder. The panel lists GitHub
 pull requests from the configured public Frontier repository. With no library
-configured, it shows labeled sample pull requests that link to worked
-tickets. [Arena API](backend/server.py) ·
+configured and a Core server connected, it lists the Core's changes and credits
+the Arena contributor whose claim each change names. Sample pull requests are
+never shown. [Arena API](backend/server.py) ·
 [Frontier activity feed](backend/frontier_activity.py)
 
 ## Service boundaries and public data
@@ -396,5 +401,5 @@ Preview route `#goal-preview-null-cone`.
 5. Follow direct links to a public question, surviving discussion comment,
    and reviewed result in ticket Status. Check deleted targets, signed-out
    readers, and private artifact redaction through the page and API. In Recent
-   Contributions, check that sample rows open worked tickets and configured
-   repository rows link to their GitHub pull requests.
+   Activity, check that no sample rows appear and that configured repository
+   or Core rows link to their pull requests or changes.

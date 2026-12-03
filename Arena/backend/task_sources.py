@@ -86,7 +86,7 @@ UPSTREAM_PAGE_SIZE = 100
 PAGE_SIZE = 10
 ASSIGNED_LIMIT = 12
 REFRESH_SECONDS = 900
-OFFICIAL_ISSUE = re.compile(r"https://github\.com/(leanprover-community/physlib|kernel-science/physlib-website)/issues/([1-9][0-9]*)", re.IGNORECASE)
+OFFICIAL_ISSUE = re.compile(r"https://github\.com/leanprover-community/physlib/issues/([1-9][0-9]*)", re.IGNORECASE)
 GITHUB_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\[bot\])?")
 CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 FACET_DELIMITERS = re.compile(r"[\W_]+")
@@ -332,15 +332,14 @@ class TaskSources:
             match = OFFICIAL_ISSUE.fullmatch(task["url"])
             if not match or "issue" not in task["kinds"]:
                 continue
-            prefix = "website-issue" if match[1].casefold() == "kernel-science/physlib-website" else "issue"
-            if task["id"] != f"{prefix}-{match[2]}" or not isinstance(task.get("assignees"), list):
+            if task["id"] != f"issue-{match[1]}" or not isinstance(task.get("assignees"), list):
                 continue
             assignees = list(dict.fromkeys(login for login in task["assignees"]
                                           if isinstance(login, str) and GITHUB_LOGIN.fullmatch(login)))
             if assignees:
                 assigned.append({"title": task["title"], "url": task["url"], "assignees": assignees,
                                  "source_id": task["id"]})
-        verified = [sources.get(source) is True for source in ("libraryIssues", "websiteIssues")]
+        verified = [sources.get("libraryIssues") is True]
         if all(verified) and not stale and not error:
             state = "ready"
         elif any(verified) or assigned:

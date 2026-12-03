@@ -1,4 +1,11 @@
-"""Serve Physlib Arena's data API and an optional local frontend checkout."""
+"""Serve Physlib Arena's data API and an optional local frontend checkout.
+
+Owns the HTTP boundary: routes, request size limits, origin and session checks, the anonymous voter
+cookie, the static asset table, and the mapping from backend exceptions to status codes and
+`{"error": ...}` bodies. backend/README.md lists every route under "Service boundaries".
+
+It must not hold workflow rules or SQL. Those belong to arena_runtime.py, board.py and workers.py.
+"""
 
 import argparse
 from hashlib import sha256
@@ -39,7 +46,6 @@ STATIC = {
     "/waves.webp": ("waves.webp", "image/webp"),
     "/roadmap-light.webp": ("roadmap-light.webp", "image/webp"),
     "/roadmap-dark.webp": ("roadmap-dark.webp", "image/webp"),
-    "/sample-library-prs.js": ("sample-library-prs.js", "text/javascript"),
     "/preview-roadmaps.js": ("preview-roadmaps.js", "text/javascript"),
     "/arena-profile.js": ("arena-profile.js", "text/javascript"),
     "/arena-guides.js": ("arena-guides.js", "text/javascript"),
@@ -51,10 +57,6 @@ STATIC = {
     "/agent-guide.txt": ("agent-guide.txt", "text/plain"),
     "/arena-agent.py": ("arena-agent.py", "text/plain"),
     "/globe.js": ("globe.js", "text/javascript"),
-    "/goal-demo.js": ("goal-demo.js", "text/javascript"),
-    "/goal-demo-actions.js": ("goal-demo-actions.js", "text/javascript"),
-    "/goal-workflow.js": ("goal-workflow.js", "text/javascript"),
-    "/goal-workflow.css": ("goal-workflow.css", "text/css"),
     "/examples/wilson-line.lean": ("examples/wilson-line.lean", "text/plain"),
     "/ticket-results.js": ("ticket-results.js", "text/javascript"),
     "/ticket-math.js": ("ticket-math.js", "text/javascript"),

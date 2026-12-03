@@ -1,3 +1,7 @@
+// Agent handoffs and the Agent Queue panel. Owns the two prompts a person copies for their agent (draftHandoff
+// and connectionBrief), the copy dialog, and the invitation requests behind them. The drafting rules, roadmap
+// schema and submit steps are not here: they live once in public/agent-guide.md, which each handoff links to.
+
 // Every address an agent is handed is the site's public one, set once in index.html (<meta name="arena-url">).
 // It does not follow the address the page happens to be open at, so a handoff never carries a local or numeric host.
 const site = globalThis.document?.querySelector('meta[name="arena-url"]')?.content || location.href;

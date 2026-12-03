@@ -1,15 +1,19 @@
-import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
-import { createArenaProfile } from "./arena-profile.js?v=12";
-import { createActivityTicketPicker } from "./issue-picker.js?v=32";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=33";
-import { initGlobe } from "./globe.js?v=30";
-import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=46";
-import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=42";
-import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=19";
-import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
+// The page shell. Owns navigation between views, the board state read from api/board, the shared `request`
+// helper, sign-in prompts, and the Goals list with its forms. It composes the other modules and passes each
+// the callbacks it needs. Ticket detail, results, handoffs, the profile and Activity live in their own modules.
+// Rules about who may do what are not decided here: the page shows what the board's capability flags allow.
+import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=3";
+import { createArenaProfile } from "./arena-profile.js?v=13";
+import { createActivityTicketPicker } from "./issue-picker.js?v=33";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=34";
+import { initGlobe } from "./globe.js?v=31";
+import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=10";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=47";
+import { observeTicketMath } from "./ticket-math.js?v=3";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=43";
+import { arenaTeamMarkup } from "./arena-team.js?v=12";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=20";
+import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=2";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
 const splash = document.querySelector("#arena-splash");
@@ -28,7 +32,7 @@ if (homeVariant === "corner") {
 } else {
   const ripple = splash.querySelector("[data-splash-travelling-ripple]");
   if (ripple) {
-    import("./splash-ripple.js?v=8").then(({ initSplashRipple }) => {
+    import("./splash-ripple.js?v=9").then(({ initSplashRipple }) => {
       ripple.hidden = false;
       initSplashRipple(ripple);
     }).catch(error => {
@@ -312,10 +316,6 @@ function sourceURL(value) {
   } catch {
     return "";
   }
-}
-
-function isPreviewGoal(id) {
-  return Object.hasOwn(previewRoadmaps, id);
 }
 
 function questionMeta(item, source = false) {

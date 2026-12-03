@@ -1,4 +1,4 @@
-// Modified for Physlib Arena from Kernel-Science/physlib-website (Apache-2.0).
+// Physlib Globe by Sabrina Pasterski. This is the Arena copy.
 // PhyslibFrontier is Arena's layer: one mark per roadmap checkpoint, placed in the goal's Physlib folder.
 export const SOURCES = ["Physlib", "PhyslibAlpha", "PhyslibFrontier", "UnformalizedClaims"] as const;
 export type Source = (typeof SOURCES)[number];

@@ -1,3 +1,5 @@
+// Static markup for the Team page. Owns the list of people shown there.
+// It reads no data and calls no API.
 const maintainers = [
   { name: "Justin Asher", github: "justincasher" },
   { name: "Sabrina Pasterski", github: "SabrinaPasterski" },

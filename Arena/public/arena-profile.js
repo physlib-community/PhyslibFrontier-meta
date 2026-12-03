@@ -1,3 +1,6 @@
+// The signed-in contributor's profile page: their tickets, agent work, reviews, the maintainer queues and
+// the optional background form. Reads and saves through api/profile only. It must not decide who is a
+// maintainer or what awaits review. The server sends those lists.
 const sections = {
   tasks: ["My tickets", "You haven’t proposed any tickets yet."],
   assignments: ["Agent work", "You haven’t claimed a checkpoint with an agent yet."],

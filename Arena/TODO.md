@@ -7,7 +7,7 @@ This is the prioritized work list for [physlib-arena.com](https://physlib-arena.
 ### Status and sample provenance
 
 - [x] **Workflow · checkpoint Status · verified locally.** Offer claims only for available checkpoints on the current queued revision. Independent checkpoints can run concurrently. Acceptance unlocks dependent checkpoints and the completed prerequisite results are handed to the next agent. Older revisions stay out of current Status.
-- [x] **Bug · sample indicator and working controls · verified locally.** The lower-right Prototype warning is the only sample indicator across Splash, Goals, Activity, About, Profile, and ticket views. Sample-free data hides the warning. Examples and artifacts come from sample data. Recent Contributions uses the sample list on an unconfigured sample board. Both agent handoffs were copied and redeemed on a disposable clone of the writable sample board.
+- [x] **Bug · sample indicator and working controls · verified locally.** The lower-right Prototype warning is the only sample indicator across Splash, Goals, Activity, About, Profile, and ticket views. Sample-free data hides the warning. Examples and artifacts come from sample data. Recent Activity no longer shows sample pull requests. Both agent handoffs were copied and redeemed on a disposable clone of the writable sample board.
 
 ### About and homepage
 
@@ -29,9 +29,9 @@ This is the prioritized work list for [physlib-arena.com](https://physlib-arena.
 
 ## P2 · Planned integrations
 
-- [ ] **GitHub contributor credit.** Follow the [repository credit design](CREDIT.md) for consent, durable comment and activity records, verified contributor identity, and credit in Lean PRs. Select the destination before enabling publication.
-- [ ] **Library activity.** Connect the intended public Frontier repository and Lean directory, then check that Recent Contributions shows real pull requests touching that directory. The apex currently reports the library feed as unconfigured.
-- [ ] **Frontier review integration.** Agree the checkpoint-to-patchset handoff and try it with a real Lean result, pinned build receipt, and independent maintainer verdict. See the [backend handoff design](WORKFLOW_DESIGN.md#frontier-backend-handoff).
+- [ ] **GitHub contributor credit.** The operator-run sync in `ops/arena_repository.py` publishes ticket records with checkpoint work and verdicts and names contributors as commit co-authors. Still open from the [repository credit design](CREDIT.md): per-contribution consent, durable comment history, and credit in Lean PRs.
+- [ ] **Library activity.** Connect the intended public Frontier repository and Lean directory, then check that Recent Activity shows real pull requests touching that directory. With no library configured, Recent Activity lists the Core server's changes when a Core is connected.
+- [ ] **Frontier review integration.** The Core bridge (`--frontier-core`) is implemented: claims carry upload instructions, Arena shows the three votes, and acceptance requires a merged change for the same goal. Still open: try it with a real Lean result, pinned build receipt, and independent maintainer verdict. See the [backend handoff design](WORKFLOW_DESIGN.md#frontier-backend-handoff).
 
 ## Verification record
 

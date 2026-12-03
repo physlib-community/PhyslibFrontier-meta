@@ -1,4 +1,11 @@
-"""The signed-in contributor's Arena work, attributed by verified GitHub ID."""
+"""The signed-in contributor's Arena work, attributed by verified GitHub ID.
+
+Owns the `contributor_profiles` table (the optional background a contributor saves) and the profile
+payload for `GET /api/profile`. It reads tickets and approvals from the board database and claims and
+reviews from the workers database, and writes neither.
+
+It must not know about HTTP or sessions. The caller passes the verified user.
+"""
 from contextlib import closing
 import json
 import time

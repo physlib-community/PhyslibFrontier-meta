@@ -84,7 +84,7 @@ Check the rendered neighborhood and the component source together. The vendored 
 
 | Reference | Compare | Source |
 | --- | --- | --- |
-| [Physlib](https://physlib.io/) · [Project Priorities](https://physlib.io/sponsor) | Wordmark, theme, navigation, editorial frame, and cost table | [Wordmark](https://github.com/Kernel-Science/physlib-website/blob/e3606224e2dc9842bc0a73872079372e9889f2dc/web2/src/components/wordmark.tsx), [layout](https://github.com/Kernel-Science/physlib-website/blob/2015436b80762b4017368f385f10ffb2a50ba4bd/web2/src/app/page-layout.css), [prose styles](https://github.com/Kernel-Science/physlib-website/blob/2015436b80762b4017368f385f10ffb2a50ba4bd/web2/src/app/globals.css) |
+| [Physlib](https://physlib.io/) · [Project Priorities](https://physlib.io/sponsor) | Wordmark, theme, navigation, editorial frame, and cost table | Wordmark, layout, prose styles |
 | [PaperView Feed](https://paperview.org/feed/) | Borderless pagination controls | `PaperView/client/feed/index.html`, `PaperView/client/shared/list-page.css` (`.feed-pagination`), `PaperView/docs/DESIGN_SYSTEM.md` |
 | [Why We Do Physics](https://whywedophysics.com/) | Filter chip shape, spacing, and selected state | `WhyWeDoPhysics/dist/style.css` (`.filter-chip-row`, `.filter-chip[aria-pressed=true]`) |
 | [Physics & Prompts Prompts](https://physicsandprompts.com/prompts/) · [Newsfeed](https://physicsandprompts.com/news/) | Group selector, active chip panel, and field labels | `PhysicsAndPrompts/templates/includes/article_filters.html`, `PhysicsAndPrompts/static/css/site.css` (`.filter-tabs`, `.filter-panel`) |

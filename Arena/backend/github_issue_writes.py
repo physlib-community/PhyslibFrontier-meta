@@ -103,7 +103,7 @@ def _request(method, url, token, data=None, headers=None):
 
 
 def _target(source_id):
-    match = re.fullmatch(r'(issue|website-issue)-([1-9][0-9]{0,9})', source_id) if isinstance(source_id, str) else None
+    match = re.fullmatch(r'(issue)-([1-9][0-9]{0,9})', source_id) if isinstance(source_id, str) else None
     if not match:
         raise IssueWriteError(400, "Choose a GitHub issue linked to the Arena.")
     prefix, number = match.groups()

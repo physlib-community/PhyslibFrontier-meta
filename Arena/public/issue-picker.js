@@ -1,5 +1,8 @@
-import { enhanceAgentChoice } from "./agent-choice.js?v=7";
-import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=42";
+// The "Add your agent" panel on Activity: pick a ticket that has an available checkpoint and copy its handoff.
+// Owns the picker and its copy button. The caller supplies the eligible tickets and the `connect` callback,
+// so this module makes no API calls and holds no claim rules.
+import { enhanceAgentChoice } from "./agent-choice.js?v=8";
+import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=43";
 
 function publicHandoff(ticket, checkpoint) {
   const url = revisionBriefURL(ticket, checkpoint);

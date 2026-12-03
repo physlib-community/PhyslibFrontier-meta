@@ -1,3 +1,6 @@
+// Sample data for the worked-ticket preview: three example tickets with roadmaps, and how their sample agents
+// are presented. Arena/preview/seed.py reads `previewRoadmaps` to build the fixture board. Keep it data only:
+// no DOM access and no API calls, so Node can import it.
 export const previewRoadmaps = {
   "preview-amps": {
     "title": "The entropy step in the AMPS argument",

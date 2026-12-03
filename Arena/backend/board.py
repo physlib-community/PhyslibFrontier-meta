@@ -1,4 +1,14 @@
-"""Persistent goals, human directions, and votes for the Arena board."""
+"""Persistent goals, human directions, and votes for the Arena board.
+
+Owns the board database: tickets (`goals`), their saved revisions and approvals, draft pairing tickets,
+discussion (`directions`), votes, roadmap endorsements, and verified upvoter logins. Every rule about who
+may edit, draft, approve or queue a ticket is decided here, and `Board.get` reports those rules to the
+browser as capability flags.
+
+It must not know about HTTP, sessions or cookies, agent claims and results (workers.py), or the Core
+server. Callers pass in the voter key, the verified login, whether the server is hosted, and a
+`goal_locked` callback that says whether an agent holds a ticket revision.
+"""
 
 import json
 import sqlite3
@@ -223,7 +233,8 @@ def can_edit_proposal(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> b
                                   or (not hosted and row['author_voter'] == ARENA_DEMO_PROPOSAL_AUTHOR))
 
 
-def editable_native_draft(row: sqlite3.Row) -> bool:
+def unapproved_native_draft(row: sqlite3.Row) -> bool:
+    """A draft the proposer or a maintainer may still correct: saved with a roadmap and not yet approved."""
     return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed'
             and bool(row['roadmap'].strip()) and not row['queued'] and row['approved_at'] is None)
 
@@ -231,12 +242,6 @@ def editable_native_draft(row: sqlite3.Row) -> bool:
 def can_edit_native_draft(row: sqlite3.Row, voter: str | None, *, hosted: bool) -> bool:
     return can_edit_proposal(row, voter, hosted=hosted) or (voter is not None and not hosted
            and sample_author(row['author_voter'], row['author_login']) is not None)
-
-
-def moderated_native_draft(row: sqlite3.Row) -> bool:
-    """A draft a maintainer may still correct: saved with a roadmap and not yet approved."""
-    return (native_goal(row) and row['saved_revision'] is not None and row['status'] == 'proposed'
-            and bool(row['roadmap'].strip()) and not row['queued'] and row['approved_at'] is None)
 
 
 def approval_details(row: sqlite3.Row) -> dict | None:
@@ -516,8 +521,8 @@ class Board:
                     'created_at': row['created_at'],
                     'can_edit': (can_draft and proposer if native_goal(row) else owns_goal or can_edit_community),
                     'can_edit_draft': not locked and (
-                        (editable_native_draft(row) and can_edit_native_draft(row, voter, hosted=hosted))
-                        or (needs_approval and is_maintainer and moderated_native_draft(row))),
+                        (unapproved_native_draft(row) and can_edit_native_draft(row, voter, hosted=hosted))
+                        or (needs_approval and is_maintainer and unapproved_native_draft(row))),
                     'can_draft': can_draft,
                     'can_return_to_proposal': proposer and self._proposal_before_draft(conn, row) is not None,
                     'can_volunteer_draft': (can_draft and upvotes.get(row['id'], 0) >= DRAFT_UPVOTES_REQUIRED
@@ -1063,14 +1068,14 @@ class Board:
             moderating = False
             if editing_draft:
                 # The proposer or a maintainer may correct a draft until a maintainer approves it.
-                moderating = (is_maintainer and approval_required(current, hosted) and moderated_native_draft(current)
+                moderating = (is_maintainer and approval_required(current, hosted) and unapproved_native_draft(current)
                               and not can_edit_native_draft(current, voter, hosted=hosted))
                 locked = goal_locked is not None and goal_locked(goal_id, current['revision'])
                 if locked:
                     raise GoalConflict('An agent is working on this draft.')
                 if moderating:
                     pass
-                elif not editable_native_draft(current):
+                elif not unapproved_native_draft(current):
                     raise GoalConflict('This prompt and roadmap can only be edited before a maintainer approves the draft.')
                 elif not can_edit_native_draft(current, voter, hosted=hosted):
                     raise PermissionError('Only the proposer or a maintainer can edit this draft.')

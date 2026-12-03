@@ -974,7 +974,6 @@ dialog { width: min(540px, calc(100% - 24px)); max-height: calc(100% - 32px); co
 dialog::backdrop { background: rgb(0 0 0 / .38); }
 dialog h2 { font-size: 22px; letter-spacing: -.04em; }
 dialog p { color: var(--muted); font-size: var(--text-sm); margin: 7px 0; }
-.ticket-feedback-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem .75rem; font-size: var(--text-base); }
 #access-dialog { width: min(24rem, calc(100% - 2rem)); padding: 1.5rem; }
 #access-dialog .dialog-heading { min-height: 2rem; }
 #access-dialog [data-action="close-access"] { display: grid; place-items: center; width: 2rem; min-height: 2rem; color: var(--muted); }
@@ -1037,7 +1036,6 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
   .workspace-columns { grid-template-columns: 1fr; gap: 12px; }
   .contributor { grid-template-columns: 26px minmax(0, 1fr) auto 4.8rem; grid-template-rows: 26px 18px 26px; height: 89px; }
   .contributor-task { grid-column: 2 / -1; grid-row: 2; }
-  .contributor-event { grid-template-rows: 26px 18px; height: 63px; }
   .contributor-metrics { grid-column: 2 / -1; grid-row: 3; width: min(100%, 9.5rem); justify-self: end; }
   .contributor-spark { height: 15px; }
   .contributor-kind { grid-column: 3; grid-row: 1; }
@@ -1049,7 +1047,6 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 .roadmap-line-label { color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: .02em; }
 .roadmap-prose :is(p, li) code { padding: .05em .3em; border-radius: 4px; background: var(--surface-secondary); font-size: .9em; overflow-wrap: anywhere; }
 .roadmap-prose ul { margin-block: .5rem; padding-inline-start: 1.2rem; font-size: .9375rem; line-height: 1.65; }
-.roadmap-step-title { font-weight: 600; }
 /* A name with its avatar sits on the text baseline of the sentence around it; the avatar centres on the name. */
 .arena-profile :is(img, svg, .identicon) { align-self: center; }
 /* Activity is a quiet dropdown inside Status, not a panel of its own. */

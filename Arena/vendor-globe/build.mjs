@@ -30,7 +30,7 @@ for (const [path, destination] of Object.entries(references)) {
 }
 await writeFile(resolve(directory, "source/official-paths.json"), JSON.stringify({ docModules, renamed, folders }) + "\n");
 
-const globeNotice = '/* Includes Physlib Globe code adapted for Arena from Kernel-Science/physlib-website (Apache-2.0). See vendor-globe/UPSTREAM.md and LICENSE.physlib-website in the Arena source. */';
+const globeNotice = '/* Physlib Globe by Sabrina Pasterski, built for Arena from vendor-globe/source. See vendor-globe/UPSTREAM.md. */';
 const build = spawnSync("npm", ["exec", "--yes", "--package", "esbuild@0.28.2", "--", "esbuild",
   "source/entry.tsx", "--bundle", "--format=esm", "--platform=browser", "--target=es2022", "--minify",
   "--define:process.env.NODE_ENV=\"production\"", "--alias:next/link=./source/next-runtime.tsx",

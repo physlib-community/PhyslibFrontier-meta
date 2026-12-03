@@ -1,3 +1,6 @@
+// Renders a ticket's discussion: comments, replies, likes, and the action beside the Discussion heading.
+// Owns markup only. app.js handles the clicks and form posts, and the board's capability flags decide which
+// controls appear.
 const feedbackKinds = {
   roadmap: "Direction suggestion",
   evidence: "Evidence request",

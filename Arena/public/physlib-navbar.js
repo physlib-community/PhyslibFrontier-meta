@@ -1,4 +1,4 @@
-// Theme control adapted from Physlib's ThemeToggle (Apache-2.0).
+// Light and dark theme button for the Arena header. Remembers the choice in localStorage.
 const themeButton = document.querySelector("[data-arena-theme]");
 
 if (themeButton) {

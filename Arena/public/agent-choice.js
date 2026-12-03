@@ -1,3 +1,5 @@
+// Turns a native <select> of tickets into the keyboard-accessible picker used by "Add your agent".
+// Owns only that widget's markup, focus and selection. It knows nothing about the API or what a choice starts.
 const pickers = new WeakMap();
 
 function upvoteText(option) {

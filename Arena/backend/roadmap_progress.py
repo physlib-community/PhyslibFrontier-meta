@@ -1,4 +1,12 @@
-"""Read explicit steps and acceptance criteria in saved Arena roadmaps."""
+"""Read explicit steps and acceptance criteria in saved Arena roadmaps.
+
+Owns the roadmap format: how numbered steps, `Depends on` lines and the acceptance criteria are read
+from saved Markdown, and the limits an agent's draft must meet (`draft_problems`). It is pure text
+handling with no storage.
+
+It must not know about the database, HTTP, or who is asking. public/agent-guide.md states the same
+limits for agents, so change both together.
+"""
 
 import re
 
@@ -123,7 +131,7 @@ def _section(roadmap: str, heading: str) -> str:
 def draft_problems(description: str, roadmap: str) -> list[str]:
     """What an agent's draft must fix before Arena saves it. Empty means the draft passes.
 
-    The limits here are the ones the Draft with AI handoff states. Change both together.
+    The limits here are the ones public/agent-guide.md states under "Write the draft". Change both together.
     """
     problems = []
     prompt = description.strip()

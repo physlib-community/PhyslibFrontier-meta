@@ -1,3 +1,5 @@
+// Typesets LaTeX between dollar signs in ticket text with the bundled MathJax, and again when that text changes.
+// Owns the list of selectors that may hold mathematics. It must not change the text it reads.
 const mathText = [
   ".goal-title", ".goal-summary", ".ticket-heading h1", ".prompt-body > p",
   ".roadmap-prose", ".direction-text", ".revision-fields dd", ".result-summary",

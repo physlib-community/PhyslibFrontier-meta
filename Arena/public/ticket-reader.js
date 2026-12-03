@@ -1,6 +1,9 @@
-import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=12";
-import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
+// The ticket page: prompt, roadmap, review controls, the draft editor and revision history.
+// Owns the #roadmap, #discussion and #history fragments and reads saved revisions from api/goals/revisions.
+// Writes go through callbacks from app.js. Status and results are in ticket-results.js.
+import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=3";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=13";
+import { previewRoadmaps } from "./preview-roadmaps.js?v=10";
 
 export function ticketTarget(hash = location.hash) {
   const diff = /^#history\/([^/]+)\/diff\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash);

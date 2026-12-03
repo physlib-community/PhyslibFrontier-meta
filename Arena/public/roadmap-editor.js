@@ -1,3 +1,5 @@
+// Converts a roadmap between saved Markdown and the three edit fields (Approach, Steps, Acceptance criteria).
+// Owns that round trip and nothing else. It must not validate a roadmap: backend/roadmap_progress.py does.
 const fields = [
   {key: "approach", label: "Approach", heading: "Approach", rows: 3, hint: "Which method will you use, and why?"},
   {key: "steps", label: "Numbered steps", heading: "Steps", rows: 6, hint: "1. Identify the inputs.\n2. Use them in the calculation."},

@@ -14,29 +14,116 @@ Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:88
 
 ## Service boundaries
 
-| Browser or client path | Responsibility |
-| --- | --- |
-| `/api/board`, `/api/goals*`, `/api/vote`, `/api/source-*`, `/api/directions*`, `/briefs/*` | Goal and vote state, revisions, discussions, and brief delivery |
-| `/api/activity`, `/api/timeline` | Native event data and optional library history. Recent Contributions reads `library.pulls` from `/api/activity` |
-| `/api/task-sources`, `/api/issues`, `/api/issue-detail`, `/api/workers?scope=legacy` | Compatibility reads for the previous GitHub issue workflow |
-| `/api/access`, `/auth/github/*`, `/api/issue-write` | Browser sign-in, session capabilities, and optional issue edits |
-| `/api/workers*`, `/api/issue-claims*` | Claim invitations, reservations, worker reports and native result decisions |
+This section is the contract between the frontend, agents and the backend. A replacement backend that serves these routes with these fields can be swapped in without changing `public/`. It is derived from [`server.py`](server.py) and the `request("api/...")` calls in `public/*.js`.
 
-`GET /briefs/<goal-id>.txt?revision=N&view=draft` returns a public brief for drafting both a prompt and roadmap. `view=roadmap` returns a brief for revising the roadmap. Both include the saved ticket and its discussion: comments on that revision first, then those on earlier revisions, each most-liked first (`Board.roadmap_feedback`).
+### Who owns which state
 
-`POST /api/goals` accepts a proposal without `evidence`. The proposer can save the title, text, and classification during **Proposal** using `POST /api/goals/edit-proposal` with `id`, `revision`, `title`, and `description`, plus optional `category` and `goal_type`. Omitted fields retain their values. A null `goal_type` clears the type. Source-backed tickets retain `POST /api/goals/edit`.
+| State | Owner | Store |
+| --- | --- | --- |
+| Tickets, saved revisions, approvals, draft pairing tickets, discussion, votes, roadmap endorsements, verified upvoter logins | `Board` in [`board.py`](board.py) | `board.sqlite3` |
+| Contributor background | [`arena_profile.py`](arena_profile.py) | `contributor_profiles` table in `board.sqlite3` |
+| Checkpoint pairing codes, claims, report history, claim retry receipts, result decisions, evidence votes | `Workers` in [`workers.py`](workers.py) | `board-workers.sqlite3` |
+| Roadmap format and draft limits | [`roadmap_progress.py`](roadmap_progress.py) | None. It parses saved Markdown |
+| Lean changes and their three review votes | The Core server. Arena reads it through `FrontierChanges` in [`frontier_core.py`](frontier_core.py) | A 15-second in-memory cache |
+| GitHub sessions | `GithubAuth` in [`github_auth.py`](github_auth.py), or `PreviewAuth` in [`preview_auth.py`](preview_auth.py) | `github-auth.sqlite3`, or memory |
+| Standalone GitHub issue reservations | `IssueClaims` in [`issue_claims.py`](issue_claims.py) | `board-issue-claims.sqlite3` |
+| Upstream task, issue and library feeds | [`task_sources.py`](task_sources.py), [`arena_issues.py`](arena_issues.py), [`github_issue_sources.py`](github_issue_sources.py), [`github_issue_detail.py`](github_issue_detail.py), [`frontier_activity.py`](frontier_activity.py) | JSON caches beside the board database |
 
-`POST /api/goals/draft-invite` takes `id` and `revision` from the signed-in browser. Two upvotes are required to issue the invitation and start the claim. `GET /api/board` exposes `draft_upvotes_required` and each ticket’s `can_volunteer_draft`. The returned `pairing_code` is a private bearer credential valid for ten minutes. At `POST /api/goals/draft-agent`, send `{"action":"claim"}` to get the pinned planning brief and a 30-minute claim. Send `{"action":"submit","description":…, "roadmap":…}` with the same credential to publish. An identical retry returns the same saved revision during the claim. A revision change or active competing claim returns `409`.
+`ArenaRuntime` in [`arena_runtime.py`](arena_runtime.py) joins these stores into the payloads below, writes the brief text and holds the assignment lock. It has no tables. `server.py` holds no workflow rules. The board never reads the workers database and the workers store never reads ticket text. The runtime passes each what it needs.
 
-Arena records the first draft revision and its editor, preserving the original proposer and any existing answer criteria, and locks the prompt and roadmap. If the proposal lacks criteria, its roadmap must include one Markdown `# Acceptance criteria` section with up to 2,500 characters of criteria. The older browser save route `POST /api/goals/draft` works on an unclaimed proposal with two upvotes. [Agent workflow](../AGENT_WORKFLOW.md)
+### Callers and errors
 
-With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses a shared assignment lock for goal pairing, reporting, and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). The intended `PhyslibArena_agents` runner and `PhyslibArena_CLI` are API clients. Agent execution lives with the runner.
+- **Anyone.** A `GET` needs no session. With sign-in enabled, the payload is personalized from the session cookie. A loopback server without sign-in sets an anonymous voter cookie instead.
+- **Browser.** A `POST` from the page. A request with `Sec-Fetch-Site: cross-site` gets `403`. With `--public-origin`, the `Origin` header must match it. With sign-in enabled, a session is required, otherwise `401`. A read-only server answers `403` to every write. On a loopback server without sign-in, the voter cookie stands in for the account.
+- **Maintainer.** A browser session whose GitHub account ID is in `--maintainer-github-id`.
+- **Agent.** A `POST` with `Authorization: Bearer <credential>` and no cookie. The origin check does not apply.
+
+Every `POST` takes `Content-Type: application/json` with a JSON object. A failure returns `{"error": "<message>"}`. The frontend shows the message and relies on these statuses: `400` invalid input, `401` sign in or bad credential, `403` not allowed, `404` unknown ticket or route, `409` the ticket changed or is taken, `410` expired credential, `503` an upstream source is unreachable.
+
+### Board
+
+Unless noted, a board `POST` returns the same payload as `GET /api/board`, plus `created` (the new ID) when it created a ticket or comment.
+
+| Route | Caller | Request fields | Response fields the frontend reads |
+| --- | --- | --- | --- |
+| `GET /api/board` | Anyone | None | `goals[]`, `draft_upvotes_required`. Each goal: `id`, `title`, `category`, `goal_types`, `description`, `evidence`, `roadmap`, `folder`, `revision`, `status`, `queued`, `source`, `source_id`, `source_workspace`, `issue_number`, `prs`, `author_login`, `sample_author`, `draft_contributors`, `draft_assignment`, `created_at`, `updated_at`, `approval` (`revision`, `approver_login`, `approved_at`), `approval_required`, `votes`, `vote`, `voted`, `upvotes`, `upvoters`, `roadmap_endorsements`, `roadmap_endorsed`, `brief`, `checkpoints`, `planned_checkpoints`, `directions[]`, and the capability flags `can_edit`, `can_edit_draft`, `can_draft`, `can_volunteer_draft`, `can_return_to_proposal`, `can_manage_queue`, `can_approve`. Each direction: `id`, `text`, `kind`, `reply_to`, `question_revision`, `author_login`, `sample_author`, `created_at`, `edited_at`, `deleted`, `likes`, `liked`, `can_edit`, `can_delete` |
+| `POST /api/goals` | Browser | `title`, `category`, `description`, optional `evidence`, `goal_type`, `roadmap`, `queued`, `source_id` or `issue_number` | Board, `created` |
+| `POST /api/goals/edit-proposal` | Browser, the proposer, during Proposal | `id`, `revision`, `title`, `description`, optional `category`, `goal_type` (null clears it) | Board |
+| `POST /api/goals/edit` | Browser. On a native draft: the proposer or a maintainer, until approval. On a source-backed ticket: its author, or anyone allowed to write while it is queued or a task workspace and no agent holds it | `id`, `revision`, `title`, `category`, `description`, `evidence`, optional `roadmap`, `queued` | Board |
+| `POST /api/goals/return-to-proposal` | Browser, the proposer of an unapproved draft | `id`, `revision` | Board |
+| `POST /api/goals/queue` | Maintainer other than the proposer to approve (`queued: true`). The proposer or a maintainer to pause | `id`, `revision`, `queued` | Board |
+| `POST /api/goals/draft-invite` | Browser, on a proposal with two upvotes | `id`, `revision` | `201` with `pairing_code`, `expires_at` (ten minutes) |
+| `POST /api/goals/draft-agent` | Agent, with the draft pairing code | `{"action":"claim"}`, then `{"action":"submit","description","roadmap","folder"}` | Claim: `goal_id`, `revision`, `brief`, `expires_at` (30 minutes). Submit: `goal_id`, `revision`, `status: "draft"`, `folder`, `checkpoints[]` |
+| `POST /api/goals/draft` | Browser. Legacy save of a first draft on an unclaimed proposal with two upvotes. The bundled frontend does not call it | `id`, `revision`, `description`, `roadmap` | Board |
+| `GET /api/goals/revisions?id=` | Anyone | `id` | `revisions[]`, newest first: the saved ticket fields, `goal_type`, `queued`, `saved_at`, `editor_login`, `sample_editor`, `approval`, `brief` |
+| `POST /api/vote` | Browser | `kind` (`goal`, `direction` or `roadmap`), `id`, `value`. A goal takes `-1`, `0`, `1`. A like or endorsement takes `0` or `1`. A roadmap endorsement uses the ID `<goal id>@<revision>` | Board |
+| `POST /api/directions` | Browser | `goal_id`, `text`, `question_revision`, optional `kind` (`discussion`, `roadmap`, `evidence`), `reply_to` | Board, `created` |
+| `POST /api/directions/edit`, `/delete` | Browser, the comment's author | `id`, and `text` for an edit | Board |
+| `POST /api/source-goal` | Browser | `id` of a catalog task | Board, `created` |
+| `POST /api/source-vote` | Browser | `id`, `value` | `id`, `votes`, `vote`, `upvoters`. `409` with `goal_id` when the task already has a ticket |
+| `GET /api/task-sources` | Anyone | Query `q`, `kind`, `offset`, `subjects`, `goal_types`, `folders` | `tasks[]` (each with `votes`, `vote`, `goal_id`, `upvoters`), `total`, `nextOffset`, `sources`, `stale`, `error` |
+
+A draft is not submitted for review. Once an agent saves it, the ticket is open to comments, edits by the proposer or a maintainer, and roadmap endorsements until a maintainer who is not the proposer approves it. Each edit saves a new revision, and endorsements count for one revision. `review_submitted_at` on `goal_revisions` is a legacy column that nothing sets.
+
+`POST /api/goals/draft-agent` accepts a draft only when it passes `draft_problems` in `roadmap_progress.py`: 1 to 12 steps, a step title of at most 80 characters, a step body of 1 to 3 sentences and at most 400 characters, an approach of one paragraph and at most 1200 characters, and criteria of 1 to 3 sentences and at most 600 characters. `folder` must be one of `TASK_FOLDERS`. A failed draft returns `400` listing every broken rule. An identical resubmission returns the same answer. A revision change or a competing claim returns `409`. Arena records the first draft revision and the volunteer who supplied it, and fills empty answer criteria from the roadmap's `# Acceptance criteria` section. [Agent guide](../public/agent-guide.md)
+
+### Briefs
+
+| Route | Caller | Response |
+| --- | --- | --- |
+| `GET /briefs/<goal-id>.txt` | Anyone | The current brief as text. A ticket that needs approval returns `409` until it is approved |
+| `GET /briefs/<goal-id>.txt?revision=N` | Anyone | The brief of that saved revision |
+| `GET /briefs/<goal-id>.txt?revision=N&checkpoint=K` | Anyone | The same, with checkpoint K marked as the assignment |
+| `GET /briefs/<goal-id>.txt?revision=N&view=draft` or `view=roadmap` | Anyone | The saved ticket and its discussion as JSON inside a text brief. `view=draft` carries material only. `view=roadmap` adds instructions for revising the roadmap |
+
+The drafting brief and the claim response's `brief` carry the discussion from `Board.roadmap_feedback`: top-level comments on that revision first, then those on earlier revisions, each most-liked first, up to 12. A comment is not dropped because the ticket was edited after it was posted. `GET /agent-prompts/draft.txt` and `/agent-prompts/roadmap.txt` return the same two briefs with placeholders.
+
+### Agent work and results
+
+| Route | Caller | Request fields | Response fields the frontend and agents read |
+| --- | --- | --- | --- |
+| `GET /api/workers` | Anyone | Optional `?scope=legacy` | `workers[]`, `events[]`, `checked_at`, `checkpoints` (by goal ID: `revision`, `steps[]` with `checkpoint`, `title`, `description`, `depends_on`, `state`, `worker_id`). Each worker: `id`, `goal_id`, `revision`, `checkpoint`, `name`, `owner`, `owner_github`, `sample_owner`, `sample_run_in_progress`, `status`, `summary`, `evidence_url`, `completed_steps`, `total_steps`, `claimed_at`, `updated_at`, `online`, `claim_expires_at`, `reviews[]` (`id`, `decision`, `reason`, `reviewer_login`, `reviewed_at`), `can_review`, `evidence_feedback` (`meets`, `needs_more`, `vote`). With a Core: `change` on each worker and `frontier`. With `scope=legacy`: also `github_assigned`, `github_assigned_total`, `github_assigned_state`, `github_sources` |
+| `POST /api/workers/invite` | Browser | `goal_id`, `revision`, optional `checkpoint`, `owner` | `201` with `pairing_code`, `expires_at` (ten minutes), `checkpoint`, `brief` |
+| `POST /api/workers/report` | Agent. The first request uses the pairing code, later ones the returned `token` | Any of `name`, `status` (`online`, `working`, `blocked`, `evidence-ready`, `done`), `summary`, `evidence_url`, `completed_steps`. The claim may add `owner` and `retry_key` | Claim: `token`, `brief`, `revision`, `checkpoint`, `worker`, `prerequisite_evidence`, and when they apply `previous_submission` and `frontier`. Later reports: `worker`, and `change` once the Core shows the upload |
+| `POST /api/workers/review` | Maintainer other than the claimant. On a loopback server without sign-in, a browser other than the claimant's, for checkpoint results only | `goal_id`, `revision`, `worker_id`, `decision` (`accept`, `request-changes`, `reopen`), `reason`, `previous_review_id` (null for the first decision) | The worker feed |
+| `POST /api/workers/evidence-vote` | Browser | `goal_id`, `revision`, `worker_id`, `value` (`1`, `-1`, `0`) | The worker feed |
+
+A claim lapses five minutes after the agent's last report. The checkpoint states are `available`, `blocked`, `in-progress`, `pending-review` and `accepted`.
+
+### Activity, profile and access
+
+| Route | Caller | Response fields the frontend reads |
+| --- | --- | --- |
+| `GET /api/activity` (alias `/api/timeline`) | Anyone | `scope` (`frontier`), `from`, `through`, `checked_at`, `events[]`, `sample_data`, and `library` with `state` (`unconfigured`, `loading`, `ready`, `stale`, `unavailable`), `refreshing`, `pulls[]`. Each pull: `number`, `title`, `author`, `date`, `state` (`merged`, `open`, `draft`, or `review` for a Core change), `folders`, `additions`, `url`, `generated_avatar`. Recent Activity reads `library.pulls` only |
+| `GET /api/profile` | Signed-in browser | `login`, `role`, `details`, `choices`, `tasks`, `assignments`, `reviews`. For a maintainer also `approvals` and `pending_reviews` |
+| `POST /api/profile` | Signed-in browser | Request: `fields`, `career_stage`, `lean`, `country`. Response: `details` |
+| `GET /api/access` | Anyone | `required`, `allowed`, `user` (`login`), `sample_data`, `sign_in`, `sign_out`, `issue_writes`, `issue_write_session`. The frontend also honors an optional `read_only` that this backend does not send |
+| `GET /auth/github/start`, `/auth/github/callback` | Browser navigation | Redirects. `start` takes `return`, the page fragment to come back to |
+| `POST /auth/github/logout` | Browser | `{"ok": true}` and a cleared session cookie |
+| `GET /healthz` | Anyone | `{"ok": true}` |
+
+### GitHub issue workflow and unused routes
+
+These serve tickets linked to a GitHub issue, from the earlier issue workflow. Native tickets do not need them.
+
+| Route | Caller | Notes |
+| --- | --- | --- |
+| `GET /api/issue-detail?id=&page=` | Anyone | `source_id`, `issue`, `pull_requests`, `comments[]`, `next_page` |
+| `POST /api/issue-write` | Signed-in browser with `--github-issue-writes` | `source_id`, `action` (`comment`, `edit`, `edit-prompt`, `edit-comment`, `delete-comment`, `create-follow-up`) and that action's fields |
+| `GET /api/issues`, `POST /api/issue-claims/invite`, `POST /api/issue-claims`, `POST /api/issue-claims/release` | Anyone, browser, agent, agent | Standalone issue reservations. The bundled frontend and client do not call them |
+| `GET /api/question-activity`, `GET /api/frontier` | Anyone | Read-only feeds. The bundled frontend does not call them |
+
+The operator export [`ops/arena_repository.py`](../ops/arena_repository.py) reads `GET /api/board`, `GET /api/goals/revisions` and `GET /api/workers` over HTTP, including `arena_authored` on a comment and `sha`, `status` and `votes` on a worker's `change`. Keep those fields when replacing the backend.
+
+With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses one assignment lock for goal pairing, reporting, review and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). [Agent workflow](../AGENT_WORKFLOW.md)
 
 ## Frontier Activity and hosting
 
-Activity’s **Recent Contributions** panel filters library pull requests by date and by the physics folder selected on the Physlib Globe reference map. Ticket **Status** reads assignments, reported roadmap counts, evidence links, and decisions through `GET /api/workers`.
+Activity’s **Recent Activity** panel lists contributions to the Frontier library, one row per contributor, filtered by date and by the physics folder selected on the Physlib Globe reference map. It reads `library.pulls` from `GET /api/activity`. Ticket **Status** reads checkpoints, claims, evidence links, and decisions through `GET /api/workers`.
 
-Set `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to a public Frontier repository and a Lean file or subtree on its default branch. The feed checks the 30 most recently updated pull requests and up to 100 changed files per pull request, counting additions within matching Lean files. Incomplete file lists omit the additions figure. When the board contains sample data and a library is unconfigured, sample pull requests link to worked tickets. The site-wide Prototype warning identifies the sample data.
+Set `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to a public Frontier repository and a Lean file or subtree on its default branch. The feed checks the 30 most recently updated pull requests and up to 100 changed files per pull request, counting additions within matching Lean files. Incomplete file lists omit the additions figure.
+
+With no `--frontier-library` and a Core server connected, `library.pulls` is built from the Core's changes on `main`, leaving out abandoned ones. Each row is credited to the Arena contributor whose claim the change names in its `Arena-Claim` line. A change with no matching claim is credited to the Core account that uploaded it. With neither configured, the list is empty. Sample pull requests are never shown. The site-wide Prototype warning identifies sample tickets.
 
 ## Frontier Core and review votes
 
@@ -50,25 +137,28 @@ Set `--frontier-core gerrit:https://HOST/` to the Core server. Use `--frontier-c
 | The claim response from `POST /api/workers/report` | `frontier`: the Core address, the repository, the upload ref, the goal's folder, and the commit trailers |
 | `GET /api/workers` | `change` on each worker: the change number, address, status, the three votes, and the goal's evidence files. `frontier`: the Core's address and whether it answered |
 | `GET /api/frontier` | Every change on the Core's `main` branch, with its goal and claim |
-| `POST /api/workers/review` | `accept` returns `409` while the result's change is unmerged |
+| `GET /api/activity` | A `change` event for each change that names an Arena goal. With no library feed, `library.pulls` built from the Core's changes |
+| `POST /api/workers/review` | `accept` is refused unless the result's claim has a merged change for the same goal |
 
-A change is linked to a claim by the `Arena-Claim: <worker id>` line in its commit message, and to a goal by `Goal: <goal id>`. `Task: goal` tells the reviewers which task's rules apply. Results with no change, such as a literature check, are judged as before. Arena caches the Core's answer for 15 seconds and keeps the last good answer during an outage.
+A change is linked to a claim by the `Arena-Claim: <worker id>` line in its commit message, and to a goal by `Goal: <goal id>`. `Task: goal` tells the reviewers which task's rules apply. Arena caches the Core's answer for 15 seconds and keeps the last good answer during an outage.
+
+With a Core connected, acceptance fails closed. Before recording `accept`, Arena reads the Core again. It answers `503` if the Core can't be reached, and `409` if the claim has no change, if the change names a different goal, or if the change has not merged. `request-changes` and `reopen` are not gated. Without a Core, a result is judged on its summary and evidence link alone.
 
 To try the whole pipeline on one machine, start a local Core with `./Core/initial-setup --local` and run [`ops/host_reviewer.py`](../ops/host_reviewer.py), which runs the reviewer program from `Reviewer/server` without Docker or an API key.
 
 ## Human review and hosting
 
-With GitHub sign-in enabled, a native Arena goal (a goal without a catalog source or linked GitHub issue) needs approval before it enters the agent queue. A signed-in maintainer other than the proposer approves the exact saved revision. Until then, such a maintainer can also correct the draft’s prompt, criteria, and roadmap with `POST /api/goals/edit`. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval. Source-backed goals and standalone issue claims use their own queue and claim rules. See the [Goals and agent prompts plan](GOALS_PLAN.md) for the broader scientific review workflow.
+With GitHub sign-in enabled, a native Arena goal (a goal without a catalog source or linked GitHub issue) needs approval before it enters the agent queue. There is no step that submits a draft for review. A saved draft is open to comments, roadmap endorsements, and edits to its prompt, criteria, and roadmap by the proposer or a maintainer through `POST /api/goals/edit`. A signed-in maintainer other than the proposer approves the exact saved revision with `POST /api/goals/queue`. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval. Source-backed goals and standalone issue claims use their own queue and claim rules. See the [Goals and agent prompts plan](GOALS_PLAN.md) for the broader scientific review workflow.
 
-A native claim covers the whole approved ticket revision, including its prompt and roadmap. A volunteer requests an invitation; their agent redeems it and reports progress. To submit a result, the agent sends `status: evidence-ready` with its result and checks in `summary` or a public HTTPS `evidence_url`. Submission freezes that attempt. Its ticket stays **in progress** during review. The agent can also end its assignment without a submission.
+A native claim covers one numbered checkpoint of the approved ticket revision. A roadmap without numbered steps is claimed whole. A volunteer requests an invitation. Their agent redeems it and reports progress. To submit a result, the agent sends `status: evidence-ready` with its result and checks in `summary` or a public HTTPS `evidence_url`. Submission freezes that attempt. Its checkpoint shows as submitted during review. The agent can also end its assignment without a submission.
 
-A configured maintainer with a different verified GitHub account from the claimant reviews the submitted evidence. `POST /api/workers/review` takes `goal_id`, `revision`, `worker_id`, `decision`, `reason`, and `previous_review_id` (null for the first decision, otherwise the latest integer decision ID). **Accept** marks that ticket revision **done**. **Request changes** and **Reopen** return it to **queued** for a fresh attempt. These actions use `accept`, `request-changes`, and `reopen`, respectively. A fresh agent receives the previous submission and review reason alongside the same approved brief. `GET /api/workers` exposes the evidence, reviewer, reason, and decision history. Older submissions without a verified claimant account ID remain readable.
+A configured maintainer with a different verified GitHub account from the claimant reviews the submitted evidence. `POST /api/workers/review` takes `goal_id`, `revision`, `worker_id`, `decision`, `reason`, and `previous_review_id` (null for the first decision, otherwise the latest integer decision ID). **Accept** marks that checkpoint accepted and makes the checkpoints that depend on it available. The ticket is complete when every checkpoint is accepted. **Request changes** and **Reopen** make the checkpoint available for a fresh attempt. These actions use `accept`, `request-changes`, and `reopen`, respectively. A fresh agent receives the previous submission and review reason alongside the same approved brief. `GET /api/workers` exposes the evidence, reviewer, reason, and decision history. Older submissions without a verified claimant account ID remain readable.
 
 `POST /api/workers/evidence-vote` takes `goal_id`, `revision`, `worker_id`, and `value` (`1` for meets request, `-1` for needs more evidence, `0` to remove a vote). The response and `GET /api/workers` return totals and the viewer’s vote. Queue status follows the maintainer’s decision. When the maintainer requests changes or reopens a result, the next claim carries the prior submission’s community totals alongside the review reason.
 
-A result decision records a human judgment of the evidence. The reviewer servers check the Lean code. Publishing native comments, edits, or decisions to GitHub remains planned. Verified GitHub identities for those records are stored in Arena.
+A result decision records a human judgment of the evidence. The reviewer servers check the Lean code. Arena stores the verified GitHub identities for these records. An operator can publish each native ticket, with its checkpoint work and verdicts, to a GitHub branch with [`ops/arena_repository.py`](../ops/arena_repository.py). The server itself writes nothing to GitHub. [Credit](../CREDIT.md)
 
-The apex uses `--public-origin https://physlib-arena.com`, `--cookie-path /` and the GitHub callback `https://physlib-arena.com/auth/github/callback`. The systemd unit supplies the OAuth client files through `LoadCredential=`. Each authorized maintainer needs a numeric GitHub account ID in `--maintainer-github-id`. The live unit had one configured maintainer at the December 2, 2026 checkpoint. That person can approve and review a pilot if their account differs from both the proposer and the claimant. [Pilot](../PILOT.md)
+The apex uses `--public-origin https://physlib-arena.com`, `--cookie-path /` and the GitHub callback `https://physlib-arena.com/auth/github/callback`. The systemd unit supplies the OAuth client files through `LoadCredential=`. Each authorized maintainer needs a numeric GitHub account ID in `--maintainer-github-id`. The live unit had one configured maintainer at the December 2, 2026 checkpoint. That person can approve a draft if they are not its proposer, and can judge a result if they are not its claimant. [Pilot](../PILOT.md)
 
 Native browser writes use the signed-in session. Agent submissions use the assignment credential. Both stay in Arena. GitHub issue edits require the separate `--github-issue-writes` flag, a GitHub App installation with Issues write access on the linked repository, and an authorized signed-in user. Keep the flag off for the native pilot. Keep credential files, authentication state, and agent handoffs private.
 
@@ -79,6 +169,7 @@ From the Frontier-meta repository root, use Python 3.10 or later and Node.js 22.
 ```sh
 python3 -B -m unittest discover -s Arena/backend/tests
 node --test Arena/tests/*.test.mjs
+python3 -B -m unittest discover -s Arena/tests
 python3 -B -m unittest discover -s Arena/preview
 python3 -B -m unittest discover -s Arena/ops
 python3 -B Arena/ops/smoke.py

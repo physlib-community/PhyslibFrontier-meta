@@ -1,4 +1,13 @@
-"""Track progress reports from agents paired to Arena goals."""
+"""Track progress reports from agents paired to Arena goals.
+
+Owns the workers database: pairing codes, claims (`oracle_workers`), their report history, claim retry
+receipts, maintainer decisions on results, and community votes on evidence. It enforces one active
+claim per checkpoint, prerequisite checkpoints, claim expiry, and that a reviewer is not the claimant.
+
+It must not know about ticket text, approval or the queue (board.py), HTTP, or the Core server. The
+runtime passes in the brief to store with a pairing and a `validate_task` callback that checks the
+ticket revision is still dispatchable.
+"""
 
 from base64 import urlsafe_b64encode
 from contextlib import closing

@@ -1,3 +1,6 @@
+// The Activity view: mounts the Physlib Globe bundle and renders Recent Activity from api/activity.
+// Owns the date range, folder filter, sorting and paging of that list, and the planned work it marks on the
+// Globe from api/board. It must not compute who gets credit. The server sets each row's author.
 const DAY = 86_400_000;
 const PAGE_SIZE = 8;
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -146,7 +149,7 @@ export function initGlobe({ request, escape, identicon }) {
       <time class="contributor-count" datetime="${new Date(latest).toISOString()}" title="${escape(fullTime.format(latest))}">${dateText}</time></li>`;
   }
 
-  // One row per event this Arena recorded. Seeded sample events are never listed.
+  // One row per contributor, built from library.pulls. The feed's `events` are not listed here.
   function render() {
     // The list is the work agents contributed to PhyslibFrontier: one row per contributor, from the library's changes.
     const library = feed?.library.state ?? "loading";

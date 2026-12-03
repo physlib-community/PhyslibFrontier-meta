@@ -1,4 +1,7 @@
-import { previewAgentNames, previewWorkerPresentation } from "./preview-roadmaps.js?v=9";
+// A ticket's Status section: checkpoints, agent attempts, submitted evidence, Core votes, community feedback
+// and the maintainer's decision form. Reads the worker feed it is given and posts decisions to
+// api/workers/review. It must not decide whether a result may be accepted: the server enforces that.
+import { previewAgentNames, previewWorkerPresentation } from "./preview-roadmaps.js?v=10";
 
 const decisions = {
   accept: "Result accepted",
