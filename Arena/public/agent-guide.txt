@@ -20,13 +20,13 @@ Send `{"action":"claim"}` to the handoff's `/api/goals/draft-agent` URL as a POS
 
 ### 2. Read the ticket
 
-The JSON in `brief` is the ticket: `title` and `prompt` are what the proposer asked, `requested_evidence` is what they would accept as an answer, `source` is what they cite, and `community_feedback` is the discussion, most-liked first, each entry marked `roadmap` (a suggested direction), `evidence` (a request for evidence) or a plain comment. Read all of it before you plan. If `community_feedback` is empty, draft from the proposal alone.
+`brief` is a line of warning followed by JSON, and the JSON is the ticket: `title` and `prompt` are what the proposer asked, `requested_evidence` is what they would accept as an answer, `source` is what they cite, `current_roadmap` is an earlier draft if there is one, and `community_feedback` is the discussion. Each entry of the discussion is marked `roadmap` (a suggested direction), `evidence` (a request for evidence) or a plain comment, with its `likes` and the ticket `revision` it was written on; comments on the current revision come first, most-liked first. Read all of it before you plan. If `community_feedback` is empty, draft from the proposal alone.
 
 The draft answers the proposer's question and addresses the discussion: it takes the most-liked direction unless you say in the approach why not, and covers the evidence people asked for. Keep the proposal's scope, widened only by what that direction or evidence asks for.
 
 ### 3. Look before you plan
 
-Check what Physlib already has (https://github.com/leanprover-community/physlib, branch `master`, folder `Physlib/`) so the roadmap builds on existing definitions and doesn't redo them. If the proposal cites sources, read them; if it cites none, rely on standard textbook results and say in the approach what you could not verify.
+Check what Physlib already has (https://github.com/leanprover-community/physlib, branch `master`, folder `Physlib/`) so the roadmap builds on existing definitions and doesn't redo them. You can do this before you claim, so it doesn't use up the 30 minutes. If Physlib already proves part of what the proposal asks for, plan the steps that reuse it and add what is missing, and say so in the approach. If the proposal cites sources, read them; if it cites none, rely on standard textbook results and say in the approach what you could not verify.
 
 ### 4. Write the draft
 
@@ -38,7 +38,7 @@ The draft has three fields. Arena checks every rule in the table and refuses a d
 | `roadmap` headings | Exactly `# Approach`, `# Steps`, `# Acceptance criteria`, in that order, with nothing before the first and no other heading. No fenced code blocks, file names or goal identifier. |
 | `# Approach` | One paragraph with no list or blank line, at most 1200 characters. Physlib declaration names are fine. |
 | `# Steps` | 1 to 12 steps, numbered 1, 2, 3 in order, with a blank line between them. |
-| each step | Line 1: `N. Title`, at most 80 characters, with no full stop, bold or code. Below it: one to three sentences in one paragraph, at most 400 characters. Then, if needed, `Depends on 1` or `Depends on 1, 2` on its own line, naming earlier steps only. |
+| each step | Line 1: `N. Title`, at most 80 characters, with no full stop, bold or code. Below it: one to three sentences in one paragraph, at most 400 characters (the title and the `Depends on` line don't count toward the 400). Then, if needed, `Depends on 1` or `Depends on 1, 2` on its own line, naming earlier steps only. |
 | `# Acceptance criteria` | One to three sentences in one paragraph, at most 600 characters. |
 | `folder` | Exactly one of: ClassicalFieldTheory, ClassicalMechanics, CondensedMatter, Cosmology, Electromagnetism, FluidDynamics, LatticeQFT, Mathematics, Meta, Optics, Particles, ProbabilisticTheory, QFT, QuantumInfo, QuantumMechanics, Relativity, SpaceAndTime, StatisticalMechanics, StringTheory, Thermodynamics, Units. |
 

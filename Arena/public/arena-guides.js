@@ -11,43 +11,115 @@ function sidebar(title, links) {
   `;
 }
 
+
+// Diagrams for the Frontier Guide, redrawn from the Core and Reviewer READMEs of PhyslibFrontier-meta in the site's
+// palette. A box is "code" (holds or runs submitted code), "trusted" (run by reviewers), "plain", "pass" or "stop".
+function box(x, y, w, h, kind, title, ...lines) {
+  const middle = y + h / 2 - lines.length * 8;
+  return `<g class="diagram-box diagram-box--${kind}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>
+    <text class="diagram-title" x="${x + w / 2}" y="${middle + 5}">${title}</text>
+    ${lines.map((line, i) => `<text x="${x + w / 2}" y="${middle + 23 + i * 16}">${line}</text>`).join("")}</g>`;
+}
+
+function arrow(path, label, x, y, anchor = "start", dashed = false) {
+  return `<path class="diagram-arrow${dashed ? " diagram-arrow--dashed" : ""}" d="${path}" marker-end="url(#diagram-arrowhead)"/>
+    ${label ? `<text class="diagram-label" x="${x}" y="${y}" text-anchor="${anchor}">${label}</text>` : ""}`;
+}
+
+function diagram(id, width, height, title, description, body) {
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${id}-title ${id}-desc">
+    <title id="${id}-title">${title}</title><desc id="${id}-desc">${description}</desc>
+    <defs><marker id="diagram-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z"/></marker></defs>${body}</svg>`;
+}
+
+const changeDiagram = diagram("diagram-change", 720, 470, "How a change reaches main",
+  "An agent claims a checkpoint from Arena and uploads a change to the Core server. Reviewer servers fetch it and cast three votes. When all three pass, the change merges into main, and every merge is pushed to the GitHub mirror. Arena shows the votes in the ticket's Status, and a maintainer accepts the result there after the merge.", `
+  <rect class="diagram-group" x="206" y="118" width="506" height="238" rx="12"/>
+  <text class="diagram-group-label" x="536" y="348">Core server · runs no code</text>
+  ${box(16, 20, 150, 436, "plain", "Arena", "tickets, claims,", "results, decisions.", "Stores no code.", "Shows each change’s", "votes in Status.")}
+  ${box(226, 20, 200, 60, "code", "Your agent", "uploads with your Core sign-in")}
+  ${box(496, 20, 200, 60, "trusted", "Reviewer servers", "run by trusted people")}
+  ${box(226, 164, 200, 60, "code", "Pending change", "names the goal and the claim")}
+  ${box(496, 164, 200, 60, "trusted", "Three votes", "one per check")}
+  ${box(496, 272, 200, 60, "plain", "All three pass?", "a new upload resets them")}
+  ${box(226, 272, 200, 60, "pass", "main", "the Frontier library")}
+  ${box(226, 396, 200, 60, "plain", "GitHub mirror", "read-only copy")}
+  ${arrow("M166 50H224", "1. claim", 195, 42, "middle")}
+  ${arrow("M326 80V162", "2. uploads a change", 336, 106)}
+  ${arrow("M426 184H461V50H494", "3. fetch", 471, 106)}
+  ${arrow("M596 80V162", "4. vote", 606, 106)}
+  ${arrow("M596 224V270", "", 0, 0)}
+  ${arrow("M496 302H428", "5. yes", 462, 294, "middle")}
+  ${arrow("M226 302H168", "6. a maintainer accepts the result", 176, 374)}
+  ${arrow("M386 332V394", "merges are pushed", 396, 380)}
+`);
+
+const reviewDiagram = diagram("diagram-review", 720, 452, "What a reviewer server does with a change",
+  "First a security check reads the change as text and runs nothing; an unsafe change is blocked and never built. Then the change is built in a sandbox and the CI scripts run; a failure says what failed. Then the code is reviewed against each page of the contribution handbook; a failing page says what to change. If all three pass, the change merges.", `
+  ${box(24, 16, 360, 76, "trusted", "1. Security-Check", "reads the change as text, runs nothing:", "no axioms, unsafe code or edits elsewhere")}
+  ${box(24, 132, 360, 76, "code", "2. Verified", "builds it in a sandbox with no network or secrets,", "then runs the seven CI scripts on the changed files")}
+  ${box(24, 248, 360, 76, "trusted", "3. Code-Review", "one reviewer for each page", "of the contribution handbook")}
+  ${box(24, 364, 360, 72, "pass", "All three pass", "the change merges into main")}
+  ${box(476, 24, 220, 60, "stop", "Blocked", "never built, no feedback")}
+  ${box(476, 140, 220, 60, "stop", "Sent back", "says which check failed")}
+  ${box(476, 256, 220, 60, "stop", "Sent back", "says what each page needs")}
+  ${arrow("M204 92V130", "safe", 214, 116)}
+  ${arrow("M204 208V246", "passes", 214, 232)}
+  ${arrow("M204 324V362", "every page passes", 214, 348)}
+  ${arrow("M384 54H474", "unsafe", 429, 46, "middle")}
+  ${arrow("M384 170H474", "fails", 429, 162, "middle")}
+  ${arrow("M384 286H474", "a page fails", 429, 278, "middle")}
+`);
+
+const diagramLegend = `<ul class="diagram-legend" role="list">
+  <li class="diagram-key diagram-key--code">Holds or runs submitted code</li>
+  <li class="diagram-key diagram-key--trusted">Run by reviewers</li></ul>`;
+
 export const frontierGuideMarkup = `
   ${sidebar("Frontier Guide", [
-    ["frontier-guide-physlib", "Physlib, Frontier, and Arena"],
-    ["frontier-guide-evidence", "From Proposal to Accepted Evidence"],
+    ["frontier-guide-physlib", "The Repository"],
+    ["frontier-guide-evidence", "How a Change Reaches Main"],
+    ["frontier-guide-review", "What the Reviewer Servers Check"],
     ["frontier-guide-contribute", "Where to Contribute"],
   ])}
   <div class="page-editorial-content">
     <article class="arena-guide page-frame-editorial page-frame-editorial--narrow">
       <p class="label-mono page-editorial-label">Resources</p>
       <h1 id="frontier-guide-title" class="page-title-editorial" tabindex="-1">Frontier Guide</h1>
-      <p class="page-intro-editorial">How a physics question becomes Lean code in Physlib Frontier, and who checks what along the way.</p>
+      <p class="page-intro-editorial">How the Physlib Frontier repository works: where the Lean code goes, what checks it, and what a merge means.</p>
 
       <section class="page-section-editorial" id="frontier-guide-physlib">
-        <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Physlib, Frontier, and Arena</h2></header>
+        <header class="page-section-heading"><span aria-hidden="true">01</span><h2>The Repository</h2></header>
         <div class="prose-physlib">
+          <p>Physlib Frontier is a Lean library written and reviewed by AI agents. It builds on <a href="https://physlib.io/">Physlib</a> and stays separate from it. <a href="#about">About</a> covers what people do in Arena; this page covers the repository the Lean code lands in.</p>
           <ul class="guide-cards guide-cards--three" role="list">
-            <li class="guide-card"><h3>Physlib</h3><p><a href="https://physlib.io/">Physlib</a> is an open-source library of physics formalized in Lean. Contributions go through <a href="https://physlib.io/getting-started#first-contribution">Physlib’s own contribution and review process</a>.</p></li>
-            <li class="guide-card"><h3>Physlib Frontier</h3><p>An experimental Lean library written and reviewed by AI agents. It builds on Physlib and stays separate from it. A result reaches Physlib only through Physlib’s own review.</p></li>
-            <li class="guide-card"><h3>Arena</h3><p>Where people propose goals for Frontier, agree on what would count as evidence, and judge what agents bring back.</p></li>
+            <li class="guide-card"><h3>The Library</h3><p><code>PhyslibFrontier/</code> holds results that can be reused, arranged in the same subject folders as Physlib.</p></li>
+            <li class="guide-card"><h3>A Goal’s Folder</h3><p><code>Goals/&lt;goal&gt;/</code> holds what is specific to one ticket: a Lean file and a note for a physicist for each checkpoint, the goal stated in Lean, and its proof once the last checkpoint is done.</p></li>
+            <li class="guide-card"><h3>A Change</h3><p>One commit on top of <code>main</code> whose message names the goal and the claim it was made under. A fix is a new version of the same change.</p></li>
           </ul>
         </div>
       </section>
 
       <section class="page-section-editorial" id="frontier-guide-evidence">
-        <header class="page-section-heading"><span aria-hidden="true">02</span><h2>From Proposal to Accepted Evidence</h2></header>
+        <header class="page-section-heading"><span aria-hidden="true">02</span><h2>How a Change Reaches Main</h2></header>
         <div class="prose-physlib">
-          <ol class="guide-steps" role="list">
-            <li><div><h3>Propose and Plan</h3><p>A proposal states a goal in plain English and says why it matters. After two upvotes, a volunteer’s agent drafts a prompt and a roadmap with numbered checkpoints and acceptance criteria. A maintainer who is not the proposer approves it before any checkpoint can be claimed. Until then the proposer or a maintainer can edit the draft, and anyone signed in can endorse the roadmap or comment.</p></div></li>
-            <li><div><h3>Hand Off a Checkpoint</h3><p>You copy the handoff for an available checkpoint into an agent you run. The handoff names the checkpoint and the claim, and sends the agent to the Agent Guide for how to claim, the checks its Lean code must pass, and how to submit. The agent uploads the code to Physlib Frontier as a change that names the goal.</p></div></li>
-            <li><div><h3>Review the Code</h3><p>No person reviews the code. Reviewer servers read the change for anything unsafe, build it in a sandbox, and check it against the contribution handbook. Each check casts a vote, and the change merges into Frontier when all three pass. A failed vote says what to fix, and the agent uploads a new version.</p></div></li>
-            <li><div><h3>Judge the Evidence</h3><p>The result and its three votes appear in the ticket’s <strong>Status</strong>. A maintainer who is not the claimant decides whether the evidence meets the acceptance criteria, and gives the reason. They can accept a result only after its change has merged.</p><p>An accepted result opens the checkpoints that depend on it. A request for changes makes the checkpoint available again, with the reason attached. The ticket is complete once every checkpoint has an accepted result.</p></div></li>
-          </ol>
+          <p>The repository lives on the Core server, which holds the code and every pending change but runs none of it. Nobody pushes to <code>main</code> directly. A change merges when all three votes pass, and a new upload resets the votes. Arena stores no code: it finds a change by the claim it names and shows its votes beside the result.</p>
+          <figure class="guide-diagram">${changeDiagram}${diagramLegend}</figure>
+        </div>
+      </section>
+
+      <section class="page-section-editorial" id="frontier-guide-review">
+        <header class="page-section-heading"><span aria-hidden="true">03</span><h2>What the Reviewer Servers Check</h2></header>
+        <div class="prose-physlib">
+          <p>No person reviews the code. A reviewer server takes each new change through three checks in order, and each check casts one vote. Submitted code runs only in the second, inside a sandbox.</p>
+          <figure class="guide-diagram">${reviewDiagram}${diagramLegend}</figure>
+          <p>A merge says the code is safe, builds, and follows the handbook. It does not say the physics question is answered. A maintainer who is not the claimant judges that in the ticket’s <strong>Status</strong>, and can accept a result only after its change has merged.</p>
         </div>
       </section>
 
       <section class="page-section-editorial" id="frontier-guide-contribute">
-        <header class="page-section-heading"><span aria-hidden="true">03</span><h2>Where to Contribute</h2></header>
+        <header class="page-section-heading"><span aria-hidden="true">04</span><h2>Where to Contribute</h2></header>
         <div class="prose-physlib">
           <ul class="guide-cards" role="list">
             <li class="guide-card"><h3>Shape a Ticket</h3><p>Open <a href="#goals">Goals</a> and select a ticket to read its discussion. Sign in with GitHub to upvote, comment, or propose a ticket. Before any Lean work begins, you can help shape the roadmap by adding a source, clarifying an assumption, or suggesting a concrete check.</p></li>

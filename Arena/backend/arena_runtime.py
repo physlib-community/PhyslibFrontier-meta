@@ -433,6 +433,14 @@ class ArenaRuntime:
                              "merged": "The change merged. Submit your result to Arena.",
                              "abandoned": "The change was abandoned. Upload a new one."}[change["review"]],
                 }
+                if worker["status"] == "evidence-ready":
+                    # The claim has ended, so "keep the claim" and "submit" no longer apply.
+                    result["change"]["next"] = {
+                        "blocked": "Your result is submitted, but a reviewer voted against the change. Read its comments, "
+                                   "fix what they name, amend the commit keeping its Change-Id, and upload again.",
+                        "abandoned": "Your result is submitted, but its change was abandoned. Tell your human.",
+                    }.get(change["review"], "Your result is submitted. A maintainer judges it once the change has "
+                                            "merged. There is nothing more to send.")
         return result
 
     def draft_agent(self, token, payload):

@@ -535,7 +535,11 @@ class Board:
         return {'goals': goals, 'draft_upvotes_required': DRAFT_UPVOTES_REQUIRED}
 
     def roadmap_feedback(self, goal_id: str, revision: int) -> list[dict]:
-        """Return the strongest community suggestions on one saved ticket revision."""
+        """The discussion an agent drafting or revising this revision must address.
+
+        Comments made on this revision come first, then those on earlier revisions, each most-liked first. A comment
+        is never dropped because the ticket was edited after it was posted; `revision` says which version it read.
+        """
         goal_id = checked_text(goal_id, 'Goal', 128)
         check_revision(revision)
         with closing(self.connect()) as conn:
@@ -544,14 +548,15 @@ class Board:
     @staticmethod
     def _roadmap_feedback(conn, goal_id: str, revision: int) -> list[dict]:
         rows = conn.execute('''
-            SELECT d.id, COALESCE(d.feedback_kind, d.kind) AS kind, d.text, (
+            SELECT d.id, COALESCE(d.feedback_kind, d.kind) AS kind, d.text, d.question_revision AS revision, (
                 SELECT COUNT(*) FROM votes
                 WHERE kind = 'direction' AND target_id = d.id AND value = 1
             ) AS likes
             FROM directions AS d
-            WHERE d.goal_id = ? AND d.question_revision = ? AND d.deleted = 0 AND d.reply_to IS NULL
-            ORDER BY likes DESC, d.rowid LIMIT 12
-        ''', (goal_id, revision)).fetchall()
+            WHERE d.goal_id = ? AND d.deleted = 0 AND d.reply_to IS NULL
+                AND (d.question_revision IS NULL OR d.question_revision <= ?)
+            ORDER BY COALESCE(d.question_revision = ?, 0) DESC, likes DESC, d.rowid LIMIT 12
+        ''', (goal_id, revision, revision)).fetchall()
         return [dict(row) for row in rows]
 
     def question_activity(self) -> dict:

@@ -290,7 +290,7 @@ html::-webkit-scrollbar { display: none; }
 }
 .guide-steps > li:last-child { padding-bottom: .5rem; }
 .guide-steps > li::before {
-  content: counter(guide-step, decimal-leading-zero);
+  content: counter(guide-step, lower-roman) ".";
   padding-top: .4rem;
   color: var(--accent);
   font: 500 .69rem/1 var(--mono);
@@ -1070,3 +1070,26 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 .direction-compose p.sign-in-note { margin: 0; font-size: var(--text-xs); }
 button.ticket-history-link { padding: 0; border: 0; background: none; cursor: pointer; }
 .ticket-actions .ticket-history-link:is(:hover, :focus-visible) { opacity: 1; }
+
+/* Frontier Guide diagrams (arena-guides.js). Colours come from the theme, so they follow light and dark. */
+.guide-diagram { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); overflow-x: auto; }
+.guide-diagram svg { display: block; width: 100%; min-width: 34rem; height: auto; font-family: var(--font-sans); }
+.guide-diagram text { fill: var(--muted); font-size: 12.5px; text-anchor: middle; }
+.guide-diagram .diagram-title { fill: var(--foreground); font-size: 14px; font-weight: 600; }
+.guide-diagram .diagram-label { fill: var(--foreground); font-size: 12px; }
+.guide-diagram .diagram-label[text-anchor="start"] { text-anchor: start; }
+.guide-diagram .diagram-group { fill: none; stroke: var(--muted); stroke-dasharray: 4 4; opacity: .6; }
+.guide-diagram .diagram-group-label { fill: var(--muted); font: 500 11px var(--mono); text-anchor: start; }
+.guide-diagram .diagram-arrow { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.guide-diagram .diagram-arrow--dashed { stroke-dasharray: 4 4; }
+.guide-diagram marker path { fill: var(--muted); }
+.diagram-box rect { fill: var(--surface-secondary); stroke: var(--border); stroke-width: 1.2; }
+.diagram-box--code rect { fill: color-mix(in srgb, var(--warning) 10%, var(--surface)); stroke: color-mix(in srgb, var(--warning) 55%, transparent); }
+.diagram-box--trusted rect { fill: var(--accent-tint); stroke: color-mix(in srgb, var(--accent) 55%, transparent); }
+.diagram-box--pass rect { fill: color-mix(in srgb, var(--success) 12%, var(--surface)); stroke: var(--success); }
+.diagram-box--stop rect { fill: color-mix(in srgb, var(--danger) 9%, var(--surface)); stroke: color-mix(in srgb, var(--danger) 60%, transparent); }
+.arena-guide .prose-physlib .diagram-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1rem 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--text-xs); }
+.diagram-key { display: flex; align-items: center; gap: .45rem; margin: 0; }
+.diagram-key::before { content: ""; width: .8rem; height: .8rem; border-radius: 3px; border: 1px solid; }
+.diagram-key--code::before { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
+.diagram-key--trusted::before { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }

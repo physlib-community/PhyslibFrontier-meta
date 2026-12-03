@@ -77,8 +77,10 @@ class CommunityFeedbackTests(unittest.TestCase):
         reopened = Board(path)
         comments = {row['id']: row for row in reopened.get()['goals'][0]['directions']}
         self.assertEqual((comments[request]['kind'], comments[request]['likes']), ('evidence', 1))
-        self.assertEqual([row['id'] for row in reopened.roadmap_feedback('goal', 1)], [request, suggestion])
-        self.assertEqual([row['id'] for row in reopened.roadmap_feedback('goal', 2)], [second])
+        # A revision's feedback is its own comments, most liked first, then everything said before it.
+        self.assertEqual([row['id'] for row in reopened.roadmap_feedback('goal', 1)], [request, suggestion, 'existing'])
+        self.assertEqual([row['id'] for row in reopened.roadmap_feedback('goal', 2)],
+                         [second, request, 'existing', suggestion])
         with self.assertRaises(ValueError):
             board.add_direction('one', 'goal', 'A revision is required.', kind='evidence')
 
