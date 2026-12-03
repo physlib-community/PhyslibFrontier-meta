@@ -312,7 +312,10 @@ export type FrontierGoal = {
 
 /** Add Arena's goals to the reference tree: each goal is a tile in its Physlib folder, with a mark per checkpoint. */
 export function withFrontier(data: MapData | undefined, goals: FrontierGoal[] | undefined): MapData | undefined {
-  if (!data || !goals?.length) return data;
+  if (!data) return data;
+  // Arena's Globe is about Frontier work: API-map entries nobody has formalized are left to the Physlib site.
+  data = { tree: formalizedOnly(data.tree) };
+  if (!goals?.length) return data;
   const byFolder = new Map<string, FrontierGoal[]>();
   for (const goal of goals) byFolder.set(goal.folder, [...(byFolder.get(goal.folder) ?? []), goal]);
   const children = (data.tree.children ?? []).map(folder => {
@@ -326,6 +329,14 @@ export function withFrontier(data: MapData | undefined, goals: FrontierGoal[] | 
     children.push({ name: folder, path: folder, children: added.map(goal => frontierNode(folder, goal)) });
   }
   return { tree: { ...data.tree, children } };
+}
+
+function formalizedOnly(node: TreeNode): TreeNode {
+  return {
+    ...node,
+    decls: node.decls?.filter(d => d.source !== "UnformalizedClaims"),
+    children: node.children?.filter(child => !child.todoGroup).map(formalizedOnly),
+  };
 }
 
 function frontierNode(folder: string, goal: FrontierGoal): TreeNode {

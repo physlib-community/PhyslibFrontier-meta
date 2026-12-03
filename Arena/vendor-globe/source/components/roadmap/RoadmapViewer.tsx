@@ -604,7 +604,7 @@ function InteractiveMap({ data, references, additions, future, dates }: {
       <button className={styles.resetMap} onClick={reset}>Reset Globe</button>
       <select aria-label="Physlib Globe subject" title="Zoom to a physics field" disabled={!data} value={field?.node.path ?? ""} onChange={e => zoomField(e.target.value)}>
         <option value="">Whole Globe</option>{fields.map(item => <option key={item.node.path} value={item.node.path}>{pretty(item.node.name)}</option>)}</select>
-      <div className={styles.filters} aria-label="Physlib Globe sources">{(["Physlib", "PhyslibAlpha", "PhyslibFrontier", "UnformalizedClaims"] as const).map(s => <button key={s} type="button" aria-pressed={visible.has(s)}
+      <div className={styles.filters} aria-label="Physlib Globe sources">{(["Physlib", "PhyslibAlpha", "PhyslibFrontier"] as Source[]).map(s => <button key={s} type="button" aria-pressed={visible.has(s)}
         className={s === "UnformalizedClaims" ? styles.openClaimsFilter : undefined}
         style={s !== "UnformalizedClaims" && visible.has(s) ? {background:surfaces[s], borderColor:colors[s]} : undefined}
         onClick={() => toggleSource(s)}>
@@ -682,7 +682,7 @@ function InteractiveMap({ data, references, additions, future, dates }: {
       </div>
       <RoadmapSidebar/>
     </div>
-    <div className={styles.caption}><span className={styles.legend}><span><i className={styles.asterisk}>✳︎</i> Definition</span><span><i className={styles.solid}/> Lemma or Theorem</span><span><i className={styles.hollow}/> Unformalized</span><AreaWeightInfo/></span>
+    <div className={styles.caption}><span className={styles.legend}><span><i className={styles.asterisk}>✳︎</i> Definition</span><span><i className={styles.solid}/> Lemma or Theorem</span><span><i className={styles.hollow}/> Open Checkpoint</span><AreaWeightInfo/></span>
       <span className={styles.paperView}>formal twin of <a href="https://paperview.org/">PaperView <span aria-hidden="true">↗</span></a></span>
     </div>
   </div>;
