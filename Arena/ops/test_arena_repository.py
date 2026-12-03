@@ -86,6 +86,22 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(plan['path'], f'arena-tickets/{self.ticket}/revision-2.md')
         self.assertEqual(plan['body'], adapter.document(self.args))
 
+    def test_checkpoint_work_and_its_verdict_are_credited_in_the_ticket_record(self):
+        invite = self.workers.invite(self.ticket, owner_github='stored-writer', claimant_id='111',
+                                     revision=2, brief='Exact revised scope.')
+        claimed = self.workers.report(invite['pairing_code'], {'name': 'Writer agent'})
+        self.assertNotIn('## Checkpoint work', adapter.document(self.args))  # a bare claim is not work
+        self.workers.report(claimed['token'], {'status': 'evidence-ready', 'summary': 'Checked the finite case.'})
+        self.workers.review({'goal_id': self.ticket, 'revision': 2, 'worker_id': claimed['worker']['id'],
+                             'decision': 'accept', 'previous_review_id': None, 'reason': 'Meets the criteria.'},
+                            reviewer_id='222', reviewer_login='stored-reviewer')
+        body = adapter.document(self.args)
+        for expected in ('## Checkpoint work', 'stored-writer', 'Writer agent', 'Checked the finite case.',
+                         '**accept**', 'stored-reviewer', 'Meets the criteria.'):
+            self.assertIn(expected, body)
+        self.assertLessEqual({'stored-writer', 'stored-reviewer', 'stored-author', 'stored-commenter'},
+                             set(self.args.contributors))
+
     def test_attachment_links_the_pinned_writer_artifact_independent_check_and_arena_verdict(self):
         commit = 'a' * 40
         digest = 'b' * 64

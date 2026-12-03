@@ -219,6 +219,44 @@ def submission(args, base):
     return lines, fingerprint([worker['id'], args.writer_repo.lower(), args.writer_pr, commit])
 
 
+def checkpoint_work(args, base):
+    """Every claim on this ticket that produced something: a submitted result or an uploaded Lean change.
+
+    Checkpoints are part of the ticket, so the people whose agents did them, and the maintainers who judged the
+    results, are credited in the same record as the proposer and the commenters.
+    """
+    feed = arena_get(base, '/api/workers')
+    rows = [row for row in feed['workers']
+            if row['goal_id'] == args.ticket and row['revision'] <= args.revision and row.get('sample_owner') is None
+            and (row['status'] == 'evidence-ready' or row.get('change'))]
+    rows.sort(key=lambda row: (row.get('checkpoint') or 0, row.get('claimed_at') or ''))
+    lines = ['## Checkpoint work', '']
+    for row in rows:
+        args.contributors.append(row.get('owner_github'))
+        where = f'Checkpoint {row["checkpoint"]}' if row.get('checkpoint') is not None else 'Whole ticket'
+        state = 'result submitted' if row['status'] == 'evidence-ready' else 'change uploaded, no result submitted'
+        lines.extend([f'### {where} · {credit(row.get("owner_github"))}', '',
+                      f'- Agent: {public_text(row.get("name") or "Unnamed")}',
+                      f'- Ticket revision: `{row["revision"]}` · claimed {row.get("claimed_at") or "Unrecorded"} · {state}'])
+        change = row.get('change')
+        if change:
+            votes = ', '.join(f'{label} {value:+d}' for label, value in (change.get('votes') or {}).items())
+            lines.append(f'- Lean change: {change.get("url")} · `{change.get("sha")}` · {change.get("status")}'
+                         + (f' · {votes}' if votes else ''))
+        if row.get('evidence_url'):
+            lines.append(f'- Evidence: <{quote(row["evidence_url"], safe=":/%#?=&+@~.!_-")}>')
+        if row.get('summary'):
+            lines.extend(['', text_block(row['summary'])])
+        for review in row.get('reviews', []):
+            if review.get('sample_reviewer') or review.get('decision') not in ('accept', 'request-changes', 'reopen'):
+                continue
+            args.contributors.append(review.get('reviewer_login'))
+            lines.extend(['', f'- **{review["decision"]}** · {credit(review.get("reviewer_login"))}'
+                              f' · {review.get("reviewed_at")}', '', text_block(review.get('reason'))])
+        lines.append('')
+    return lines if rows else []
+
+
 def document(args):
     base, loopback = arena_base(args.arena_url)
     board = arena_get(base, '/api/board')
@@ -234,7 +272,7 @@ def document(args):
             row['id'] != args.ticket or row.get('sample_editor') for row in revisions):
         raise ExportError('The exact persisted ticket revision could not be verified.')
     byline = credit(ticket.get('author_login'))
-    # Everyone whose proposal, draft, edit, approval or comment is in this record.
+    # Everyone whose proposal, draft, edit, approval, comment, checkpoint work or verdict is in this record.
     args.contributors = [ticket.get('author_login'), *(row.get('editor_login') for row in revisions),
                          *((row.get('approval') or {}).get('approver_login') for row in revisions)]
     snapshots = [
@@ -279,6 +317,7 @@ def document(args):
             if row.get('edited_at'):
                 lines.append(f'  Last edited: {row["edited_at"]}')
             lines.extend(['', text_block(row['text']), ''])
+    lines.extend(checkpoint_work(args, base))
     submission_key = '-'
     if args.worker_id:
         records, submission_key = submission(args, base)
