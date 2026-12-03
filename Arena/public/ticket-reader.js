@@ -1,5 +1,5 @@
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=2";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=9";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=10";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=9";
 
 export function ticketTarget(hash = location.hash) {

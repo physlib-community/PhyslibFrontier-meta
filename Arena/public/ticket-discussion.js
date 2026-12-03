@@ -105,6 +105,8 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
         ticketAction = `<span class="proposal-draft-note">${message}</span>`;
       }
     }
+    // Signed out, the composer is shown greyed out with the sign-in step beside its button.
+    const signedOut = typeof document !== "undefined" && document.documentElement.hasAttribute("data-signed-out");
     return `<div class="goal-details" id="details-${id}">
       <section class="directions" aria-labelledby="discussion-${id}">
         <header class="discussion-heading">
@@ -116,8 +118,9 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
           ${commentThreads(goal.directions).map(row => commentRow(row, { id, revision: goal.revision, reply, readOnly, editingDirection })).join("")}
         </ul>
         <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
-          <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly ? " disabled" : ""}>${escape(draft?.text)}</textarea>
-          <button class="button button--blue-dark" type="submit"${readOnly ? " disabled" : ""}>Comment</button>
+          <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly || signedOut ? " disabled" : ""}>${escape(draft?.text)}</textarea>
+          ${signedOut && !readOnly ? '<p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button><br>to comment.</p>' : ""}
+          <button class="button button--blue-dark" type="submit"${readOnly || signedOut ? " disabled" : ""}>Comment</button>
         </form>
       </section>
     </div>`;

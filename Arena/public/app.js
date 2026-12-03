@@ -4,7 +4,7 @@ import { createActivityTicketPicker } from "./issue-picker.js?v=31";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=25";
 import { initGlobe } from "./globe.js?v=18";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=38";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=39";
 import { observeTicketMath } from "./ticket-math.js?v=2";
 import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=35";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
@@ -441,11 +441,9 @@ function openDraft(sourceId, comment) {
   for (const child of proposalForm.children) {
     if (!child.matches(".proposal-actions, #proposal-status")) child.inert = locked;
   }
-  if (locked) {
-    submit.textContent = "Sign in with GitHub to propose";
-    proposalStatus.textContent = "You need to sign in with GitHub before you can propose a ticket.";
-    proposalStatus.hidden = false;
-  }
+  // The button stays greyed out, with the sign-in step named beside it.
+  if (locked) submit.disabled = true;
+  document.querySelector("#proposal-sign-in").hidden = !locked;
   if (followUp) {
     const goal = goals.find((entry) => entry.source_id === sourceId);
     const field = followUpMetadata.querySelector('[name="category"]');
@@ -1059,6 +1057,8 @@ function setAccess(next) {
   const wasReadOnly = readOnly();
   const couldWrite = access.allowed;
   access = next;
+  // Forms that need an account are shown greyed out, with the sign-in step beside their button.
+  document.documentElement.toggleAttribute("data-signed-out", !access.allowed && Boolean(access.required && access.sign_in));
   if (prototypeWarning) prototypeWarning.hidden = !access.sample_data;
   if (homeVariant === "proof") {
     const figure = splash.querySelector(".splash-proof");
@@ -1619,11 +1619,6 @@ document.addEventListener("submit", async (event) => {
     event.preventDefault();
     searchTaskSources();
     return;
-  }
-  if (form === proposalForm && form.hasAttribute("data-locked")) {
-    event.preventDefault();
-    proposal.close();
-    return askForAccess();
   }
   if (form === proposalForm && followUp) {
     event.preventDefault();
