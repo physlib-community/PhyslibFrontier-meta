@@ -31,7 +31,7 @@ export function RoadmapInspector({ entry, counts }: {
       {included.map(source => <div key={source}>
         <dt>{source}{entry ? " Declarations" : ""}</dt><dd>{number.format(counts[source])}</dd>
       </div>)}
-      {counts.PhyslibFrontier > 0 && <div><dt>Frontier Checkpoints</dt><dd>{number.format(counts.PhyslibFrontier)}</dd></div>}
+      {counts.PhyslibFrontier > 0 && <div><dt>PhyslibFrontier Checkpoints</dt><dd>{number.format(counts.PhyslibFrontier)}</dd></div>}
       {counts.UnformalizedClaims > 0 && <div><dt>Unformalized</dt><dd>{number.format(counts.UnformalizedClaims)}</dd></div>}
     </dl>
   </section>;

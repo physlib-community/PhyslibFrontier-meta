@@ -3,7 +3,7 @@
 export const SOURCES = ["Physlib", "PhyslibAlpha", "PhyslibFrontier", "UnformalizedClaims"] as const;
 export type Source = (typeof SOURCES)[number];
 export const LABELS: Record<Source, string> = {
-  Physlib: "Physlib", PhyslibAlpha: "PhyslibAlpha", PhyslibFrontier: "Frontier", UnformalizedClaims: "Unformalized",
+  Physlib: "Physlib", PhyslibAlpha: "PhyslibAlpha", PhyslibFrontier: "PhyslibFrontier", UnformalizedClaims: "Unformalized",
 };
 
 export type Destination = { source: Source; href: string; label?: string };
