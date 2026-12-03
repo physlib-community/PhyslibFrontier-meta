@@ -6,9 +6,9 @@ import { initGlobe } from "./globe.js?v=29";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=45";
 import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=39";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=42";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=12";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=13";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -639,6 +639,13 @@ function rank(items) {
   return [...items].sort((first, second) => second.votes - first.votes);
 }
 
+// The order agents are offered queued tickets in, and so what "Pick for me" picks: the most upvoted first, and among
+// equals the ticket furthest along, so started work is finished before new work is opened.
+function pickOrder(tickets) {
+  const accepted = goal => ticketCheckpoints(goal).filter(step => step.state === "accepted").length;
+  return [...tickets].sort((first, second) => second.votes - first.votes || accepted(second) - accepted(first));
+}
+
 function voteControls(item, kind) {
   const name = item.title;
   const vote = item.vote ?? (item.voted ? 1 : 0);
@@ -738,7 +745,7 @@ function renderQueue(groups = queueGroups()) {
   const loading = goalFeedState === "loading" || workerFeedState === "loading";
   const upstreamReady = githubAssignmentState === "ready" || !groups.claimed.some((goal) => isGithubIssue(goal.source_id)) &&
     !groups.waiting.some((goal) => isGithubIssue(goal.source_id));
-  const claimable = ready ? rank([...groups.waiting, ...groups.claimed]).filter(available) : [];
+  const claimable = ready ? pickOrder([...groups.waiting, ...groups.claimed].filter(available)) : [];
   const chosen = claimable.find((goal) => goal.id === openGoal) ?? claimable[0];
   const claimFromGoal = (goal) => {
     const pr = githubIssuePanel.activePR(goal.source_id);
