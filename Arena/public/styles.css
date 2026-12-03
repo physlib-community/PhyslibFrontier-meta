@@ -603,7 +603,9 @@ html::-webkit-scrollbar { display: none; }
 #workers li { border-top: 1px solid transparent; }
 #workers li + li { border-color: var(--border); }
 .agent-queue .queue-copy { border-radius: 0 0 var(--card-radius) var(--card-radius); grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; border-top: 1px solid var(--border); }
-.agent-queue .issue-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+/* The card is narrow: the helper text takes the full width and the button sits under it. */
+.agent-queue .issue-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.agent-queue .issue-copy .button { justify-self: stretch; }
 .agent-queue .issue-copy p { margin: 0; font-size: var(--text-xs); line-height: 1.4; text-wrap: wrap; }
 
 /* ==== Ticket reader: layout, stages, prompt, roadmap ==== */
