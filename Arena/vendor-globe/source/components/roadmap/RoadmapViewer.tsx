@@ -682,7 +682,7 @@ function InteractiveMap({ data, references, additions, future, dates }: {
       </div>
       <RoadmapSidebar/>
     </div>
-    <div className={styles.caption}><span className={styles.legend}><span><i className={styles.asterisk}>✳︎</i> Definition</span><span><i className={styles.solid}/> Lemma or Theorem</span><span><i className={styles.hollow}/> Checkpoint Not Yet Accepted</span><AreaWeightInfo/></span>
+    <div className={styles.caption}><span className={styles.legend}><span><i className={styles.asterisk}>✳︎</i> Definition</span><span><i className={styles.solid}/> Lemma or Theorem</span><span><i className={styles.hollow}/> Unformalized</span><AreaWeightInfo/></span>
       <span className={styles.paperView}>formal twin of <a href="https://paperview.org/">PaperView <span aria-hidden="true">↗</span></a></span>
     </div>
   </div>;
