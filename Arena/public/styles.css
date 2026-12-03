@@ -342,7 +342,7 @@ html::-webkit-scrollbar { display: none; }
   padding: 0;
   list-style: none;
 }
-#about .ticket-stages { gap: 0; }
+#about .ticket-stages { gap: 0; grid-auto-rows: 1fr; } /* equal steps, whatever the length of their text */
 #about .ticket-stages li {
   align-items: flex-start;
   gap: .875rem;
@@ -1064,3 +1064,5 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 .direction-compose:has(.sign-in-note) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .direction-compose:has(.sign-in-note) textarea { grid-column: 1 / -1; opacity: .45; }
 .direction-compose p.sign-in-note { margin: 0; font-size: var(--text-xs); }
+button.ticket-history-link { padding: 0; border: 0; background: none; cursor: pointer; }
+.ticket-actions .ticket-history-link:is(:hover, :focus-visible) { opacity: 1; }

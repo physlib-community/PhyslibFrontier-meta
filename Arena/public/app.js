@@ -1,14 +1,14 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=11";
 import { createActivityTicketPicker } from "./issue-picker.js?v=31";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=25";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=26";
 import { initGlobe } from "./globe.js?v=18";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=41";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=42";
 import { observeTicketMath } from "./ticket-math.js?v=2";
 import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=35";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=10";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=11";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");

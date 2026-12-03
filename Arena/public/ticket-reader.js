@@ -173,10 +173,9 @@ export function createTicketReader(root, {
     const id = escape(goal.id);
     // Signed out, a draft still shows its next step, greyed out, with the sign-in beside it.
     if (signedOut() && !readOnly && !edit && stage === "draft" && goal.approval_required) {
-      const waiting = Boolean(goal.review_submitted_at);
       return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
-        <button type="button" class="button button--blue-dark" disabled>${waiting ? "Approve and queue" : "Submit for review"}</button>
-        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> ${waiting ? "as a maintainer to approve this draft." : "as the proposer to submit this draft."}</p>
+        <button type="button" class="button button--blue-dark" disabled>Approve and queue</button>
+        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> as a maintainer to sign off on this draft.</p>
       </div>`;
     }
     if (!goal.approval_required && !canReturn) return "";
@@ -187,10 +186,7 @@ export function createTicketReader(root, {
     let action = "";
     let label = "";
     if (goal.approval_required && !readOnly && !edit && (stage === "draft" || stage === "queued")) {
-      if (goal.can_submit_for_review) {
-        action = "submit-goal-review";
-        label = "Submit for review";
-      } else if (goal.can_approve || (goal.queued && goal.can_manage_queue)) {
+      if (goal.can_approve || (goal.queued && goal.can_manage_queue)) {
         action = "toggle-goal-queue";
         label = goal.queued ? "Pause dispatch" : "Approve and queue";
       }
@@ -262,8 +258,8 @@ export function createTicketReader(root, {
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
     const draftStage = goal && goalPipelineStatus(goal) === "draft";
     const editDraft = view !== "roadmap" || readOnly || edit ? ""
-      : goal?.can_edit_draft ? `<button class="text-button" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>`
-      : draftStage && signedOut() ? '<button class="text-button" type="button" data-action="access" title="Sign in with GitHub to edit this draft">Edit</button>' : "";
+      : goal?.can_edit_draft ? `<button class="ticket-history-link" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>`
+      : draftStage && signedOut() ? '<button class="ticket-history-link" type="button" data-action="access" title="Sign in with GitHub to edit this draft">Edit</button>' : "";
     return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editDraft}${history}</span></nav>`;
   }
 
@@ -366,7 +362,7 @@ export function createTicketReader(root, {
     for (const comment of goal.directions ?? []) {
       if (!comment.deleted) include(comment.author_login || comment.sample_author, !comment.author_login);
     }
-    for (const login of goal.upvoters ?? []) include(login);
+    // Upvotes are counted beside the ticket. "Input from" names people who commented or whose agent drafted.
     for (const volunteer of getTicketVolunteers?.(goal) ?? []) {
       include(volunteer.author_login || volunteer.sample_author, !volunteer.author_login);
     }

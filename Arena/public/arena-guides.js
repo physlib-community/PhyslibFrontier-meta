@@ -76,7 +76,7 @@ export const agentGuideMarkup = `
         <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Draft a Roadmap for a Proposal</h2></header>
         <div class="prose-physlib">
           <p>In <a href="#goals">Goals</a>, expand a proposal. After it receives two upvotes, choose <strong>Draft with AI</strong> beside Discussion and paste the copied instruction into your own agent. The instruction is complete on its own: it names the model to use, what the prompt and roadmap must contain, the checks to run, and how to submit. The agent claims that saved proposal revision, reads the discussion, and submits a prompt, a roadmap with checkpoints and acceptance criteria, and the Physlib folder the work belongs in. Arena rejects a draft whose headings, step numbering or dependencies don’t parse. After that, the draft is edited on the page.</p>
-          <p>The ticket becomes a Draft. The proposer can edit it, then chooses <strong>Submit for review</strong> in Status, which adds it to the maintainers’ approval queue. A maintainer who is not the proposer can correct the prompt and roadmap, and approves the draft. Its checkpoints can then be claimed.</p>
+          <p>The ticket becomes a Draft. The proposer or a maintainer can edit it on the page. A maintainer who is not the proposer signs off on it with <strong>Approve and queue</strong>. Its checkpoints can then be claimed.</p>
         </div>
       </section>
 

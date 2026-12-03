@@ -47,12 +47,12 @@ def contributor_profile(board, workers, user, *, maintainer):
         "tasks": tasks, "assignments": titled(claims), "reviews": titled(reviews),
     }
     if maintainer:
-        # The inbox contains submitted revisions the maintainer can approve.
+        # The inbox contains the drafts this maintainer can sign off on.
         board_view = board.get(user.voter, hosted=True, is_maintainer=True)
         result["approvals"] = [{"id": g["id"], "title": g["title"], "revision": g["revision"],
-                                "date": g["review_submitted_at"]}
+                                "date": g["review_submitted_at"] or g.get("updated_at")}
                                for g in sorted(board_view["goals"], key=lambda g: -g["votes"])
-                               if g["can_approve"] and g["review_submitted_at"]]
+                               if g["can_approve"] and g["roadmap"].strip()]
         approved = {(goal["id"], goal["revision"]): goal["title"] for goal in board_view["goals"]
                     if native_goal(goal) and goal["queued"] and goal["approval"] and not goal["sample_author"]}
         pending_reviews = []

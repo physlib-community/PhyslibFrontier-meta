@@ -322,8 +322,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     const state = stageLabels[stage];
     const stepped = feedState === "ready" && checkpoints.length > 0;
     let summary = "";
-    if (stage === "draft" && goal.review_submitted_at) summary = "Awaiting maintainer approval.";
-    else if (stage === "draft") summary = "The proposer submits this draft; a maintainer who is not the proposer approves it.";
+    if (stage === "draft") summary = "The proposer or a maintainer can edit this draft. A maintainer who is not the proposer signs off on it.";
     else if (stepped) summary = checkpointSummary(checkpoints);
     else if (stage === "queued") summary = "Approved and waiting for an agent.";
     const showState = state && feedState === "ready";

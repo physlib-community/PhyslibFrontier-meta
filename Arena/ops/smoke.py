@@ -272,12 +272,10 @@ def exercise_hosted(base, sessions, frontend, scratch):
     scope = {"goal_id": goal_id, "revision": 3}
     queue = {**draft, "queued": True}
     call("/api/workers/invite", scope, person="worker", status=409)
-    require(call("/api/profile", person="approver")["approvals"] == [], "Unsubmitted draft appeared in approvals.")
-    call("/api/goals/submit-for-review", draft, person="drafter", status=403)
-    call("/api/goals/submit-for-review", draft, person=proposer)
+    # A draft needs no submission step: it is in a maintainer's sign-off list as soon as it exists.
     approvals = call("/api/profile", person="approver")["approvals"]
     require([(entry["id"], entry["revision"]) for entry in approvals] == [(goal_id, 3)],
-            "Profile did not show the submitted draft at its saved revision.")
+            "Profile did not show the draft at its saved revision.")
     call("/api/goals/queue", queue, person=proposer, status=403)
     call("/api/goals/queue", {**queue, "revision": 2}, person="approver", status=409)
     call("/api/goals/queue", queue, person="approver")

@@ -184,11 +184,10 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
             moderator = request("/api/profile", cookie=maintainer)[1]
             self.assertEqual(moderator["role"], "Maintainer")
-            self.assertEqual(moderator["approvals"], [])
+            # A draft needs no submission step: a maintainer who is not its author can sign off at once.
+            self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
             self.assertEqual(moderator["pending_reviews"], [])
             self.assertEqual(moderator["tasks"], [])
-            status, response = request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)
-            self.assertEqual(status, 200, response)
             self.assertEqual(request("/api/profile", cookie=author)[1]["approvals"], [])
             moderator = request("/api/profile", cookie=maintainer)[1]
             self.assertEqual([row["id"] for row in moderator["approvals"]], [goal_id])
