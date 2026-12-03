@@ -326,19 +326,18 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     else if (stepped) summary = checkpointSummary(checkpoints);
     else if (stage === "queued") summary = "Approved and waiting for an agent.";
     const showState = state && feedState === "ready";
-    const approver = approval?.approver_login ? githubProfile(approval.approver_login) : "";
-    const contextHtml = showState || approver ? `<div class="history-entry result-context">${showState ? `<span class="site-tag site-tag-accent ticket-state">${state}</span>` : ""}${summary && showState ? `<span>${summary}</span>` : ""}${approver ? `<span class="history-entry">Approved by ${approver}</span>` : ""}</div>` : "";
+    const contextHtml = showState ? `<div class="history-entry result-context">${showState ? `<span class="site-tag site-tag-accent ticket-state">${state}</span>` : ""}${summary && showState ? `<span>${summary}</span>` : ""}</div>` : "";
     if (rendered.get(context) !== contextHtml) {
       context.innerHTML = contextHtml;
       rendered.set(context, contextHtml);
     }
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
-${log.length ? `<details class="result-activity" open>
-        <summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Activity · ${log.length} ${log.length === 1 ? "event" : "events"}</summary><ul class="result-log" aria-label="Activity log">${log.map(logRow).join("")}</ul>
-      </details>` : ""}
-      ${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="result-meta checkpoint-guide">Agents claim one numbered checkpoint at a time. Use Volunteer your agent on an Available checkpoint to copy its handoff; your agent claims the checkpoint and submits the evidence.</p>` : ""}
+${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="result-meta checkpoint-guide">Agents claim one numbered checkpoint at a time. Use Volunteer your agent on an Available checkpoint to copy its handoff; your agent claims the checkpoint and submits the evidence.</p>` : ""}
       ${stepped ? checkpointRows(goal, checkpoints, workers, readOnly) : ""}
-      ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}`;
+      ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
+      ${log.length ? `<details class="result-activity" open>
+        <summary class="site-disclosure">Activity · ${log.length} ${log.length === 1 ? "event" : "events"}<svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></summary><ul class="result-log" aria-label="Activity log">${log.map(logRow).join("")}</ul>
+      </details>` : ""}`;
     if (rendered.get(region) === html) return;
     const focused = document.activeElement;
     const activityOpen = region.querySelector(".result-activity")?.open;
@@ -363,11 +362,17 @@ ${log.length ? `<details class="result-activity" open>
     if (!actions) return;
     const id = escape(goal.id);
     const upvoted = goal.vote === 1 || goal.voted;
+    const signedOut = typeof document !== "undefined" && document.documentElement.hasAttribute("data-signed-out");
     const markup = [
       canVolunteer ? `<button type="button" class="button button--blue-dark" id="volunteer-${id}" data-action="volunteer-agent" data-id="${id}">Volunteer your agent</button>` : "",
       stage === "proposal" && !readOnly ? `<button type="button" class="button" id="proposal-upvote-${id}" data-action="vote" data-kind="goal" data-id="${id}" data-vote-value="1" aria-pressed="${Boolean(upvoted)}">Upvote <span>${escape(goal.upvotes)}</span></button>` : "",
       // Upvoting a ticket says the question is worth asking. Endorsing says this roadmap is the way to answer it.
-      stage === "draft" && goal.roadmap?.trim() && !readOnly ? `<button type="button" class="button" id="roadmap-endorse-${id}" data-action="vote" data-kind="roadmap" data-id="${id}@${escape(goal.revision)}" data-vote-value="1" aria-pressed="${Boolean(goal.roadmap_endorsed)}" title="Say this roadmap is the right plan. An edit to the roadmap starts the count again.">Endorse roadmap <span>${escape(goal.roadmap_endorsements ?? 0)}</span></button>` : "",
+      // A maintainer who can approve sees "Approve and queue" in the ticket instead of this button.
+      stage === "draft" && goal.roadmap?.trim() && !readOnly && goal.can_approve
+        ? `<p class="sign-in-note">${escape(goal.roadmap_endorsements ?? 0)} ${goal.roadmap_endorsements === 1 ? "person has" : "people have"} endorsed this roadmap.</p>` : "",
+      stage === "draft" && goal.roadmap?.trim() && !readOnly && !goal.can_approve && signedOut
+        ? `<button type="button" class="button" disabled>Endorse roadmap <span>${escape(goal.roadmap_endorsements ?? 0)}</span></button><p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> to endorse this roadmap.</p>` : "",
+      stage === "draft" && goal.roadmap?.trim() && !readOnly && !goal.can_approve && !signedOut ? `<button type="button" class="button" id="roadmap-endorse-${id}" data-action="vote" data-kind="roadmap" data-id="${id}@${escape(goal.revision)}" data-vote-value="1" aria-pressed="${Boolean(goal.roadmap_endorsed)}" title="Say this roadmap is the right plan. An edit to the roadmap starts the count again.">Endorse roadmap <span>${escape(goal.roadmap_endorsements ?? 0)}</span></button>` : "",
       stage === "draft" && !goal.approval_required && goal.can_manage_queue && !readOnly
         ? `<button type="button" class="button button--blue-dark" data-action="toggle-goal-queue" data-id="${id}" data-revision="${goal.revision}" data-queued="true">Queue</button>` : "",
     ].join("");

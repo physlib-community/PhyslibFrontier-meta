@@ -1,12 +1,12 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=12";
 import { createActivityTicketPicker } from "./issue-picker.js?v=32";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=29";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=31";
 import { initGlobe } from "./globe.js?v=29";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=44";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=45";
 import { observeTicketMath } from "./ticket-math.js?v=2";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=37";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=38";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
 import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=12";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";

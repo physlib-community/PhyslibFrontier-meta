@@ -712,6 +712,9 @@ html::-webkit-scrollbar { display: none; }
 .checkpoint-note a { color: var(--muted); white-space: nowrap; }
 .checkpoint-note a:is(:hover, :focus-visible) { color: var(--accent); }
   color: var(--muted); font-size: var(--text-xs); }
+/* With nothing after the list, the section's own rule closes it. */
+.checkpoint-list:last-child { margin-bottom: 0; }
+.checkpoint-list:last-child .checkpoint-row:last-child { border-bottom: 0; }
 .checkpoint-row:is([data-state="blocked"], [data-state="accepted"]) h3 { font-weight: 450; }
 .checkpoint-row[data-state="blocked"] :is(h3, .checkpoint-number) { color: var(--muted); }
 .checkpoint-row .result-artifacts { margin-block: .625rem .125rem; }
@@ -1048,7 +1051,7 @@ dialog input, dialog textarea, dialog select { display: block; width: 100%; marg
 /* A name with its avatar sits on the text baseline of the sentence around it; the avatar centres on the name. */
 .arena-profile :is(img, svg, .identicon) { align-self: center; }
 /* Activity is a quiet dropdown inside Status, not a panel of its own. */
-.result-activity { margin-block: .25rem .75rem; }
+.result-activity { margin-block: 1rem .25rem; }
 .result-activity summary { color: var(--muted); font-size: var(--text-xs); }
 .ticket-results .result-activity .result-log { margin: .5rem 0 0; padding: 0; border: 0; border-radius: 0; }
 .ticket-results .result-activity .result-log > li { padding-inline: 0; }

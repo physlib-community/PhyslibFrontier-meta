@@ -1,5 +1,5 @@
 import { enhanceAgentChoice } from "./agent-choice.js?v=7";
-import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=37";
+import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=38";
 
 function publicHandoff(ticket, checkpoint) {
   const url = revisionBriefURL(ticket, checkpoint);

@@ -19,6 +19,8 @@ Send both to the handoff's `/api/goals/draft-agent` URL as a POST with `Content-
 
 Arena checks the draft against this schema and refuses one that breaks it.
 
+In every field, write mathematics as LaTeX between dollar signs, for example `$\alpha(t) = \alpha e^{-i\omega t}$`. The site renders it.
+
 | Field | Rule |
 | --- | --- |
 | `description` | One paragraph, 120 to 600 characters, no line break. Plain sentences: no heading, list, label such as `Scope:`, backtick, file name or Lean code, and none of the words checkpoint, roadmap and sorry. |

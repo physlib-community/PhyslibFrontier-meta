@@ -36,7 +36,7 @@ test("the current artifact leads its submission and retains independent review",
   assert.match(html, /<li class="contributor result-artifact">\s*<svg[^>]+>/);
   assert.match(html, /<a class="contributor-task" href="https:\/\/physics\.example\/work\/Wilson%20line\.lean\?raw=1"[^>]+>Wilson line\.lean<\/a>/);
   assert.match(html, /Claimed by contributor/);
-  assert.match(html, /ticket-state">In progress<\/span>.*Approved by editor/s);
+  assert.match(html, /ticket-state">In progress<\/span>.*result-artifacts.*Approved for the queue<\/strong><span>editor/s);
   assert.match(html, /Agent agent/);
   assert.match(html, /In review/);
   assert.match(html, /value="accept"/);

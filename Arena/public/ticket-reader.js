@@ -171,13 +171,6 @@ export function createTicketReader(root, {
     const stage = goalPipelineStatus(goal);
     const canReturn = !readOnly && !edit && stage === "draft" && goal.can_return_to_proposal;
     const id = escape(goal.id);
-    // Signed out, a draft still shows its next step, greyed out, with the sign-in beside it.
-    if (signedOut() && !readOnly && !edit && stage === "draft" && goal.approval_required) {
-      return `<div class="goal-brief-action" id="review-${id}" data-ticket-review tabindex="-1" role="group" aria-label="Ticket review">
-        <button type="button" class="button button--blue-dark" disabled>Approve and queue</button>
-        <p class="sign-in-note"><button type="button" class="text-button" data-action="access">Sign in with GitHub</button> as a maintainer to approve this draft.</p>
-      </div>`;
-    }
     if (!goal.approval_required && !canReturn) return "";
     const revision = escape(goal.revision);
     const approval = goal.approval?.revision === goal.revision ? goal.approval : null;
