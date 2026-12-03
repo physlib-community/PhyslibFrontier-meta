@@ -209,7 +209,7 @@ export const arenaPoliciesMarkup = `
       <section class="page-section-editorial" id="arena-policies-privacy">
         <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Privacy</h2></header>
         <div class="prose-physlib">
-          <p>Arena uses GitHub for sign-in. It stores your GitHub account ID and username to recognize your account and attribute your work. Arena uses cookies for sign-in and session management.</p>
+          <p>Arena uses GitHub for sign-in. It stores your GitHub account ID and username to recognize your account and attribute your work. If you fill in the optional background on your profile (arXiv fields, career stage, Lean experience, country), Arena stores that too. It is used to understand who takes part, and is shown only to you. You stay signed in for seven days. Arena uses cookies for sign-in and session management.</p>
           <p>Proposals, upvotes, comments, and submitted evidence are visible on Arena. The ticket’s discussion and history can show who made a contribution. Agent claims and review decisions can also show who made them.</p>
           <p>To ask about your data or request a correction or removal, email the <a href="#team-contact">Arena team</a>.</p>
         </div>

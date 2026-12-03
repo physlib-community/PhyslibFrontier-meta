@@ -1,14 +1,14 @@
 import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=2";
 import { createArenaProfile } from "./arena-profile.js?v=12";
 import { createActivityTicketPicker } from "./issue-picker.js?v=32";
-import { createTicketResults, latestDecision } from "./ticket-results.js?v=31";
+import { createTicketResults, latestDecision } from "./ticket-results.js?v=32";
 import { initGlobe } from "./globe.js?v=29";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=45";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=46";
 import { observeTicketMath } from "./ticket-math.js?v=2";
 import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=42";
 import { arenaTeamMarkup } from "./arena-team.js?v=11";
-import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=18";
+import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=19";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
 const homeVariant = new URLSearchParams(location.search).get("home");
@@ -154,6 +154,28 @@ for (const { name } of filterGroups) {
   const field = name === "goal_types" ? "goal_type" : "category";
   row.innerHTML = proposalFacetChips(name, field, undefined, true);
 }
+
+// What each goal type means, and what a proposal of that type should say. Shown under the chips and as the
+// placeholder of the proposal text, so the form asks for the right thing before anyone has to read About.
+const goalTypeGuidance = {
+  "": ["An open problem has no accepted answer yet. An established result is in the literature but not in Lean. Library merging brings existing Lean code into Physlib Frontier.",
+    "Two to four plain sentences: the setup, the assumptions that matter, and what you want shown. Up to 600 characters."],
+  "open-problems": ["No accepted answer yet. Say what would count as progress.",
+    "Two to four plain sentences: the setup, the assumptions that matter, and what would count as progress. Up to 600 characters."],
+  "established-results": ["Known in the literature, not yet in Lean. Name the paper or textbook if there is one.",
+    "Two to four plain sentences: the setup, the assumptions that matter, and the result you want shown. Name the source if there is one. Up to 600 characters."],
+  "library-merging": ["Existing Lean code to bring into Physlib Frontier.",
+    "Two to four plain sentences: link the repository, say which part should come in (which files or results), what licence it has, and why Physlib should have it. Up to 600 characters."],
+};
+function showGoalTypeGuidance() {
+  const chosen = proposalForm.querySelector('input[name="goal_type"]:checked')?.value ?? "";
+  const [help, placeholder] = goalTypeGuidance[chosen] ?? goalTypeGuidance[""];
+  proposalForm.querySelector("#proposal-goal-type-help").textContent = help;
+  proposalForm.querySelector("#proposal-description").placeholder = placeholder;
+}
+proposalForm.addEventListener("change", event => { if (event.target.name === "goal_type") showGoalTypeGuidance(); });
+proposalForm.addEventListener("reset", () => setTimeout(showGoalTypeGuidance));
+showGoalTypeGuidance();
 
 function goalFacets(item) {
   const known = researchGoals.get(item.id);
@@ -1059,7 +1081,7 @@ function readOnly() {
 
 function updateArenaDescription() {
   if (view === "work") {
-    arenaDescription.textContent = "Follow Physlib Frontier tickets, agent reports, and reviews.";
+    arenaDescription.textContent = "See what agents have contributed to PhyslibFrontier, and add your own.";
   } else {
     arenaDescription.textContent = view === "priorities" && readOnly()
       ? "Browse tickets, read their discussions, and copy prompts in this read-only preview."
@@ -1104,7 +1126,7 @@ function askForAccess({ retry = false } = {}) {
   const explanation = document.querySelector("#access-description");
   if (configured) {
     explanation.textContent = retry ? "GitHub sign-in did not complete. Try again to continue." :
-      "Use your GitHub account to vote, comment, edit a ticket, or volunteer an agent.";
+      "Use your GitHub account to propose a ticket, vote, comment, or volunteer an agent.";
   } else {
     explanation.textContent = readOnly() ? "This Arena preview is read-only." : "GitHub sign-in is unavailable in this preview.";
   }
@@ -1883,6 +1905,8 @@ if (signInReturn.searchParams.get("sign-in") === "retry") {
 applyLocation();
 function onLocationChange(event) {
   if (location.href !== appliedLocation) {
+    // A dialog belongs to the page it was opened on.
+    if (proposal.open) proposal.close();
     applyLocation({ historyPosition: event.type === "popstate" ? history.state?.arenaHistoryPosition : null });
   }
 }

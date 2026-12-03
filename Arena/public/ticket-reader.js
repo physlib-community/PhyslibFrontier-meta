@@ -151,7 +151,6 @@ export function createTicketReader(root, {
     return `${author}${time}`;
   }
 
-  const signedOut = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-signed-out");
 
   function ticketProgress(goal) {
     const stage = goalPipelineStatus(goal);
@@ -248,10 +247,9 @@ export function createTicketReader(root, {
       : '<a href="#goals" data-back-to-goals><span aria-hidden="true">←</span> Back to Goals</a>';
     const history = goal && !issue && !onHistoryList
       ? `<a class="ticket-history-link" href="#history/${encodeURIComponent(goal.id)}">View History</a>` : "";
-    const draftStage = goal && goalPipelineStatus(goal) === "draft";
     const editDraft = view !== "roadmap" || readOnly || edit ? ""
       : goal?.can_edit_draft ? `<button class="ticket-history-link" type="button" data-action="edit-ticket" data-id="${escape(goal.id)}">Edit</button>`
-      : draftStage && signedOut() ? '<button class="ticket-history-link" type="button" data-action="access" title="Sign in with GitHub to edit this draft">Edit</button>' : "";
+      : "";
     return `<nav class="ticket-actions" aria-label="Ticket actions">${back}<span class="prompt-tools">${editDraft}${history}</span></nav>`;
   }
 

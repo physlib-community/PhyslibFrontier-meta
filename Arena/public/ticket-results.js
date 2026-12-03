@@ -153,8 +153,12 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       return `${text} ${vote > 0 ? "passed" : vote < 0 ? "failed" : "pending"}`;
     }).join(" · ");
     const text = `Lean change ${escape(change.number)}: ${state.toLowerCase()}`;
-    return `<span class="change-review" data-review="${tone}" title="${escape(votes)}">${href
-      ? `<a href="${escape(href)}" target="_blank" rel="noopener">${text} ↗</a>` : text}</span>`;
+    // The votes and the files are written out, not left to a tooltip: this is what the maintainer is judging.
+    const files = (change.evidence_files ?? []).map(file => `<code>${escape(file.split("/").slice(2).join("/") || file)}</code>`);
+    return `<span class="change-review" data-review="${tone}">${href
+      ? `<a href="${escape(href)}" target="_blank" rel="noopener">${text} ↗</a>` : text}</span>
+      <p class="result-meta change-votes">${escape(votes)}</p>
+      ${files.length ? `<p class="result-meta change-files">Evidence files: ${files.join(", ")}</p>` : ""}`;
   }
 
   function submission(goal, worker, readOnly, canReview = false, showState = true) {

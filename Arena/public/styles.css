@@ -1093,3 +1093,6 @@ button.ticket-history-link { padding: 0; border: 0; background: none; cursor: po
 .diagram-key::before { content: ""; width: .8rem; height: .8rem; border-radius: 3px; border: 1px solid; }
 .diagram-key--code::before { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
 .diagram-key--trusted::before { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.proposal-help { margin: .5rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+.change-votes, .change-files { margin: .25rem 0 0; }
+.change-files code { font-size: inherit; }
