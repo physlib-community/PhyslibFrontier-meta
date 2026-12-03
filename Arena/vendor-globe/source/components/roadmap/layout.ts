@@ -82,7 +82,6 @@ export function arcSubject(name: string, width: number) {
   return subjectLabels(name).find(label => subjectWidth(label) <= width);
 }
 const TAU = 2 * Math.PI;
-const FRONTIER_SCALE = 12;
 export function declarationVisible(d: Declaration, visible: Set<Source>) {
   return visible.has(d.source) && (d.source !== "UnformalizedClaims" || visible.has(d.library ?? "Physlib"));
 }
@@ -94,8 +93,7 @@ function entries(node: TreeNode, visible: Set<Source>): Entry[] {
   const moduleLinks = node.moduleLinks?.filter(link => visible.has(link.source));
   const file: Entry[] = decls.length || moduleLinks?.length ? [{
     node: { ...node, moduleLinks }, kind: node.todoGroup ? "todos" : "file", children: [], decls,
-    // A Frontier goal has a handful of checkpoints beside thousands of declarations, so it is drawn larger than its count.
-    results: decls.length, weight: decls.length * (node.frontierHref ? FRONTIER_SCALE : 1), mapped: false,
+    results: decls.length, weight: decls.length, mapped: false,
     todoLibraries: [...new Set(decls.filter(d => d.source === "UnformalizedClaims").map(d => d.library ?? "Physlib"))],
     sources: Array.from(new Set([...decls.map(d => d.source), ...(moduleLinks ?? []).map(link => link.source)])),
   }] : [];
@@ -174,8 +172,7 @@ export function dotGrid(decls: Declaration[], s: Sector, field = s) {
     const end = Math.floor((row + 1) * decls.length / rows);
     const columns = end - start;
     const ring = s.inner + (row + .5) / rows * height;
-    // Checkpoint marks stay near the size of the declaration marks around them.
-    const radius = Number(Math.min(decls[start]?.source === "PhyslibFrontier" ? 2 : 4.8, height / rows / 3.2, (s.end - s.start) * ring / columns / 3.2).toFixed(3));
+    const radius = Number(Math.min(4.8, height / rows / 3.2, (s.end - s.start) * ring / columns / 3.2).toFixed(3));
     for (let index = start; index < end; index++) {
       const column = index - start;
       const span = s.end - s.start;
