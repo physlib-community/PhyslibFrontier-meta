@@ -147,12 +147,19 @@ class RepositoryTests(unittest.TestCase):
             if '/branches/' in endpoint:
                 self.assertTrue(endpoint.endswith('pilot%2Ftickets'))
                 return {'name': 'pilot/tickets'}
+            if endpoint.startswith('users/'):
+                return {'id': 4242, 'login': endpoint[6:], 'type': 'User'}
             if method == 'GET':
                 self.assertTrue(missing)
                 return files.get(endpoint.split('?')[0])
             self.assertEqual(method, 'PUT')
             self.assertEqual(body.get('sha'), files.get(endpoint, {}).get('sha'))
             self.assertEqual(endpoint, 'repos/example/tickets/contents/' + path)
+            # Each verified contributor is a co-author of the commit, so GitHub credits the record to them.
+            credited = sorted({login for login in self.args.contributors if adapter.exportable(login)}, key=str.casefold)
+            self.assertTrue(credited)
+            self.assertEqual(body['message'].split('\n\n', 1)[1].splitlines(), [
+                f'Co-authored-by: {login} <4242+{login}@users.noreply.github.com>' for login in credited])
             self.assertEqual(body['branch'], 'pilot/tickets')
             self.assertIn(self.ticket, b64decode(body['content']).decode())
             content = {'encoding': 'base64', 'type': 'file', 'content': body['content'], 'sha': f'blob-{len(writes)}',

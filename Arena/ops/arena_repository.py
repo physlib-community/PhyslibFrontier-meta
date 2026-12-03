@@ -54,6 +54,22 @@ def credit(login):
     return 'No exportable account recorded'
 
 
+def exportable(login):
+    return isinstance(login, str) and bool(LOGIN.fullmatch(login)) and not FIXTURE.match(login)
+
+
+def coauthor_trailers(logins):
+    """One Co-authored-by line per verified contributor, so GitHub counts the record as their contribution."""
+    trailers = []
+    for login in sorted({login for login in logins if exportable(login)}, key=str.casefold):
+        # GitHub attributes a commit through the account's no-reply address, which needs its numeric ID.
+        account = github(f'users/{login}', missing=True)
+        if account and type(account.get('id')) is int and account.get('type') == 'User':
+            current = account['login']
+            trailers.append(f'Co-authored-by: {current} <{account["id"]}+{current}@users.noreply.github.com>')
+    return trailers
+
+
 def text_block(value):
     value = value or ''
     # Literal blocks keep ticket prose intact without creating GitHub mentions.
@@ -218,6 +234,9 @@ def document(args):
             row['id'] != args.ticket or row.get('sample_editor') for row in revisions):
         raise ExportError('The exact persisted ticket revision could not be verified.')
     byline = credit(ticket.get('author_login'))
+    # Everyone whose proposal, draft, edit, approval or comment is in this record.
+    args.contributors = [ticket.get('author_login'), *(row.get('editor_login') for row in revisions),
+                         *((row.get('approval') or {}).get('approver_login') for row in revisions)]
     snapshots = [
         {field: row.get(field) for field in REVISION_FIELDS} | {'editor_login': credit(row.get('editor_login'))}
         for row in revisions
@@ -247,6 +266,7 @@ def document(args):
             and (row.get('question_revision') is None or row['question_revision'] <= args.revision)
         ]
         comment_ids = {row['id'] for row in comments}
+        args.contributors.extend(row.get('author_login') for row in comments)
         for row in comments:
             lines.extend([f'- Comment `{row["id"]}` · {credit(row.get("author_login"))}'
                           f' · {row.get("created_at") or "Unrecorded date"}', ''])
@@ -287,19 +307,62 @@ def publish(args, path, body):
             raise ExportError('Include the previously exported discussion, submission and check when updating this record.')
         if old == body:
             return {'status': 'unchanged', 'url': current['html_url'], 'blob_sha': current['sha']}
-    payload = {'message': f'Export Arena ticket {args.ticket} revision {args.revision}',
+    message = f'Export Arena ticket {args.ticket} revision {args.revision}'
+    trailers = coauthor_trailers(args.contributors)
+    if trailers:
+        message += '\n\n' + '\n'.join(trailers)
+    payload = {'message': message,
                'branch': args.ticket_branch, 'content': b64encode(body.encode()).decode()}
     if current is not None:
         payload['sha'] = current['sha']
     result = github(endpoint, method='PUT', body=payload)
-    return {'status': 'published', 'url': result['content']['html_url'], 'commit_sha': result['commit']['sha']}
+    return {'status': 'published', 'url': result['content']['html_url'], 'commit_sha': result['commit']['sha'],
+            'credited': [line.split(' ')[1] for line in trailers]}
+
+
+def export_one(args, path):
+    body = document(args)
+    if args.apply:
+        return publish(args, path, body)
+    return {'status': 'dry-run', 'ticket_repo': args.ticket_repo, 'ticket_branch': args.ticket_branch,
+            'credit': sorted({login for login in args.contributors if exportable(login)}, key=str.casefold), 'body': body}
+
+
+def sync_all(args, parser):
+    """Export each native ticket once per saved revision. Safe to run again: unchanged records are left alone."""
+    if not REPO.fullmatch(args.ticket_repo) or not args.ticket_branch or args.ticket_branch.startswith('-'):
+        parser.error('Supply a destination branch and OWNER/REPO name.')
+    args.include_comments = True
+    try:
+        base, _ = arena_base(args.arena_url)
+        goals = arena_get(base, '/api/board')['goals']
+    except ExportError as error:
+        parser.exit(1, f'{error}\n')
+    results = []
+    for goal in goals:
+        if (goal.get('sample_author') or goal.get('source_id') or goal.get('source_workspace')
+                or goal.get('issue_number') or not TICKET.fullmatch(str(goal.get('id')))):
+            continue
+        args.ticket, args.revision = goal['id'], goal['revision']
+        path = f'arena-tickets/{args.ticket}/revision-{args.revision}.md'
+        try:
+            result = export_one(args, path)
+            result.pop('body', None)
+        except ExportError as error:
+            result = {'status': 'skipped', 'reason': str(error)}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            result = {'status': 'skipped', 'reason': 'Unexpected Arena or GitHub record.'}
+        results.append({'path': path, **result})
+    print(json.dumps(results, indent=2))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--arena-url', required=True, help='Credentialless Arena base URL, including any mount prefix')
-    parser.add_argument('--ticket', required=True)
-    parser.add_argument('--revision', required=True, type=int)
+    parser.add_argument('--ticket')
+    parser.add_argument('--revision', type=int)
+    parser.add_argument('--all', action='store_true',
+                        help='Export every native ticket at its current revision, with its discussion')
     parser.add_argument('--ticket-repo', required=True, metavar='OWNER/REPO')
     parser.add_argument('--ticket-branch', required=True, help='Existing branch that stores exported ticket records')
     parser.add_argument('--writer-repo', required=True, metavar='OWNER/REPO')
@@ -311,6 +374,12 @@ def main():
     mode.add_argument('--dry-run', action='store_true', help='Print the exact export without writing to GitHub')
     mode.add_argument('--apply', action='store_true', help='Write only the selected revision record to the ticket branch')
     args = parser.parse_args()
+    if args.all:
+        if args.ticket or args.revision or args.worker_id:
+            parser.error('Use --all without --ticket, --revision or --worker-id.')
+        return sync_all(args, parser)
+    if not args.ticket or args.revision is None:
+        parser.error('Supply --ticket and --revision, or --all.')
     if (not TICKET.fullmatch(args.ticket) or args.revision < 1
             or not REPO.fullmatch(args.ticket_repo) or not REPO.fullmatch(args.writer_repo)
             or not args.ticket_branch or args.ticket_branch.startswith('-')):
@@ -322,9 +391,7 @@ def main():
         parser.error('Use a persisted --worker-id and positive --writer-pr together to attach evidence and an optional check.')
     path = f'arena-tickets/{args.ticket}/revision-{args.revision}.md'
     try:
-        body = document(args)
-        result = publish(args, path, body) if args.apply else {
-            'status': 'dry-run', 'ticket_repo': args.ticket_repo, 'ticket_branch': args.ticket_branch, 'body': body}
+        result = export_one(args, path)
     except ExportError as error:
         parser.exit(1, f'{error}\n')
     except (ValueError, KeyError, TypeError, AttributeError):
