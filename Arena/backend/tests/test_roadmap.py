@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board import ARENA_DEMO_PROPOSAL_AUTHOR, Board, MAX_ROADMAP_CHARS, SCHEMA
+from drafting import DESCRIPTION, ROADMAP, agent_draft
 from server import goal_brief, make_handler
 
 
@@ -72,9 +73,11 @@ class RoadmapTests(unittest.TestCase):
         self.addCleanup(connection.close)
         cookie = ""
 
-        def request(path, payload=None, *, ensure_ascii=True):
+        def request(path, payload=None, *, ensure_ascii=True, token=None):
             nonlocal cookie
             headers = {"Cookie": cookie} if cookie else {}
+            if token is not None:
+                headers["Authorization"] = f"Bearer {token}"
             if public_origin:
                 headers["Origin"] = public_origin
             if payload is None:
@@ -100,12 +103,11 @@ class RoadmapTests(unittest.TestCase):
         goal_id = created["created"]
         for supporter in ("first-reader", "second-reader"):
             board.vote(supporter, "goal", goal_id, 1)
-        draft = {"id": goal_id, "revision": 1, "description": "Edited prompt", "roadmap": "  First step\nSecond step  "}
-        status, response = request("/api/goals/draft", draft)
+        status, response = agent_draft(request, goal_id, 1, roadmap=f"  {ROADMAP}  ")
         self.assertEqual(status, 200, response)
-        saved, = response["goals"]
-        self.assertEqual(saved["roadmap"], "First step\nSecond step")
-        self.assertIn("Draft roadmap\nFirst step\nSecond step", saved["brief"])
+        saved, = request("/api/board")[1]["goals"]
+        self.assertEqual((saved["description"], saved["roadmap"]), (DESCRIPTION, ROADMAP))
+        self.assertIn("Draft roadmap\n" + ROADMAP, saved["brief"])
 
         edit = {**fields, "id": goal_id, "revision": 2, "description": "Prompt edited by an older client"}
         status, response = request("/api/goals/edit", edit)
@@ -119,7 +121,7 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(status, 200, response)
         status, invitation = request("/api/workers/invite", {"goal_id": goal_id, "revision": 4})
         self.assertEqual(status, 201, invitation)
-        self.assertIn("Draft roadmap\nFirst step\nSecond step", invitation["brief"])
+        self.assertIn("Draft roadmap\n" + ROADMAP, invitation["brief"])
         status, brief = request(f"/briefs/{goal_id}.txt")
         self.assertEqual(status, 200)
         self.assertEqual(brief, invitation["brief"])
@@ -223,18 +225,14 @@ class RoadmapTests(unittest.TestCase):
         status, created = request("/api/goals", {**fields, "roadmap": roadmap}, ensure_ascii=False)
         self.assertEqual(status, 200, created.get("error"))
         self.assertEqual(board.revisions(created["created"])[0]["roadmap"], roadmap)
-        goal_id = request("/api/goals", fields)[1]["created"]
-        for supporter in ("first-reader", "second-reader"):
-            board.vote(supporter, "goal", goal_id, 1)
         boundary = "🌌" * MAX_ROADMAP_CHARS
-        long_text = "🌌" * 600
-        draft = {"id": goal_id, "revision": 1, "description": long_text}
-        status, response = request("/api/goals/draft", {**draft, "roadmap": boundary + "λ"})
+        ticket = {**fields, "description": "🌌" * 600}
+        status, response = request("/api/goals", {**ticket, "roadmap": boundary + "λ"})
         self.assertEqual(status, 400)
         self.assertEqual(response["error"], f"Roadmap must be {MAX_ROADMAP_CHARS} characters or fewer.")
-        status, response = request("/api/goals/draft", {**draft, "roadmap": boundary})
+        status, response = request("/api/goals", {**ticket, "roadmap": boundary})
         self.assertEqual(status, 200, response.get("error"))
-        self.assertEqual([revision["roadmap"] for revision in board.revisions(goal_id)], [boundary, ""])
+        self.assertEqual([revision["roadmap"] for revision in board.revisions(response["created"])], [boundary])
 
     def test_typed_comments_keep_their_kind_when_edited(self):
         request = self.request_client(Board(self.database))
@@ -345,5 +343,5 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(request("/api/goals/edit-proposal", edit)[0], 200)
         for supporter in ("first-reader", "second-reader"):
             board.vote(supporter, "goal", demo, 1)
-        self.assertEqual(request("/api/goals/draft", {**edit, "revision": 2, "roadmap": "1. Check."})[0], 200)
+        self.assertEqual(agent_draft(request, demo, 2)[0], 200)
         self.assertEqual(request("/api/goals/edit-proposal", {**edit, "revision": 3})[0], 409)

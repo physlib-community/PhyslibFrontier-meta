@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_goal_approval as fixture
-from roadmap_progress import roadmap_step_total
+from roadmap_progress import roadmap_acceptance_criteria, roadmap_step_total
 
 
 class RoadmapProgressTests(unittest.TestCase):
@@ -46,6 +46,16 @@ class RoadmapProgressTests(unittest.TestCase):
         self.assertIsNone(roadmap_step_total('## Layer 1\nAn outline\n- Plain bullet\n```\n1. Code\n```'))
         self.assertEqual(roadmap_step_total('1. Derive\r\n   1. Details\r\n2) Verify\r\n'), 2)
         self.assertEqual(roadmap_step_total('1. Outline\n    - [ ] Derive\n- [X] Verify\n~~~\n- [ ] Code\n~~~~\n'), 2)
+
+    def test_acceptance_criteria_are_the_single_top_level_section(self):
+        roadmap = ('# Approach\nCheck the canonical normalization.\n\n'
+                   '```markdown\n# Acceptance criteria\nAn example heading\n```\n\n'
+                   '# Steps\n1. Compare both limits.\n\n'
+                   '# Acceptance criteria\nShow the limits agree.\n- State the assumptions.\n\n# References\nA paper.')
+        self.assertEqual(roadmap_acceptance_criteria(roadmap), 'Show the limits agree.\n- State the assumptions.')
+        self.assertEqual(roadmap_acceptance_criteria('# Steps\n1. Compare both limits.'), '')
+        self.assertEqual(roadmap_acceptance_criteria(
+            '# Acceptance criteria\nOne claim.\n# Acceptance criteria\nAnother claim.'), '')
 
     def test_reports_preserve_heartbeat_recovery_and_review_semantics(self):
         fields = {**fixture.FIELDS, 'roadmap': '1. Derive\n2) Verify\n3. Record\n```lean\n4. Code\n```'}

@@ -364,7 +364,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
         auth = arena.auth
         path = urlsplit(self.path).path
         if path not in {"/auth/github/logout", "/api/vote", "/api/source-vote", "/api/source-goal", "/api/goals", "/api/goals/edit", "/api/goals/queue",
-                        "/api/goals/draft", "/api/goals/edit-proposal", "/api/directions",
+                        "/api/goals/edit-proposal", "/api/directions",
                         "/api/goals/draft-invite", "/api/goals/draft-agent", "/api/goals/return-to-proposal",
                         "/api/directions/edit", "/api/directions/delete", "/api/workers/review", "/api/workers/evidence-vote",
                         "/api/workers/invite", "/api/workers/report", "/api/issue-claims/invite",
@@ -510,7 +510,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                 return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
         created = None
         try:
-            ticket_change = path in {"/api/goals", "/api/goals/edit", "/api/goals/draft"}
+            ticket_change = path in {"/api/goals", "/api/goals/edit"}
             request_limit = MAX_TICKET_JSON_BYTES if ticket_change else 32_768 if path == "/api/goals/edit-proposal" else 16_384
             payload = self.read_json(limit=request_limit)
             if ticket_change and "roadmap" in payload and not isinstance(payload["roadmap"], str):
@@ -549,9 +549,6 @@ class ArenaHandler(BaseHTTPRequestHandler):
             elif path == "/api/goals/draft-invite":
                 invite = board.invite_draft(payload.get("id"), payload.get("revision"), volunteer_login=editor_login)
                 return self.json(HTTPStatus.CREATED, invite, cookie)
-            elif path == "/api/goals/draft":
-                board.draft_proposal(voter, payload.get("id"), payload.get("revision"),
-                                     payload.get("description"), payload.get("roadmap"), editor_login=editor_login)
             elif path == "/api/goals/edit-proposal":
                 classification = {key: payload[key] for key in ("category", "goal_type") if key in payload}
                 board.edit_proposal(voter, payload.get("id"), payload.get("revision"),

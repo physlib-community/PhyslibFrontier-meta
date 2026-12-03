@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board import Board
+from drafting import AGENT_PATH, CRITERIA, DESCRIPTION, ROADMAP, agent_draft, claim_draft, submission
 from github_auth import FLOW_COOKIE, GithubAuth, PROFILE_URL, SESSION_COOKIE, TOKEN_URL
 from server import goal_brief, make_handler
 from workers import Workers
@@ -245,11 +246,10 @@ class GoalApprovalTests(unittest.TestCase):
             goal_id = response["created"]
             self.assertEqual(request("/api/goals/submit-for-review", {"id": goal_id, "revision": 1}, cookie=author)[0], 404)
             self.upvote(request, goal_id, author, maintainer)
-            roadmap = "# Steps\n1. Derive it.\n# Acceptance criteria\nCheck the special case."
-            status, response = request("/api/goals/draft", {**FIELDS, "id": goal_id, "revision": 1, "roadmap": roadmap},
-                                       cookie=maintainer)
+            roadmap = ROADMAP
+            status, response = agent_draft(request, goal_id, 1, cookie=maintainer)
             self.assertEqual(status, 200, response)
-            draft, = response["goals"]
+            draft, = request("/api/board", cookie=maintainer)[1]["goals"]
             self.assertNotIn("can_submit_for_review", draft)
             # The draft is in the maintainer's inbox as soon as it is saved.
             approval = request("/api/profile", cookie=maintainer)[1]["approvals"]
@@ -278,9 +278,7 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(status, 200, created)
             goal_id = created["created"]
             self.upvote(request, goal_id, volunteer, next_volunteer)
-            draft = {"id": goal_id, "revision": 1, "description": "Check one case.",
-                     "roadmap": "# Steps\n1. Derive it.\n\n# Acceptance criteria\nCheck the special case."}
-            status, updated = request("/api/goals/draft", draft, cookie=volunteer)
+            status, updated = agent_draft(request, goal_id, 1, cookie=volunteer)
             self.assertEqual(status, 200, updated)
             scope = {"id": goal_id, "revision": 2}
             request("/api/goals/submit-for-review", scope, cookie=author)
@@ -301,9 +299,9 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request("/api/profile", cookie=maintainer)[1]["approvals"], [])
             revisions = request(f"/api/goals/revisions?id={goal_id}")[1]["revisions"]
             self.assertEqual([(row["revision"], row["description"]) for row in revisions],
-                             [(3, proposal["description"]), (2, draft["description"]), (1, proposal["description"])])
-            revised = {**draft, "revision": 3, "description": "Check both cases."}
-            self.assertEqual(request("/api/goals/draft", revised, cookie=next_volunteer)[0], 200)
+                             [(3, proposal["description"]), (2, DESCRIPTION), (1, proposal["description"])])
+            revised = DESCRIPTION + " Check both cases."
+            self.assertEqual(agent_draft(request, goal_id, 3, description=revised, cookie=next_volunteer)[0], 200)
             scope["revision"] = 4
             queue = {**scope, "queued": True}
             status, approved = request("/api/goals/queue", queue, cookie=maintainer)
@@ -324,35 +322,50 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertTrue(waiting["can_draft"])
             self.assertEqual(waiting["draft_contributors"], [])
             self.upvote(request, goal_id, *volunteers)
-            path = "/api/goals/draft"
-            proposal = {"id": goal_id, "revision": 1, "description": "Check the limit.",
-                        "roadmap": "1. Derive it.\n\n# Acceptance criteria\nCompare the special case."}
-            self.assertEqual(request(path, proposal)[0], 401)
-            self.assertEqual(request(path, {**proposal, "revision": None}, cookie=volunteers[0])[0], 400)
-            self.assertEqual(request(path, {**proposal, "roadmap": " "}, cookie=volunteers[0])[0], 400)
+            self.assertEqual(agent_draft(request, goal_id, 1)[0], 401)
+            self.assertEqual(agent_draft(request, goal_id, None, cookie=volunteers[0])[0], 400)
+            self.assertEqual(agent_draft(request, goal_id, 1, roadmap=" ", cookie=volunteers[0])[0], 400)
+            # The refused draft still holds its claim. Let it lapse so the two volunteers start level.
+            with closing(sqlite3.connect(self.database)) as conn, conn:
+                conn.execute("UPDATE goal_draft_tickets SET expires_at = 0")
             barrier = Barrier(2)
 
             def save(index):
                 barrier.wait(timeout=5)
-                return request(path, {**proposal, "description": f"Draft prompt {index}."}, cookie=volunteers[index])
+                return agent_draft(request, goal_id, 1, description=f"{DESCRIPTION} Draft prompt {index}.",
+                                   cookie=volunteers[index])
 
             with ThreadPoolExecutor(2) as clients:
                 responses = list(clients.map(save, range(2)))
             self.assertEqual(sorted(status for status, _ in responses), [200, 409])
             winner = next(index for index, (status, _) in enumerate(responses) if status == 200)
-            goal, = responses[winner][1]["goals"]
+            self.assertEqual(responses[winner][1]["revision"], 2)
+            goal, = request("/api/board")[1]["goals"]
             self.assertEqual((goal["revision"], goal["description"], goal["roadmap"]),
-                             (2, f"Draft prompt {winner}.", proposal["roadmap"]))
+                             (2, f"{DESCRIPTION} Draft prompt {winner}.", ROADMAP))
             self.assertEqual((goal["author_login"], goal["evidence"]), (AUTHOR[1], FIELDS["evidence"]))
             self.assertFalse(goal["can_draft"])
             self.assertFalse(goal["queued"])
-            self.assertEqual(request(path, {**proposal, "revision": 2}, cookie=volunteers[winner])[0], 409)
+            self.assertEqual(agent_draft(request, goal_id, 2, cookie=volunteers[winner])[0], 409)
             history = request(f"/api/goals/revisions?id={goal_id}")[1]["revisions"]
             volunteer_login = (PARTICIPANT, REVIEWER)[winner][1]
             self.assertEqual([row["editor_login"] for row in history], [volunteer_login, AUTHOR[1]])
             public, = request("/api/board")[1]["goals"]
             self.assertEqual(public["draft_contributors"], [{"author_login": volunteer_login, "sample_author": None}])
             self.assertEqual(history[1]["description"], FIELDS["description"])
+
+    def test_first_draft_cannot_be_saved_from_the_browser(self):
+        author, volunteer = (self.session(user) for user in (AUTHOR, PARTICIPANT))
+        with self.serve() as request:
+            goal_id = request("/api/goals", {**FIELDS, "roadmap": ""}, cookie=author)[1]["created"]
+            self.upvote(request, goal_id, author, volunteer)
+            manual = {"id": goal_id, "revision": 1, "description": DESCRIPTION, "roadmap": ROADMAP}
+            self.assertEqual(request("/api/goals/draft", manual, cookie=volunteer),
+                             request("/api/unknown-write", manual, cookie=volunteer))
+            self.assertEqual(request("/api/goals/draft", manual, cookie=volunteer)[0], 404)
+            goal, = request("/api/board")[1]["goals"]
+            self.assertEqual((goal["revision"], goal["roadmap"]), (1, ""))
+            self.assertTrue(goal["can_draft"])
 
     def test_proposal_without_evidence_uses_first_draft_acceptance_criteria(self):
         author = self.session(AUTHOR)
@@ -365,14 +378,9 @@ class GoalApprovalTests(unittest.TestCase):
             goal_id = created["created"]
             self.assertEqual(created["goals"][0]["evidence"], "")
             self.upvote(request, goal_id, author, volunteer)
-            roadmap = ("# Approach\nCheck the canonical normalization.\n\n"
-                       "```markdown\n# Acceptance criteria\nAn example heading\n```\n\n"
-                       "# Steps\n1. Compare both limits.\n\n"
-                       "# Acceptance criteria\nShow the limits agree.\n- State the assumptions.\n\n# References\nA paper.")
-            status, result = request("/api/goals/draft", {"id": goal_id, "revision": 1,
-                                    "description": FIELDS["description"], "roadmap": roadmap}, cookie=volunteer)
+            status, result = agent_draft(request, goal_id, 1, cookie=volunteer)
             self.assertEqual(status, 200, result)
-            self.assertEqual(result["goals"][0]["evidence"], "Show the limits agree.\n- State the assumptions.")
+            self.assertEqual(request("/api/board")[1]["goals"][0]["evidence"], CRITERIA)
             review = {"id": goal_id, "revision": 2}
             self.assertEqual(request("/api/goals/queue", {**review, "queued": True}, cookie=maintainer)[0], 200)
 
@@ -396,8 +404,6 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(board["draft_upvotes_required"], 2)
             self.assertFalse(board["goals"][0]["can_volunteer_draft"])
             self.assertEqual(request(invite_path, scope, cookie=volunteer)[0], 409)
-            manual = {**scope, "description": submission["description"], "roadmap": submission["roadmap"]}
-            self.assertEqual(request("/api/goals/draft", manual, cookie=author)[0], 409)
             self.upvote(request, goal_id, second_volunteer)
             self.assertTrue(request("/api/board")[1]["goals"][0]["can_volunteer_draft"])
             tokens = []
@@ -434,7 +440,6 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(request(agent_path, claim, token=winning_token), (200, pinned))
             self.assertEqual(request(agent_path, submission, token=losing_token)[0], 409)
             self.assertEqual(request(invite_path, scope, cookie=author)[0], 409)
-            self.assertEqual(request("/api/goals/draft", manual, cookie=author)[0], 409)
             self.assertEqual(request("/api/vote", remove_support, cookie=second_volunteer)[0], 200)
             claimed_goal, = request("/api/board")[1]["goals"]
             self.assertFalse(claimed_goal["can_volunteer_draft"])
@@ -481,25 +486,24 @@ class GoalApprovalTests(unittest.TestCase):
         volunteer = self.session(PARTICIPANT)
         fields = {key: FIELDS[key] for key in ("title", "category", "description")}
         plans = (
-            "# Steps\n1. Compare both limits.",
-            "# Acceptance criteria\n" + "x" * 2501,
-            "# Acceptance criteria\nOne claim.\n# Acceptance criteria\nAnother claim.",
+            ROADMAP.partition("\n\n# Acceptance criteria")[0],
+            ROADMAP.replace(CRITERIA, "x" * 2501),
+            ROADMAP + "\n\n# Acceptance criteria\nAnother claim.",
         )
         with self.serve() as request:
             for roadmap in plans:
                 with self.subTest(roadmap=roadmap[:50]):
                     goal_id = request("/api/goals", fields, cookie=author)[1]["created"]
                     self.upvote(request, goal_id, author, volunteer)
-                    draft = {"id": goal_id, "revision": 1, "description": FIELDS["description"], "roadmap": roadmap}
-                    status, result = request("/api/goals/draft", draft, cookie=volunteer)
+                    token, refusal = claim_draft(request, goal_id, 1, cookie=volunteer)
+                    self.assertIsNone(refusal)
+                    status, result = request(AGENT_PATH, submission(roadmap=roadmap), token=token)
                     self.assertEqual(status, 400, result)
                     self.assertIn("# Acceptance criteria", result["error"])
                     goal = next(row for row in request("/api/board", cookie=author)[1]["goals"] if row["id"] == goal_id)
                     self.assertEqual((goal["revision"], goal["evidence"], goal["roadmap"]), (1, "", ""))
                     self.assertTrue(goal["can_edit"])
-                    self.assertEqual(request("/api/goals/draft", {
-                        **draft, "roadmap": "# Steps\n1. Check the limit.\n# Acceptance criteria\nShow agreement.",
-                    }, cookie=volunteer)[0], 200)
+                    self.assertEqual(request(AGENT_PATH, submission(), token=token)[0], 200)
 
     def test_proposal_draft_rejects_upstream_tasks(self):
         author = self.session(AUTHOR)
@@ -511,7 +515,9 @@ class GoalApprovalTests(unittest.TestCase):
             status, created = request("/api/goals", {**FIELDS, "roadmap": ""}, cookie=author)
             self.assertEqual(status, 200, created)
             goal_id = created["created"]
-            self.assertEqual(request("/api/goals/draft", {"id": source, "revision": 1, **FIELDS}, cookie=volunteer)[0], 409)
+            status, refused = agent_draft(request, source, 1, cookie=volunteer)
+            self.assertEqual(status, 409, refused)
+            self.assertIn("no longer open for its first draft", refused["error"])
             goals = request("/api/board")[1]["goals"]
             self.assertEqual({goal["id"]: goal["can_draft"] for goal in goals}, {goal_id: True, source: False})
 
@@ -557,13 +563,12 @@ class GoalApprovalTests(unittest.TestCase):
             invite = {"goal_id": goal_id, "revision": 1}
             self.assertEqual(request(brief_path)[0], 409)
             self.assertEqual(request("/api/workers/invite", invite, cookie=participant)[0], 409)
-            new_prompt = "Derive the normalization from the Ward identity."
+            new_prompt = ("Derive the normalization from the Ward identity. Compare it with the conformal limit "
+                          "and state the convention under which the two agree.")
             self.upvote(request, goal_id, author)
-            status, response = request("/api/goals/draft", {
-                **FIELDS, "id": goal_id, "revision": 1, "description": new_prompt,
-            }, cookie=participant)
+            status, response = agent_draft(request, goal_id, 1, description=new_prompt, cookie=participant)
             self.assertEqual(status, 200, response)
-            self.assertEqual(response["goals"][0]["revision"], 2)
+            self.assertEqual(response["revision"], 2)
             self.assertEqual(request("/api/goals/queue", queue, cookie=maintainer)[0], 409)
 
             status, response = request("/api/goals/queue", {**queue, "revision": 2}, cookie=maintainer)
@@ -744,17 +749,19 @@ class GoalApprovalTests(unittest.TestCase):
             self.assertEqual(status, 200)
             goal_id = response["created"]
             self.upvote(request, goal_id, author, volunteer)
-            draft = {**FIELDS, "id": goal_id, "revision": 1, "roadmap": "Use a sharper limiting argument."}
-            edit = {**draft, "title": "Revised title", "description": "Revise the physics proposal.", "queued": True}
+            token, refusal = claim_draft(request, goal_id, 1, cookie=volunteer)
+            self.assertIsNone(refusal)
+            edit = {**FIELDS, "id": goal_id, "revision": 1, "roadmap": "Use a sharper limiting argument.",
+                    "title": "Revised title", "description": "Revise the physics proposal.", "queued": True}
             barrier = Barrier(2)
 
-            def change(path, payload, cookie):
+            def change(path, payload, **sender):
                 barrier.wait(timeout=5)
-                return request(path, payload, cookie=cookie)
+                return request(path, payload, **sender)
 
             with ThreadPoolExecutor(2) as clients:
-                draft_save = clients.submit(change, "/api/goals/draft", draft, volunteer)
-                proposal_save = clients.submit(change, "/api/goals/edit-proposal", edit, author)
+                draft_save = clients.submit(change, AGENT_PATH, submission(), token=token)
+                proposal_save = clients.submit(change, "/api/goals/edit-proposal", edit, cookie=author)
                 self.assertEqual(sorted((draft_save.result()[0], proposal_save.result()[0])), [200, 409])
 
             status, response = request("/api/board")
@@ -767,7 +774,7 @@ class GoalApprovalTests(unittest.TestCase):
                 self.assertTrue(goal["can_draft"])
             else:
                 self.assertEqual((goal["title"], goal["description"], goal["roadmap"]),
-                                 (FIELDS["title"], draft["description"], draft["roadmap"]))
+                                 (FIELDS["title"], DESCRIPTION, ROADMAP))
                 self.assertFalse(goal["can_draft"])
             self.assertEqual(goal["evidence"], FIELDS["evidence"])
             self.assertFalse(goal["queued"])

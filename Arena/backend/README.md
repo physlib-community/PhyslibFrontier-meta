@@ -54,7 +54,6 @@ Unless noted, a board `POST` returns the same payload as `GET /api/board`, plus 
 | `POST /api/goals/queue` | Maintainer other than the proposer to approve (`queued: true`). The proposer or a maintainer to pause | `id`, `revision`, `queued` | Board |
 | `POST /api/goals/draft-invite` | Browser, on a proposal with two upvotes | `id`, `revision` | `201` with `pairing_code`, `expires_at` (ten minutes) |
 | `POST /api/goals/draft-agent` | Agent, with the draft pairing code | `{"action":"claim"}`, then `{"action":"submit","description","roadmap","folder"}` | Claim: `goal_id`, `revision`, `brief`, `expires_at` (30 minutes). Submit: `goal_id`, `revision`, `status: "draft"`, `folder`, `checkpoints[]` |
-| `POST /api/goals/draft` | Browser. Legacy save of a first draft on an unclaimed proposal with two upvotes. The bundled frontend does not call it | `id`, `revision`, `description`, `roadmap` | Board |
 | `GET /api/goals/revisions?id=` | Anyone | `id` | `revisions[]`, newest first: the saved ticket fields, `goal_type`, `queued`, `saved_at`, `editor_login`, `sample_editor`, `approval`, `brief` |
 | `POST /api/vote` | Browser | `kind` (`goal`, `direction` or `roadmap`), `id`, `value`. A goal takes `-1`, `0`, `1`. A like or endorsement takes `0` or `1`. A roadmap endorsement uses the ID `<goal id>@<revision>` | Board |
 | `POST /api/directions` | Browser | `goal_id`, `text`, `question_revision`, optional `kind` (`discussion`, `roadmap`, `evidence`), `reply_to` | Board, `created` |
@@ -119,7 +118,7 @@ With GitHub sign-in enabled, browser invitations use the Arena session. Agent or
 
 ## Frontier Activity and hosting
 
-Activity’s **Recent Activity** panel lists contributions to the Frontier library, one row per contributor, filtered by date and by the physics folder selected on the Physlib Globe reference map. It reads `library.pulls` from `GET /api/activity`. Ticket **Status** reads checkpoints, claims, evidence links, and decisions through `GET /api/workers`.
+Activity’s **Recent Activity** panel lists contributions to the Frontier library, one row per contributor, filtered by date and by the physics folder selected on the Physlib Globe reference map. It reads `library.pulls` from `GET /api/activity`. The number on each row is the person's contribution lines: merged Lean lines from `library.pulls` plus their ticket work from `contributions[]` in the same response (`login`, `votes`, `comments`, `proposals`, `roadmap`, `lines`, and the `latest` dated ticket with `goal_id` and `title`). The weights live in `contribution_lines.py`: an upvote or endorsement is 1 line, a comment 2, a proposal 5, and a roadmap draft or edit the lines it adds. People with ticket work and no library change are listed too, except under a folder filter. Ticket **Status** reads checkpoints, claims, evidence links, and decisions through `GET /api/workers`.
 
 Set `--frontier-library OWNER/REPOSITORY:LEAN/PATH` to a public Frontier repository and a Lean file or subtree on its default branch. The feed checks the 30 most recently updated pull requests and up to 100 changed files per pull request, counting additions within matching Lean files. Incomplete file lists omit the additions figure.
 

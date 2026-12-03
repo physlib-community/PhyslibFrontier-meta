@@ -912,22 +912,6 @@ class Board:
             ''', (proposal['description'], proposal['evidence'], proposal['roadmap'], goal_id))
             self._save_revision(conn, goal_id, editor_login)
 
-    def draft_proposal(self, voter: str, goal_id: str, revision: int, description: str, roadmap: str,
-                       *, editor_login: str | None = None) -> None:
-        checked_text(voter, 'Voter', 128)
-        goal_id = checked_text(goal_id, 'Goal', 128)
-        check_revision(revision)
-        if revision is None:
-            raise ValueError('Choose the proposal revision to draft.')
-        description = checked_text(description, 'Prompt', MAX_PROMPT_CHARS)
-        roadmap = checked_text(roadmap, 'Roadmap', MAX_ROADMAP_CHARS)
-        with closing(self.connect()) as conn, conn:
-            conn.execute('BEGIN IMMEDIATE')
-            goal = self._draftable_proposal(conn, goal_id, revision)
-            self._require_unclaimed_draft(conn, goal_id, revision, time.time())
-            self._require_draft_support(conn, goal_id)
-            self._save_first_draft(conn, goal, description, roadmap, editor_login)
-
     @classmethod
     def _draftable_proposal(cls, conn, goal_id: str, revision: int) -> dict:
         current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()

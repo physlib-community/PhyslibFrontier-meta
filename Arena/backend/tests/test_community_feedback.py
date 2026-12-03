@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board import Board, SCHEMA
+from drafting import submission
 from workers import WorkerError, Workers
 
 
@@ -36,7 +37,9 @@ class CommunityFeedbackTests(unittest.TestCase):
             conn.execute('UPDATE goal_revisions SET revision = 4 WHERE goal_id = ?', (legacy,))
         for supporter in ('first-reader', 'second-reader'):
             board.vote(supporter, 'goal', legacy, 1)
-        board.draft_proposal('volunteer-account', legacy, 4, 'Refined proposal', 'Plan.', editor_login='volunteer')
+        ticket = board.invite_draft(legacy, 4, volunteer_login='volunteer')['pairing_code']
+        board.draft_agent(ticket, {'action': 'claim'}, build_brief=lambda goal, feedback: 'Brief')
+        board.draft_agent(ticket, submission(), build_brief=None)
 
         credits = {row['id']: row['draft_contributors'] for row in board.get()['goals']}
         self.assertEqual(credits[manual], [{'author_login': 'writer', 'sample_author': None}])

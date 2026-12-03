@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from arena_issues import ISSUE_PATH, IssuesFeed
 from arena_profile import contributor_profile
 from board import GoalConflict
+from contribution_lines import ticket_contributions
 from frontier_activity import native_worker_feed, snapshot as frontier_activity
 from github_issue_detail import GithubIssueDetail
 from github_issue_sources import GithubIssueSources, most_recent_assignment
@@ -244,6 +245,8 @@ class ArenaRuntime:
                          for change in self.frontier_changes.snapshot()[0]
                          if change["review"] != "abandoned" and activity["from"] <= change["updated"][:10] <= activity["through"]]
                 activity["library"] = {"state": "ready", "pulls": pulls, "source": "core"}
+        # Everything a person did on tickets, as lines: Recent Activity adds merged Lean lines to these.
+        activity["contributions"] = ticket_contributions(self.board)
         return {**activity, "sample_data": self.synthetic or self.board.has_sample_data()}
 
     def _goal_locks(self, assignments=None):
