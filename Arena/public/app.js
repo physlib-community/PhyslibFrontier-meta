@@ -8,7 +8,7 @@ import { createActivityTicketPicker } from "./issue-picker.js?v=35";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=36";
 import { initGlobe } from "./globe.js?v=34";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=10";
-import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=53";
+import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=54";
 import { observeTicketMath } from "./ticket-math.js?v=4";
 import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=45";
 import { arenaTeamMarkup } from "./arena-team.js?v=12";
@@ -275,6 +275,12 @@ let searchTimer;
 let workersByGoal = new Map();
 let workerEvents = [];
 let checkpointFeed = {};
+
+// Every board response carries each goal's current checkpoints, so the last worker-feed snapshot is dropped with it.
+function setBoard(board) {
+  goals = board.goals;
+  checkpointFeed = {};
+}
 let workerFeedState = "loading";
 let workerReviewVersion = 0;
 let workerReadVersion = 0;
@@ -290,6 +296,12 @@ let inlineHistory = null;
 // Where a link goes, shown beside it so a reader sees the site before clicking.
 function linkHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
+}
+
+// A ticket's source or reference link, with the site it goes to beside it.
+function sourceLink(source) {
+  const url = sourceURL(source?.url);
+  return url ? `<a href="${escape(url)}" rel="noopener nofollow">${escape(source.label || "Source")} ↗</a> <span class="link-host">${escape(linkHost(url))}</span>` : "";
 }
 
 function sourceURL(value) {
@@ -607,7 +619,7 @@ function readingView(mode = view) {
 }
 
 const ticketReader = createTicketReader(goalReading, {
-  escape, sourceURL, linkHost, formatDate, githubProfile, sampleAvatar, siteChevron, request,
+  escape, sourceURL, sourceLink, formatDate, githubProfile, sampleAvatar, siteChevron, request,
   pipelineStatusLabels, goalPipelineStatus, editable, openHistoryView, revisionBriefURL,
   goalTypeLabels: filterGroups.find(({ name }) => name === "goal_types").labels,
   getRoadmapProgress: goal => {
@@ -753,7 +765,7 @@ function renderGoals() {
             <p class="form-note" role="status">${escape(inlineEdit.error)}</p>
             <button type="submit" class="button button--blue-dark">Save changes</button>
           </form>` : goal.description ? `<p class="goal-summary">${escape(goal.description)}</p>` : ""}
-          ${reference ? `<p class="goal-reference"><a href="${escape(reference)}" rel="noopener nofollow">${escape(goal.source.label || "Source")} ↗</a> <span class="link-host">${escape(linkHost(reference))}</span></p>` : ""}
+          ${reference ? `<p class="goal-reference">${sourceLink(goal.source)}</p>` : ""}
           ${previewing ? questionMeta(goal) : ""}
         </div>
       </div>
@@ -1018,7 +1030,7 @@ async function loadGoals({ background = false } = {}) {
       if (boardPaintPending) paintBoardUpdate();
       return;
     }
-    goals = board.goals;
+    setBoard(board);
     goalFeedState = "ready";
     if (passive) {
       const changedTicket = !readingView() || JSON.stringify(previous.find(({ id }) => id === openGoal)) !==
@@ -1172,7 +1184,7 @@ document.addEventListener("click", async (event) => {
     mutating = button.disabled = true;
     try {
       const board = await request("api/directions/delete", { id });
-      goals = board.goals;
+      setBoard(board);
       if (activeReplies.get(button.dataset.goal) === id) activeReplies.delete(button.dataset.goal);
       replyDrafts.delete(id);
       renderGoals();
@@ -1260,7 +1272,7 @@ document.addEventListener("click", async (event) => {
     try {
       const endpoint = returning ? "return-to-proposal" : "queue";
       const board = await request(`api/goals/${endpoint}`, endpoint === "queue" ? { id, queued, revision } : { id, revision });
-      goals = board.goals;
+      setBoard(board);
       if (returning) {
         history.pushState(null, "", `#goal-${id}`);
         applyLocation();
@@ -1278,35 +1290,18 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "comment-to-check") {
-    const goal = goals.find((item) => item.id === button.dataset.goal);
+  if (action === "comment-to-check" || action === "retire-check") {
+    const adding = action === "comment-to-check";
+    const goal = goals.find((item) => item.id === (adding ? button.dataset.goal : id));
     if (!goal || mutating || !canWrite()) return;
+    const reason = adding ? "" : window.prompt("Why is this check retired? The reason is kept with the ticket.")?.trim();
+    if (!adding && !reason) return;
     mutating = button.disabled = true;
     try {
-      const board = await request("api/goals/checks", { action: "add", id: goal.id, revision: goal.revision, comment: id });
-      goals = board.goals;
-      delete checkpointFeed[goal.id];   // the board's list is newer than the last worker feed
+      setBoard(await request("api/goals/checks", { id: goal.id, revision: goal.revision,
+        ...(adding ? { action: "add", comment: id } : { action: "retire", number: Number(button.dataset.checkpoint), reason }) }));
       renderGoals();
-      announce("Check added.");
-    } catch (error) {
-      announce(error.message);
-    } finally {
-      mutating = button.disabled = false;
-    }
-    return;
-  }
-  if (action === "retire-check") {
-    const goal = goals.find((item) => item.id === id);
-    const reason = goal && !mutating && canWrite() ? window.prompt("Why is this check retired? The reason is kept with the ticket.") : null;
-    if (!reason?.trim()) return;
-    mutating = button.disabled = true;
-    try {
-      const board = await request("api/goals/checks", { action: "retire", id, revision: goal.revision,
-        number: Number(button.dataset.checkpoint), reason: reason.trim() });
-      goals = board.goals;
-      delete checkpointFeed[goal.id];   // the board's list is newer than the last worker feed
-      renderGoals();
-      announce("Check retired.");
+      announce(adding ? "Check added." : "Check retired.");
     } catch (error) {
       announce(error.message);
     } finally {
@@ -1351,7 +1346,7 @@ document.addEventListener("click", async (event) => {
     const direction = Number(button.dataset.voteValue);
     const value = button.getAttribute("aria-pressed") === "true" ? 0 : direction;
     const board = await request("api/vote", { kind, id, value });
-    goals = board.goals;
+    setBoard(board);
     renderGoals();
     document.getElementById(button.id)?.focus({ preventScroll: true });
     announce(kind === "roadmap" ? (value ? "Roadmap endorsed." : "Endorsement removed.") : kind === "direction" ? (value ? "Comment liked." : "Like removed.") : `${direction === 1 ? "Upvote" : "Downvote"} ${value ? "recorded" : "removed"}.`);
@@ -1467,7 +1462,7 @@ document.addEventListener("submit", async (event) => {
     mutating = submit.disabled = true;
     try {
       const board = await request("api/goals", { ...data, evidence: "", queued: false });
-      goals = board.goals;
+      setBoard(board);
       clearGoalFilters();
       ticketSearch.reset();
       proposal.close();
@@ -1504,7 +1499,7 @@ document.addEventListener("submit", async (event) => {
         replyDrafts.delete(form.dataset.replyTo);
       } else directionDrafts.delete(goalId);
     }
-    goals = board.goals;
+    setBoard(board);
     renderGoals();
     if (isGoalEdit) {
       focusTicketEdit(goalId);

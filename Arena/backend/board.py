@@ -48,6 +48,9 @@ PHYSLIB_FOLDERS = frozenset({
     'SpaceAndTime', 'StatisticalMechanics', 'StringTheory', 'Thermodynamics', 'Units',
 })
 UNCHANGED = object()
+# A link someone posts must name a public host: the same rule workers.py applies to evidence links.
+PUBLIC_HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})')
+PRIVATE_SUFFIXES = ('.localhost', '.local', '.lan', '.internal', '.home', '.test', '.invalid', '.example', '.onion', '.arpa')
 REFERENCE_LABEL = 'Reference'   # the label of a link the proposer gave
 
 
@@ -99,6 +102,12 @@ CREATE TABLE IF NOT EXISTS open_checks (
     retired_at TEXT,
     retired_reason TEXT,
     PRIMARY KEY (goal_id, revision, number)
+);
+-- One row per proposal or comment posted, kept for an hour: the posting limit must not forget a deleted comment.
+CREATE TABLE IF NOT EXISTS posting_log (
+    voter TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('proposal', 'comment')),
+    posted_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS goal_revisions (
     goal_id TEXT NOT NULL REFERENCES goals(id),
@@ -246,10 +255,29 @@ def checked_reference(value) -> str | None:
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     value = checked_text(value, 'Reference link', 500).strip()
-    parsed = urlsplit(value)
-    if parsed.scheme != 'https' or not parsed.hostname or any(char.isspace() for char in value):
-        raise ValueError('Give the reference as one https:// link.')
+    error = 'Give the reference as one public https:// link.'
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname or ''
+        public = (parsed.scheme == 'https' and not parsed.username and not parsed.password
+                  and parsed.port in (None, 443) and PUBLIC_HOST.fullmatch(host) and not host.endswith(PRIVATE_SUFFIXES)
+                  and '\\' not in value and not any(char.isspace() for char in value))
+    except ValueError:
+        raise ValueError(error) from None
+    if not public:
+        raise ValueError(error)
     return value
+
+
+def live_checks(conn, goal_id, revision, roadmap) -> list[dict]:
+    '''The roadmap's checks plus those a maintainer added, without the retired ones. Checks never depend on each other.'''
+    saved = {row['number']: row for row in conn.execute(
+        'SELECT * FROM open_checks WHERE goal_id = ? AND revision = ? ORDER BY number', (goal_id, revision))}
+    checks = [{'checkpoint': step['checkpoint'], 'title': step['title'], 'description': step['description'], 'depends_on': []}
+              for step in roadmap_checkpoints(roadmap)]
+    checks += [{'checkpoint': number, 'title': row['title'], 'description': row['description'], 'depends_on': []}
+               for number, row in saved.items() if row['title'] is not None]
+    return [check for check in checks if not (saved.get(check['checkpoint']) and saved[check['checkpoint']]['retired_at'])]
 
 
 def native_goal(row: sqlite3.Row) -> bool:
@@ -338,19 +366,16 @@ COMMENTS_PER_HOUR = 30
 
 
 def check_posting_rate(conn, voter: str, *, proposal: bool) -> None:
-    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec='milliseconds')
-    if proposal:
-        posted, limit, what = conn.execute('''
-            SELECT COUNT(*) FROM goals JOIN goal_revisions AS first
-                ON first.goal_id = goals.id AND first.revision = 1
-            WHERE goals.author_voter = ? AND first.saved_at > ?
-        ''', (voter, since)).fetchone()[0], PROPOSALS_PER_HOUR, 'proposals'
-    else:
-        posted, limit, what = conn.execute(
-            'SELECT COUNT(*) FROM directions WHERE author_voter = ? AND created_at > ?', (voter, since)
-        ).fetchone()[0], COMMENTS_PER_HOUR, 'comments'
+    """Refuse a post past the hourly limit, and record this one. Runs inside the caller's transaction."""
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(hours=1)).isoformat(timespec='milliseconds')
+    kind, limit = ('proposal', PROPOSALS_PER_HOUR) if proposal else ('comment', COMMENTS_PER_HOUR)
+    conn.execute('DELETE FROM posting_log WHERE posted_at <= ?', (since,))
+    posted = conn.execute('SELECT COUNT(*) FROM posting_log WHERE voter = ? AND kind = ?', (voter, kind)).fetchone()[0]
     if posted >= limit:
-        raise TooManyPosts(f'You have posted {limit} {what} in the last hour. Try again later.')
+        raise TooManyPosts(f'You have posted {limit} {kind}s in the last hour. Try again later.')
+    conn.execute('INSERT INTO posting_log (voter, kind, posted_at) VALUES (?, ?, ?)',
+                 (voter, kind, now.isoformat(timespec='milliseconds')))
 
 
 class DraftTicketError(ValueError):
@@ -464,7 +489,8 @@ class Board:
             ''', (ARENA_SEED_AUTHOR, ARENA_DEMO_PROPOSAL_AUTHOR, fixture_voters,
                   ARENA_SEED_AUTHOR, fixture_voters)).fetchone()[0])
 
-    def get(self, voter: str | None = None, *, goal_locked=None, hosted=False, is_maintainer=False) -> dict:
+    def get(self, voter: str | None = None, *, goal_locked=None, hosted=False, is_maintainer=False,
+            events=False) -> dict:
         if voter is not None:
             voter = checked_text(voter, 'Voter', 128)
         with closing(self.connect()) as conn, conn:
@@ -542,7 +568,7 @@ class Board:
                     WHERE draft.expires_at > ? AND draft.brief IS NOT NULL AND draft.submitted_revision IS NULL
                 ''', (time.time(),))
             }
-            events = self._status_events(conn)
+            status_events = self._status_events(conn) if events else None   # only the board page shows them
             goals = []
             for row in conn.execute('''
                 SELECT goals.*, initial.saved_at AS created_at, saved.revision AS saved_revision, saved.review_submitted_at,
@@ -569,7 +595,7 @@ class Board:
                     **dispatch_fields(row),
                     'folder': row['folder'],   # the Physlib folder; set with the first draft, outside saved revisions
                     **({'goal_types': [row['goal_type']]} if row['goal_type'] else {}),
-                    **{key: value for key, value in self._open_problem_fields(conn, row).items() if key == 'checks'},
+                    **(open_problem := self._open_problem_fields(conn, row)),
                     'prs': json.loads(row['prs']),
                     'status': row['status'],
                     'queued': queued,
@@ -593,13 +619,16 @@ class Board:
                     'can_manage_queue': can_manage_queue,
                     'approval_required': needs_approval,
                     'can_approve': can_approve,
+                    # A maintainer keeps an approved open problem supplied with checks.
+                    'can_manage_checks': bool(is_maintainer and queued and 'checks' in open_problem),
                     'updated_at': row['updated_at'],
                     'approval': approval_details(row),
                     'upvotes': upvotes.get(row['id'], 0),
                     'upvoters': upvoters.get(row['id'], []),
                     **tallies.get(('goal', row['id']), no_votes),
                     'directions': directions.get(row['id'], []),
-                    'events': sorted(events.get(row['id'], []), key=lambda event: event['at']),
+                    **({'events': sorted(status_events.get(row['id'], []), key=lambda event: event['at'])}
+                       if events else {}),
                 })
         return {'goals': goals, 'draft_upvotes_required': DRAFT_UPVOTES_REQUIRED}
 
@@ -608,9 +637,9 @@ class Board:
         """Per goal, the dated moments its status changed, for the thin markers between comments."""
         events: dict[str, list[dict]] = {}
 
-        def add(goal_id, at, label):
+        def add(goal_id, at, label, note=None):
             if at:
-                events.setdefault(goal_id, []).append({'at': at, 'label': label})
+                events.setdefault(goal_id, []).append({'at': at, 'label': label, **({'note': note} if note else {})})
 
         before: dict[str, str] = {}
         for row in conn.execute('SELECT goal_id, revision, roadmap, saved_at FROM goal_revisions ORDER BY goal_id, revision'):
@@ -620,10 +649,10 @@ class Board:
                 add(row['goal_id'], row['saved_at'], 'Roadmap edited' if earlier else 'Roadmap drafted')
         for row in conn.execute('SELECT goal_id, approved_at FROM goal_approvals'):
             add(row['goal_id'], row['approved_at'], 'Roadmap approved')
-        for row in conn.execute('SELECT goal_id, number, title, added_at, retired_at FROM open_checks'):
+        for row in conn.execute('SELECT goal_id, number, title, added_at, retired_at, retired_reason FROM open_checks'):
             if row['title'] is not None:
                 add(row['goal_id'], row['added_at'], f"Check {row['number']} added")
-            add(row['goal_id'], row['retired_at'], f"Check {row['number']} retired")
+            add(row['goal_id'], row['retired_at'], f"Check {row['number']} retired", row['retired_reason'])
         return events
 
     def comment_text(self, goal_id: str, comment_id: str) -> str:
@@ -744,6 +773,10 @@ class Board:
             return {**fields, 'approval': approval_details(row) if needs_approval else None,
                     **self._open_problem_fields(conn, row)}
 
+    def open_problem_ids(self) -> set[str]:
+        with closing(self.connect()) as conn:
+            return {row['id'] for row in conn.execute("SELECT id FROM goals WHERE goal_type = 'open-problems'")}
+
     def goal_type(self, goal_id: str) -> str | None:
         with closing(self.connect()) as conn:
             row = conn.execute('SELECT goal_type FROM goals WHERE id = ?', (goal_id,)).fetchone()
@@ -754,7 +787,6 @@ class Board:
         """An open problem's checks are its live slots, not the fixed list in its roadmap."""
         if row['goal_type'] != 'open-problems' or not native_goal(row):
             return {'goal_type': row['goal_type']}
-        from open_problems import live_checks   # open_problems imports this module
         return {'goal_type': row['goal_type'],
                 'checks': live_checks(conn, row['id'], row['revision'], row['roadmap'])}
 
@@ -839,7 +871,7 @@ class Board:
     def propose(self, voter: str, title: str, category: str, description: str, evidence: str,
                 *, issue: tuple[int, str, str] | None = None, source: tuple[str, str, str] | None = None,
                 queued: bool = False, author_login: str | None = None, source_workspace: bool = False,
-                roadmap: str = '', goal_type: str | None = None, reference=None, hosted=False, unlimited=False) -> str:
+                roadmap: str = '', goal_type: str | None = None, reference=None, hosted=False, is_maintainer=False) -> str:
         voter = checked_text(voter, 'Voter', 128)
         goal_id = f'goal-{uuid4().hex}'
         fields = goal_fields(title, category, description, evidence, source_backed=issue is not None or source is not None)
@@ -864,7 +896,7 @@ class Board:
         with closing(self.connect()) as conn, conn:
             conn.execute('BEGIN IMMEDIATE')
             existing = self._source_goal(conn, source_id) if source_id is not None else None
-            if source_id is None and not unlimited:   # maintainers are not limited
+            if source_id is None and not is_maintainer:   # maintainers are not limited
                 check_posting_rate(conn, voter, proposal=True)
             if source_workspace:
                 if source_id is None or queued or author_login is not None:
@@ -1202,7 +1234,7 @@ class Board:
             self._save_revision(conn, goal_id, editor_login, promoted_by=voter if queued else None)
 
     def add_direction(self, voter: str, goal_id: str, text: str, *, author_login: str | None = None,
-                      question_revision: int | None = None, kind: str = 'discussion', reply_to: str | None = None, unlimited: bool = False) -> str:
+                      question_revision: int | None = None, kind: str = 'discussion', reply_to: str | None = None, is_maintainer: bool = False) -> str:
         check_revision(question_revision)
         if kind not in (*DIRECTION_KINDS, *FEEDBACK_KINDS):
             raise ValueError('Choose a valid comment type.')
@@ -1223,7 +1255,7 @@ class Board:
                 raise ValueError('That comment is unavailable on this ticket.')
             if conn.execute('SELECT 1 FROM goals WHERE id = ?', (goal_id,)).fetchone() is None:
                 raise KeyError(goal_id)
-            if not unlimited:   # maintainers are not limited
+            if not is_maintainer:   # maintainers are not limited
                 check_posting_rate(conn, voter, proposal=False)
             if question_revision is not None and not conn.execute(
                 'SELECT 1 FROM goal_revisions WHERE goal_id = ? AND revision = ?', (goal_id, question_revision)

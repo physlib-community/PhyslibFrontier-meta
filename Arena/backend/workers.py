@@ -567,6 +567,16 @@ class Workers:
                 result['token'] = credential
         return result
 
+    def pairing_owner(self, token):
+        """The GitHub login an unredeemed invitation was made for, or None."""
+        match = TOKEN.fullmatch(token) if isinstance(token, str) else None
+        if not match or match[1] == 'worker':   # a worker credential is past its invitation: no lookup
+            return None
+        with closing(self._connect()) as conn:
+            row = conn.execute('SELECT owner_github FROM worker_pairings WHERE code_hash = ? AND expires_at > ?',
+                               (_digest(token), time.time())).fetchone()
+        return row['owner_github'] if row else None
+
     def claim_scope(self, token):
         """The attributed claim a worker credential belongs to."""
         match = TOKEN.fullmatch(token) if isinstance(token, str) else None
@@ -574,7 +584,7 @@ class Workers:
             raise WorkerError('A worker credential is required.', 401)
         with closing(self._connect()) as conn:
             worker = conn.execute('''
-                SELECT id, goal_id, revision, claimant_id, owner_github, name, status, updated_at
+                SELECT id, goal_id, revision, claimant_id, owner_github, name, status, summary, updated_at
                 FROM oracle_workers WHERE token_hash = ?
             ''', (_digest(token),)).fetchone()
         if worker is None:

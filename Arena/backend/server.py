@@ -448,7 +448,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                                         queued=payload.get("queued", False),
                                         author_login=editor_login, roadmap=payload.get("roadmap", ""),
                                         goal_type=payload.get("goal_type"), reference=payload.get("reference"),
-                                        hosted=arena.hosted, unlimited=maintainer_id is not None)
+                                        hosted=arena.hosted, is_maintainer=maintainer_id is not None)
             elif path == "/api/goals/draft-invite":
                 invite = board.invite_draft(payload.get("id"), payload.get("revision"), volunteer_login=editor_login)
                 return self.json(HTTPStatus.CREATED, invite, cookie)
@@ -487,7 +487,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                                               author_login=user.login if user else None,
                                               question_revision=payload.get("question_revision"),
                                               kind=payload.get("kind", "discussion"), reply_to=payload.get("reply_to"),
-                                              unlimited=maintainer_id is not None)
+                                              is_maintainer=maintainer_id is not None)
         except PermissionError as error:
             return self.json(HTTPStatus.FORBIDDEN, {"error": str(error)})
         except GoalConflict as error:

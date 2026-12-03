@@ -126,6 +126,8 @@ class OpenProblemSlotTests(unittest.TestCase):
         with self.host.serve() as request:
             fields = {**fixture.FIELDS, "evidence": "", "roadmap": "", "goal_type": "library-merging"}
             self.call(request, "/api/goals", {**fields, "reference": "http://example.org/lib"}, cookie=self.author, expect=400)
+            for private in ("https://localhost:8443/x", "https://user:pw@example.org/x", "https://10.0.0.1/x"):
+                self.call(request, "/api/goals", {**fields, "reference": private}, cookie=self.author, expect=400)
             goal = self.call(request, "/api/goals", {**fields, "reference": "https://example.org/lib"},
                              cookie=self.author)["created"]
             seen = self.board_goal(request, goal, self.author)
@@ -151,6 +153,38 @@ class OpenProblemSlotTests(unittest.TestCase):
             self.call(request, "/api/directions", comment, cookie=self.participant, expect=429)
             self.call(request, "/api/directions", comment, cookie=self.maintainer)
             self.assertIn("reference material only", self.board_goal(request, goals[0])["brief"])
+
+    def test_caps_hold_at_the_claim_and_an_open_problem_is_never_claimed_whole(self):
+        with self.host.serve() as request:
+            goal = self.goal(request)
+            # Two invitations copied before either agent claims: the second claim is still refused.
+            first, second = (self.call(request, "/api/workers/invite", {"goal_id": goal, "revision": 1, "checkpoint": n},
+                                       cookie=self.participant, expect=201) for n in (1, 2))
+            self.call(request, "/api/workers/report", {"name": "A", "status": "working"}, token=first["pairing_code"])
+            refused = self.call(request, "/api/workers/report", {"name": "B", "status": "working"},
+                                token=second["pairing_code"], expect=409)
+            self.assertIn("already have an agent", refused["error"])
+        with self.host.serve() as request:
+            goal = self.goal(request)
+            for number in (1, 2, 3):
+                self.call(request, "/api/goals/checks", {"id": goal, "revision": 1, "action": "retire", "number": number,
+                                                         "reason": "Replaced."}, cookie=self.maintainer)
+            self.call(request, "/api/workers/invite", {"goal_id": goal, "revision": 1}, cookie=self.participant, expect=409)
+
+    def test_an_approved_open_problem_keeps_its_revision_and_deleting_comments_does_not_reset_the_limit(self):
+        with self.host.serve() as request:
+            goal = self.goal(request)
+            seen = self.board_goal(request, goal, self.maintainer)
+            # Checks belong to the approved revision, and an approved ticket takes no further edits.
+            self.call(request, "/api/goals/edit", {"id": goal, "revision": 1, "title": seen["title"] + " again",
+                                                   "category": seen["category"], "description": seen["description"],
+                                                   "evidence": seen["evidence"], "roadmap": seen["roadmap"]},
+                      cookie=self.maintainer, expect=409)
+            comment = {"goal_id": goal, "question_revision": 1, "text": "A comment."}
+            for _ in range(30):
+                posted = self.call(request, "/api/directions", comment, cookie=self.participant)["created"]
+                self.call(request, "/api/directions/delete", {"id": posted}, cookie=self.participant)
+            self.call(request, "/api/directions", comment, cookie=self.participant, expect=429)
 
 
 if __name__ == "__main__":

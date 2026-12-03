@@ -2,7 +2,7 @@
 // Owns the #roadmap, #discussion and #history fragments and reads saved revisions from api/goals/revisions.
 // Writes go through callbacks from app.js. Status and results are in ticket-results.js.
 import { fixtureSteps, roadmapInputs } from "./roadmap-editor.js?v=3";
-import { createTicketDiscussion } from "./ticket-discussion.js?v=16";
+import { createTicketDiscussion } from "./ticket-discussion.js?v=17";
 import { previewRoadmaps } from "./preview-roadmaps.js?v=10";
 
 export function ticketTarget(hash = location.hash) {
@@ -19,7 +19,7 @@ export function ticketTarget(hash = location.hash) {
 }
 
 export function createTicketReader(root, {
-  escape, sourceURL, linkHost, formatDate, githubProfile, sampleAvatar, siteChevron, request,
+  escape, sourceURL, sourceLink, formatDate, githubProfile, sampleAvatar, siteChevron, request,
   pipelineStatusLabels, goalPipelineStatus, goalTypeLabels, getRoadmapProgress, getTicketVolunteers, editable, openHistoryView, revisionBriefURL,
 }) {
   const discussion = createTicketDiscussion({ escape, formatDate, commentAuthor: contributorChip });
@@ -325,7 +325,7 @@ export function createTicketReader(root, {
       <div class="draft-heading"><h2 id="prompt-${id}" tabindex="-1">Prompt</h2></div>
       ${goal.description ? `<p>${escape(goal.description)}</p>` : '<p class="draft-empty">No prompt yet.</p>'}
       ${goal.evidence ? `<p><strong>What would count as an answer?</strong> ${escape(goal.evidence)}</p>` : ""}
-      ${source ? `<p><a href="${escape(source)}" rel="noopener nofollow">${escape(goal.source.label || "Source")} ↗</a> <span class="link-host">${escape(linkHost(source))}</span></p>` : ""}
+      ${source ? `<p>${sourceLink(goal.source)}</p>` : ""}
     </div>`;
   }
 

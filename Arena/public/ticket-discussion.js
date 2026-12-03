@@ -97,7 +97,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
   // A thin line between comments where the ticket's status changed, so the comments read in order.
   // Changes with no comment between them fold into the latest one; it opens the whole run, oldest first, as a popup.
   function eventLine(event) {
-    return `<span>${escape(event.label)}</span><time datetime="${escape(event.at)}">${escape(formatDate(event.at))}</time>`;
+    return `<span${event.note ? ` title="${escape(event.note)}"` : ""}>${escape(event.label)}</span><time datetime="${escape(event.at)}">${escape(formatDate(event.at))}</time>`;
   }
 
   function eventRows(events) {

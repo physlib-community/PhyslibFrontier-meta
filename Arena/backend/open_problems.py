@@ -9,7 +9,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import re
 
-from board import CURRENT_GOAL, GoalConflict, check_revision, checked_text, native_goal
+from board import CURRENT_GOAL, GoalConflict, check_revision, checked_text, live_checks, native_goal
 from roadmap_progress import MAX_STEP_TITLE_CHARS, roadmap_checkpoints
 
 
@@ -36,21 +36,10 @@ GOAL_MODE = {
 }
 
 def is_open_problem(goal) -> bool:
-    return goal.get("goal_type") == "open-problems" or "open-problems" in (goal.get("goal_types") or ())
+    return goal.get("goal_type") == "open-problems"
 
 
-def live_checks(conn, goal_id, revision, roadmap) -> list[dict]:
-    """The roadmap's checks plus those a maintainer added, without the retired ones. Checks never depend on each other."""
-    saved = {row["number"]: row for row in conn.execute(
-        "SELECT * FROM open_checks WHERE goal_id = ? AND revision = ? ORDER BY number", (goal_id, revision))}
-    checks = [{"checkpoint": step["checkpoint"], "title": step["title"], "description": step["description"], "depends_on": []}
-              for step in roadmap_checkpoints(roadmap)]
-    checks += [{"checkpoint": number, "title": row["title"], "description": row["description"], "depends_on": []}
-               for number, row in saved.items() if row["title"] is not None]
-    return [check for check in checks if not (saved.get(check["checkpoint"]) and saved[check["checkpoint"]]["retired_at"])]
-
-
-def _approved_open_problem(board, conn, goal_id, revision):
+def _approved_open_problem(conn, goal_id, revision):
     goal_id = checked_text(goal_id, "Goal", 128)
     check_revision(revision)
     current = conn.execute(CURRENT_GOAL, (goal_id,)).fetchone()
@@ -67,7 +56,8 @@ def _approved_open_problem(board, conn, goal_id, revision):
 
 def check_from_comment(text: str) -> tuple[str, str]:
     """A check's title and description from the comment a maintainer chose: its first sentence names it."""
-    first = re.split(r"(?<=[.?!])\s|\n", text.strip(), maxsplit=1)[0].rstrip(".")
+    first = re.split(r"(?<=[.?!])\s|\n", text.strip(), maxsplit=1)[0]
+    first = first.replace("`", "").replace("**", "").strip().rstrip(".")   # roadmap step titles take neither
     if len(first) > MAX_STEP_TITLE_CHARS:
         first = first[:MAX_STEP_TITLE_CHARS - 1].rsplit(" ", 1)[0] + "…"
     return first, text.strip()
@@ -79,7 +69,7 @@ def add_check(board, goal_id, revision, title, description, *, maintainer_login,
     description = checked_text(description, "Check", MAX_CHECK_CHARS)
     with closing(board.connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        current = _approved_open_problem(board, conn, goal_id, revision)
+        current = _approved_open_problem(conn, goal_id, revision)
         checks = live_checks(conn, current["id"], revision, current["roadmap"])
         if unfinished(checks) >= MAX_LIVE_CHECKS:
             raise GoalConflict(f"This question already has {MAX_LIVE_CHECKS} open checks. Accept or retire one first.")
@@ -101,7 +91,7 @@ def retire_check(board, goal_id, revision, number, reason, *, maintainer_login, 
         raise ValueError("Choose a check to retire.")
     with closing(board.connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        current = _approved_open_problem(board, conn, goal_id, revision)
+        current = _approved_open_problem(conn, goal_id, revision)
         if number not in {check["checkpoint"] for check in live_checks(conn, current["id"], revision, current["roadmap"])}:
             raise GoalConflict("This check is not open.")
         if claimed(number):

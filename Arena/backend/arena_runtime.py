@@ -43,9 +43,8 @@ def goal_brief(goal, *, pinned=False, checkpoint=None):
         "What to check",
         goal["evidence"] or "Checks still to be drafted.",
     ]
-    goal_type = goal.get("goal_type") or next(iter(goal.get("goal_types") or ()), None)
-    if goal_type in open_problems.GOAL_MODE:
-        lines.extend(["", "How to work on this type of goal", open_problems.GOAL_MODE[goal_type]])
+    if goal.get("goal_type") in open_problems.GOAL_MODE:
+        lines.extend(["", "How to work on this type of goal", open_problems.GOAL_MODE[goal["goal_type"]]])
     if checkpoint is not None:
         lines.extend(["", f"Assigned checkpoint {checkpoint['checkpoint']}. {checkpoint['title']}",
                       checkpoint["description"]])
@@ -240,12 +239,11 @@ class ArenaRuntime:
     def board_payload(self, voter, created=None, *, is_maintainer=False, lock_goals=True):
         assignments = self.workers.get()["workers"]
         goal_locked = self._goal_locks(assignments) if lock_goals else None
-        payload = self.board.get(voter, goal_locked=goal_locked, hosted=self.hosted, is_maintainer=is_maintainer)
+        payload = self.board.get(voter, goal_locked=goal_locked, hosted=self.hosted, is_maintainer=is_maintainer,
+                                 events=True)
         catalog = checkpoint_catalog(payload["goals"], assignments)
         for goal in payload["goals"]:
             goal["brief"] = goal_brief(goal)
-            # A maintainer keeps an approved open problem supplied with checks.
-            goal["can_manage_checks"] = bool(is_maintainer and goal["queued"] and "checks" in goal)
             goal["checkpoints"] = catalog.get(goal["id"], {}).get("steps", [])
             # A draft's steps are not claimable yet, but the Globe shows them as planned work in the goal's folder.
             goal["planned_checkpoints"] = [] if goal["checkpoints"] or not goal["roadmap"] else [
@@ -287,14 +285,14 @@ class ArenaRuntime:
         feed = self.worker_feed(reviewer_id=reviewer_id, voter_id=voter_id)
         return self.native_worker_feed(feed)
 
-    def _validate_pairing(self, goal_id, revision, approved_at, checkpoint=None):
+    def _validate_pairing(self, goal_id, revision, approved_at, checkpoint=None, *, login=None):
         if revision is None and not self.hosted:
             return None
         goal = self.board.dispatchable_goal(goal_id, revision, hosted=self.hosted, require_revision=True)
         approval = goal["approval"]
         if approval and approved_at != approval["approved_at"]:
             raise GoalConflict("This invitation predates maintainer approval. Copy a new brief before claiming.")
-        self._check_open_problem_load(goal)
+        self._check_open_problem_load(goal, checkpoint, login=login)
         if checkpoint is not None:
             return select_checkpoint(goal, checkpoint)["depends_on"]
         return roadmap_step_total(goal["roadmap"]) if approval else None
@@ -303,21 +301,31 @@ class ArenaRuntime:
         rows = self.workers.get()["workers"] if assignments is None else assignments
         return [row for row in rows if (row["goal_id"], row["revision"]) == (goal["id"], goal["revision"])]
 
-    @staticmethod
-    def _waiting_results(rows):
-        return sum(1 for row in rows if row["status"] == "evidence-ready" and not row["reviews"]
-                   and not row["sample_owner"])
+    def _review_backlog(self, goal, assignments):
+        """True while enough results on this question wait for a maintainer that it takes no new claims."""
+        waiting = sum(1 for row in self._scope_workers(goal, assignments)
+                      if row["status"] == "evidence-ready" and not row["reviews"] and not row["sample_owner"])
+        return waiting >= open_problems.MAX_WAITING_RESULTS
 
-    def _check_open_problem_load(self, goal, *, login=None):
+    def _claim_validator(self, token):
+        """The claim check for one invitation, carrying the person it was made for so the per-person cap holds at
+        redemption and not only when the invitation was copied."""
+        login = self.workers.pairing_owner(token)
+        return lambda *scope: self._validate_pairing(*scope, login=login)
+
+    def _check_open_problem_load(self, goal, checkpoint=None, *, login=None):
         """Hold new claims on an open problem while results wait for review, and keep one claim per person."""
         if not open_problems.is_open_problem(goal):
             return
+        if checkpoint is None:
+            # An open problem is worked one check at a time, also when every check has been retired.
+            raise WorkerError("Choose one of this question's open checks.", 409)
         assignments = self.workers.get()["workers"]
-        if self._waiting_results(self._scope_workers(goal, assignments)) >= open_problems.MAX_WAITING_RESULTS:
+        if self._review_backlog(goal, assignments):
             raise WorkerError(f"{open_problems.MAX_WAITING_RESULTS} results on this question are waiting for a "
                               "maintainer. New claims open once one has been read.", 409)
         if login:
-            open_ids = {row["id"] for row in self.board.get(hosted=self.hosted)["goals"] if open_problems.is_open_problem(row)}
+            open_ids = self.board.open_problem_ids()
             mine = sum(1 for row in assignments if row["online"] and row["goal_id"] in open_ids
                        and (row.get("owner_github") or "").casefold() == login.casefold())
             if mine >= open_problems.MAX_CLAIMS_PER_PERSON:
@@ -358,7 +366,7 @@ class ArenaRuntime:
             checkpoint = select_checkpoint(goal, payload["checkpoint"]) if "checkpoint" in payload else None
             if checkpoint is not None and payload.get("revision") is None:
                 raise WorkerError("Choose the saved revision for this checkpoint.")
-            self._check_open_problem_load(goal, login=user.login if user else None)
+            self._check_open_problem_load(goal, checkpoint, login=user.login if user else None)
             brief = goal_brief(goal, checkpoint=checkpoint)
             upload = self.frontier_upload(goal["id"])
             if upload:
@@ -414,8 +422,8 @@ class ArenaRuntime:
             assignments = self.workers.get()["workers"]
             for goal in goals:
                 # An open problem with results waiting for review takes no new claims.
-                if (open_problems.is_open_problem(goal) and self._waiting_results(self._scope_workers(goal, assignments))
-                        >= open_problems.MAX_WAITING_RESULTS):
+                if open_problems.is_open_problem(goal) and (
+                        not task_checkpoints(goal) or self._review_backlog(goal, assignments)):
                     available.pop(goal["id"], None)
             return {"tickets": [
                 {"goal_id": goal["id"], "revision": goal["revision"], "title": goal["title"], "votes": goal["votes"],
@@ -433,7 +441,7 @@ class ArenaRuntime:
         if "retry_key" in payload:
             report["retry_key"] = payload["retry_key"]
         with self._assignment_lock:
-            result = self.workers.report(token, report, validate_task=self._validate_pairing,
+            result = self.workers.report(token, report, validate_task=self._claim_validator(token),
                                          auto_scope=(goal_id, revision, number), resolve_auto_task=self._resolve_auto_task)
         return self._worker_response(result)
 
@@ -447,16 +455,14 @@ class ArenaRuntime:
             return   # not a claimed, attributed assignment; the report itself is checked below
         if self.board.goal_type(scope["goal_id"]) != "open-problems":
             return
-        summary = payload.get("summary")
-        if "summary" not in payload:
-            summary = next((row["summary"] for row in self.workers.get()["workers"] if row["id"] == scope["id"]), "")
+        summary = payload["summary"] if "summary" in payload else scope["summary"]
         if problem := open_problems.result_problem(summary):
             raise WorkerError(problem)
 
     def report_worker(self, token, payload):
         self._check_result_form(token, payload)
         with self._assignment_lock:
-            result = self.workers.report(token, payload, validate_task=self._validate_pairing)
+            result = self.workers.report(token, payload, validate_task=self._claim_validator(token))
         return self._worker_response(result)
 
     def _worker_response(self, result):
