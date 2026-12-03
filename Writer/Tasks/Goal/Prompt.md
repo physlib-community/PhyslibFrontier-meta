@@ -1,0 +1,40 @@
+## Working on a PhyslibArena goal
+
+A goal is a physics question or result, proposed on PhyslibArena and approved by a reviewer. It is in `<goal>`, with its ID. People may have added directions to it; follow them. Your job is to make one real step of progress on it, and to record what you did so the next run can carry on.
+
+### Where things go
+
+Everything for the goal lives in `Goals/<goal ID>/`:
+
+| File | What it holds |
+| --- | --- |
+| `Evidence/Challenge.lean` | The goal, stated precisely in Lean, as a definition `def challenge : Prop := ...`, so it needs no proof and no `sorry`. |
+| `Evidence/Solution.lean` | A proof of the challenge, `lemma solution : challenge := ...`, built from results in `PhyslibFrontier/`. Only once it is fully proved. |
+| `Evidence/*.md` | The evidence for a physicist: what is proved, under which assumptions, why the Lean statement captures the goal, and references. |
+| `ScratchPad/*.md` | Working notes: the plan, what has been tried, what failed and why, and the next steps. |
+
+Results that could be reused belong in the library, `PhyslibFrontier/`, with full documentation, not in the goal's files. `Solution.lean` should be short: it puts library results together.
+
+The files in `Goals/` aren't part of the library, so `lake build` doesn't compile them, although CI's copyright, style and no-`theorem` checks still apply. Compile every Lean file in `Goals/` you change yourself, with `lake env lean Goals/<goal ID>/Evidence/Challenge.lean` (and the same for `Solution.lean`): it must compile with no errors, no warnings and no `sorry`. Each starts with the copyright header and `import PhyslibFrontier`.
+
+### Steps
+
+1. **Read what's there.** Read everything in `Goals/<goal ID>/`, especially the scratch pad, and the parts of `PhyslibFrontier/` it uses. Don't redo work that's done or repeat an approach the notes say failed.
+2. **Choose one step.** Pick the most useful next step that fits in one change, for example:
+   - state the challenge in Lean, if there is no `Challenge.lean` yet; nothing else should come first, since the statement defines what solving the goal means;
+   - add the definitions, or prove the lemmas, the solution will need, in `PhyslibFrontier/`;
+   - complete `Solution.lean`, if the library now has what it needs;
+   - write or improve the evidence, so a physicist can judge the result.
+3. **Do it**, to the standard of the contribution handbook.
+4. **Update the scratch pad**: what you did, what you learned, and the next steps. Always do this, even when the step didn't work out.
+5. **Check.** Run `check`, and compile the goal's Lean files as above.
+
+### Be exact about what is shown
+
+- The challenge must state the goal faithfully: not a weaker or easier statement that happens to be provable. If the goal is ambiguous, choose the reading its text and directions support best, and explain the choice in the evidence.
+- The evidence must claim exactly what is proved, under exactly the assumptions the Lean statement makes. A successful build is not evidence that the physics is right; say why the statement captures the physics.
+- If the goal looks wrong, unclear or out of reach, say so in the scratch pad, explain why, and submit only that.
+
+### Your description
+
+Say which step you took, how it advances the goal, and what the scratch pad lists as the next steps.

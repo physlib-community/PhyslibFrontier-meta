@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Set up the PhyslibFrontier writer on your computer. Run it once, and again
+# whenever you want to change your settings or check they still work.
+#
+#   ./Writer/setup                   ask for anything missing, then check everything
+#   ./Writer/setup --replace SECRET  enter a new value for one secret:
+#                                    anthropic-api-key or gerrit-http-password
+#
+# Needs Docker (Docker Desktop on macOS and Windows), git, curl and Python 3.11 or later.
+# Secrets are kept one per file in Writer/secrets/, readable only by you.
+set -euo pipefail
+umask 077
+
+WRITER_DIR="$(cd "$(dirname "$0")" && pwd)"
+META_DIR="$(dirname "$WRITER_DIR")"
+ENV_FILE="$WRITER_DIR/.env"
+SECRETS_DIR="$WRITER_DIR/secrets"
+ANTHROPIC_VERSION=2026-10-21
+REPLACE=""
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --replace) shift; REPLACE="${1:?--replace needs a secret name}" ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+  shift
+done
+case "$REPLACE" in
+  ""|anthropic-api-key|gerrit-http-password) ;;
+  *) echo "Unknown secret '$REPLACE'." >&2; exit 1 ;;
+esac
+
+say() { printf '\n==> %s\n' "$*"; }
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+say "Checking this computer"
+command -v docker >/dev/null || die "Docker is not installed. Install Docker Desktop, or Docker Engine on Linux."
+docker info >/dev/null 2>&1 || die "Docker is not running, or this user can't use it."
+command -v git >/dev/null || die "git is not installed."
+command -v curl >/dev/null || die "curl is not installed."
+PYTHON="$(command -v python3 || true)"
+[ -n "$PYTHON" ] || die "Python 3 is not installed."
+"$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "The writer needs Python 3.11 or later."
+if docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+  echo "gVisor is available: commands will run under it."
+else
+  echo "gVisor isn't available, so commands run in an ordinary Docker container (on macOS and Windows,"
+  echo "inside Docker's virtual machine). On Linux, installing gVisor adds another layer:"
+  echo "https://gvisor.dev/docs/user_guide/install/"
+fi
+if git -C "$WRITER_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  for path in "$ENV_FILE" "$SECRETS_DIR/check" "$WRITER_DIR/.data/check"; do
+    git -C "$WRITER_DIR" check-ignore -q "$path" || die "${path#"$WRITER_DIR"/} is not gitignored. Restore Writer/.gitignore first."
+  done
+fi
+
+ask() {
+  [ -t 0 ] || die "No terminal to ask for $1. Run this script interactively."
+  local value
+  read -r -p "$1${2:+ [$2]}: " value
+  printf '%s' "${value:-${2:-}}"
+}
+
+say "Your settings"
+if [ -f "$ENV_FILE" ]; then
+  # shellcheck disable=SC1090
+  set -a; . "$ENV_FILE"; set +a
+fi
+CORE_URL="$(sed -n '/^\[core\]/,/^\[/{s/^url *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
+CORE_URL="${CORE_URL%/}/"
+if [ -z "${GERRIT_USER:-}" ] || [ -z "${GIT_NAME:-}" ] || [ -z "${GIT_EMAIL:-}" ]; then
+  echo "Your changes are uploaded to $CORE_URL with your own account."
+  echo "Sign in there with GitHub first, and note your username (Settings > Profile)."
+  GERRIT_USER="$(ask "Gerrit username" "${GERRIT_USER:-}")"
+  [[ "$GERRIT_USER" =~ ^[A-Za-z0-9._@-]+$ ]] || die "'$GERRIT_USER' doesn't look like a Gerrit username."
+  GIT_NAME="$(ask "Your name, for your commits" "${GIT_NAME:-$(git config --global user.name || true)}")"
+  GIT_EMAIL="$(ask "Your email, as registered on $CORE_URL" "${GIT_EMAIL:-$(git config --global user.email || true)}")"
+  cat > "$ENV_FILE" <<EOF
+# Settings for ./Writer/write. Nothing here is secret: the secrets are in secrets/.
+GERRIT_USER=$GERRIT_USER
+GIT_NAME=$GIT_NAME
+GIT_EMAIL=$GIT_EMAIL
+EOF
+fi
+echo "Uploading as $GERRIT_USER, committing as $GIT_NAME <$GIT_EMAIL>."
+
+say "Your secrets"
+mkdir -p "$SECRETS_DIR"; chmod 700 "$SECRETS_DIR"
+store_secret() {
+  local name="$1" file="$SECRETS_DIR/$1" value
+  [ -t 0 ] || die "No terminal to ask for $name. Run this script interactively."
+  case "$name" in
+    anthropic-api-key) echo "Your Anthropic API key. The agent's usage is billed to it, so give it a spend limit." ;;
+    gerrit-http-password) echo "Your Gerrit HTTP password: at ${CORE_URL}settings/#HTTPCredentials, generate a new password." ;;
+  esac
+  read -r -s -p "  Paste it (it won't be shown): " value; echo
+  [ -n "$value" ] || die "$name can't be empty."
+  printf '%s' "$value" > "$file.new"; mv -f "$file.new" "$file"
+}
+for name in anthropic-api-key gerrit-http-password; do
+  if [ "$name" = "$REPLACE" ] || [ ! -s "$SECRETS_DIR/$name" ]; then store_secret "$name"; fi
+  chmod 600 "$SECRETS_DIR/$name"
+done
+
+# Secrets reach curl as a config file on standard input, never as arguments.
+quote() { local s="$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
+say "Checking your Gerrit account"
+status="$(printf 'user = %s\n' "$(quote "$GERRIT_USER:$(cat "$SECRETS_DIR/gerrit-http-password")")" \
+  | curl -sS -K - -o /dev/null -w '%{http_code}' "${CORE_URL}a/accounts/self")" || die "Can't reach $CORE_URL."
+case "$status" in
+  200) echo "Signed in as $GERRIT_USER." ;;
+  401|403) die "Gerrit rejected your username or HTTP password. Fix it with: ./Writer/setup --replace gerrit-http-password" ;;
+  *) die "Gerrit answered with HTTP $status." ;;
+esac
+
+say "Checking your Anthropic API key"
+status="$( { printf 'header = %s\n' "$(quote "x-api-key: $(cat "$SECRETS_DIR/anthropic-api-key")")"
+             printf 'header = "anthropic-version: %s"\n' "$ANTHROPIC_VERSION"; } \
+           | curl -sS -K - -o /dev/null -w '%{http_code}' 'https://api.anthropic.com/v1/models?limit=1')" \
+  || die "Can't reach api.anthropic.com."
+case "$status" in
+  200) echo "The API key works." ;;
+  401|403) die "Anthropic rejected the API key. Fix it with: ./Writer/setup --replace anthropic-api-key" ;;
+  *) echo "api.anthropic.com answered with HTTP $status; the key may still be fine." ;;
+esac
+
+say "Installing the writer's Python packages"
+[ -x "$WRITER_DIR/.venv/bin/python" ] || "$PYTHON" -m venv "$WRITER_DIR/.venv"
+"$WRITER_DIR/.venv/bin/pip" install -q --upgrade -r "$WRITER_DIR/requirements.txt"
+
+say "Building the sandbox"
+IMAGE="$(sed -n '/^\[sandbox\]/,/^\[/{s/^image *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
+docker build -q -t "$IMAGE" "$META_DIR/Reviewer/sandbox" >/dev/null
+echo "Built $IMAGE, the same sandbox the reviewers use."
+
+say "The writer is ready"
+echo "List the tasks:  ./Writer/write list"
+echo "Run one:         ./Writer/write clean-up"

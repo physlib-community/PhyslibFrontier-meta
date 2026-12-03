@@ -1,0 +1,6 @@
+# Written by ./setup and ./write. Never commit these.
+/.env
+/secrets
+/.data
+/.venv
+__pycache__/

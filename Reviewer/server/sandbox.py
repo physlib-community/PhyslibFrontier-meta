@@ -1,0 +1,308 @@
+"""Fetch a change, check its dependencies, and run its CI in the sandbox.
+
+The change's code only ever runs in sandbox containers: gVisor, no
+secrets, no access to Docker, and no network apart from the dependency
+download, which never sees the change's Lean code.
+
+This process holds the secrets and the Docker socket, so it treats the
+change as hostile data. It reads files only through git, never from the
+unpacked checkout (the change could make any file a symlink to a secret),
+and unpacks the checkout with tarfile's "data" filter, which refuses
+links that point outside it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tomllib
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path("/data/repo")
+CHECKOUT = Path("/checkout")        # volume <prefix>_checkout, mounted at /work in the sandbox
+PREP = Path("/prep")                # volume <prefix>_prep, the dependency download's working folder
+CI_INPUT = Path("/ci-input")        # volume <prefix>_ci-input, read-only input for the CI scripts
+CI_SCRIPTS = Path("/reviewer/CI-scripts")
+RUNNER = 1000                       # uid and gid of the sandbox user
+DEPS_LABEL = "physlib-reviewer.dependencies"
+NAME_CHARS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+class DependencyError(Exception):
+    """The change's toolchain or dependencies come from a source that isn't allowed."""
+
+
+@dataclass
+class Step:
+    name: str
+    passed: bool
+    timed_out: bool
+    log_tail: str
+
+
+def run(*cmd: str) -> str:
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+
+
+def clear(folder: Path) -> None:
+    """Delete everything in a folder, without following symlinks."""
+    for child in folder.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def give_to_runner(folder: Path) -> None:
+    os.lchown(folder, RUNNER, RUNNER)
+    for root, dirs, files in os.walk(folder):
+        for name in dirs + files:
+            os.lchown(os.path.join(root, name), RUNNER, RUNNER)
+
+
+# ---------------------------------------------------------------- git
+
+class Repo:
+    """A bare clone of the project, holding each fetched patch set."""
+
+    def __init__(self, fetch_url: str):
+        self.fetch_url = fetch_url
+        if not (REPO / "HEAD").exists():
+            REPO.mkdir(parents=True, exist_ok=True)
+            run("git", "init", "--bare", "-q", str(REPO))
+
+    def git(self, *args: str) -> bytes:
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        return subprocess.run(["git", "-C", str(REPO), *args], check=True,
+                              capture_output=True, env=env).stdout
+
+    def fetch(self, ref: str, number: int) -> None:
+        self.git("fetch", "-q", "--no-tags", self.fetch_url, f"+{ref}:refs/review/{number}")
+
+    def file(self, rev: str, path: str) -> str | None:
+        """A file's contents at rev, or None if it doesn't exist. Only regular files are read."""
+        entry = self.git("ls-tree", rev, "--", path).decode().split()
+        if not entry:
+            return None
+        mode, kind = entry[0], entry[1]
+        if kind != "blob" or mode not in ("100644", "100755"):
+            raise DependencyError(f"`{path}` must be a regular file.")
+        return self.git("show", f"{rev}:{path}").decode()
+
+    def diff(self, rev: str, context: int) -> str:
+        return self.git("diff", f"-U{context}", "--no-color", "--no-ext-diff", "--no-textconv",
+                        f"{rev}^", rev).decode(errors="replace")
+
+    def changed_files(self, rev: str, include_deleted: bool = True) -> list[str]:
+        only = [] if include_deleted else ["--diff-filter=d"]
+        return self.git("diff", "--name-only", *only, f"{rev}^", rev).decode(errors="replace").splitlines()
+
+    def write_ci_input(self, rev: str) -> None:
+        """Give the CI scripts the files the change adds or modifies, and a copy of its code.
+
+        The copy is mounted read-only, so the scripts lint the code as committed
+        even if the build modified /work.
+        """
+        source = CI_INPUT / "source"
+        source.mkdir(exist_ok=True)
+        self.export(rev, source)
+        (CI_INPUT / "changed-files.txt").write_text(
+            "".join(f"{path}\n" for path in self.changed_files(rev, include_deleted=False)))
+
+    def export(self, rev: str, dest: Path) -> None:
+        """Unpack the code at rev into dest, replacing what was there."""
+        archive = self.git("archive", "--format=tar", rev)
+        clear(dest)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(dest, filter="data")
+        (dest / ".lake").mkdir(exist_ok=True)
+        give_to_runner(dest)
+
+
+# ---------------------------------------------------------------- dependency check
+
+def _allowed(value: str, prefixes: list[str]) -> bool:
+    for prefix in prefixes:
+        rest = value.removeprefix(prefix)
+        if rest != value and NAME_CHARS.fullmatch(rest) and ".." not in rest:
+            return True
+    return False
+
+
+DEPENDENCY_FILES = ("lean-toolchain", "lakefile.toml", "lake-manifest.json")
+
+
+def dependency_files(repo: Repo, rev: str, deps: dict) -> dict[str, str]:
+    """Check the change's toolchain and dependencies, and return the three files that pin them."""
+    if repo.file(rev, "lakefile.lean") is not None:
+        raise DependencyError("`lakefile.lean` isn't allowed: use `lakefile.toml`, which can't run code.")
+    files = {}
+    for name in DEPENDENCY_FILES:
+        content = repo.file(rev, name)
+        if content is None:
+            raise DependencyError(f"`{name}` is missing.")
+        files[name] = content
+    check_dependency_files(files, deps)
+    return files
+
+
+def check_dependency_files(files: dict[str, str], deps: dict) -> None:
+    """Check that the three files name only allowed sources. Also used by the Writer."""
+    toolchain = files["lean-toolchain"].strip()
+    if not _allowed(toolchain, deps["toolchains"]):
+        raise DependencyError(f"The toolchain `{toolchain[:100]}` isn't from an allowed source.")
+
+    try:
+        lakefile = tomllib.loads(files["lakefile.toml"])
+    except tomllib.TOMLDecodeError as error:
+        raise DependencyError(f"`lakefile.toml` doesn't parse: {error}") from None
+    for require in lakefile.get("require", []):
+        name = require.get("name", "?")
+        if "path" in require:
+            raise DependencyError(f"Dependency `{name}` is a local path, which isn't allowed.")
+        if "git" in require:
+            if not isinstance(require["git"], str) or not _allowed(require["git"], deps["package_urls"]):
+                raise DependencyError(f"Dependency `{name}` isn't from an allowed source.")
+        elif require.get("scope") not in deps["scopes"]:
+            raise DependencyError(f"Dependency `{name}` isn't from an allowed Reservoir scope.")
+
+    try:
+        manifest = json.loads(files["lake-manifest.json"])
+    except json.JSONDecodeError as error:
+        raise DependencyError(f"`lake-manifest.json` doesn't parse: {error}") from None
+    for package in manifest.get("packages", []):
+        name = package.get("name", "?")
+        if package.get("type") != "git" or not _allowed(package.get("url", ""), deps["package_urls"]):
+            raise DependencyError(f"Package `{name}` in `lake-manifest.json` isn't from an allowed source.")
+
+
+def dependency_key(files: dict[str, str]) -> str:
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        digest.update(name.encode() + b"\0" + files[name].encode() + b"\0")
+    return digest.hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- sandbox
+
+class Sandbox:
+    def __init__(self, cfg: dict, image: str, runtime: str, prefix: str, host_ci_scripts: str):
+        self.cfg = cfg
+        self.image = image
+        self.runtime = runtime
+        self.prefix = prefix
+        self.host_ci_scripts = host_ci_scripts
+        self.elan = f"{prefix}_elan"        # toolchains, shared by every build, written only by the download
+
+    def ensure_ready(self) -> None:
+        try:
+            run("docker", "image", "inspect", self.image)
+        except subprocess.CalledProcessError:
+            raise SystemExit(f"The sandbox image {self.image} is missing. Run ./Reviewer/initial-setup.") from None
+        run("docker", "volume", "create", self.elan)
+        self._give_volume_to_runner(self.elan)
+
+    def _give_volume_to_runner(self, volume: str) -> None:
+        run("docker", "run", "--rm", "--user", "0", "--network", "none",
+            "--mount", f"type=volume,src={volume},dst=/v", self.image, "chown", f"{RUNNER}:{RUNNER}", "/v")
+
+    def _step(self, name: str, command: list[str], *, mounts: list[str], network: str,
+              workdir: str, timeout_minutes: int, log: Path) -> Step:
+        ci = self.cfg["ci"]
+        container = f"{self.prefix}-step-{uuid.uuid4().hex[:12]}"
+        args = ["docker", "run", "--rm", "--name", container, "--runtime", self.runtime,
+                "--user", f"{RUNNER}:{RUNNER}", "--read-only", "--tmpfs", "/tmp:size=1g",
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                "--cpus", str(ci["cpus"]), "--memory", ci["memory"], "--pids-limit", str(ci["pids"]),
+                "--network", network, "-e", "HOME=/tmp", "-e", "ELAN_HOME=/elan", "-w", workdir]
+        for mount in mounts:
+            args += ["--mount", mount]
+        args += [self.image, "timeout", f"{timeout_minutes}m", *command]
+
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("wb") as out:
+            try:
+                code = subprocess.run(args, stdout=out, stderr=subprocess.STDOUT,
+                                      timeout=timeout_minutes * 60 + 300).returncode
+            except subprocess.TimeoutExpired:
+                subprocess.run(["docker", "rm", "-f", container], capture_output=True)
+                code = 124
+        return Step(name, code == 0, code == 124, _tail(log, ci["log_lines"]))
+
+    def dependencies(self, key: str, files: dict[str, str], ready: list[str], log: Path) -> tuple[str, Step | None]:
+        """The volume holding the packages for this dependency set, downloading them if needed.
+
+        Returns the volume and, if a download ran and failed, that step.
+        """
+        volume = f"{self.prefix}-deps-{key}"
+        if key in ready:
+            return volume, None
+        subprocess.run(["docker", "volume", "rm", "-f", volume], capture_output=True)
+        run("docker", "volume", "create", "--label", f"{DEPS_LABEL}={self.prefix}", volume)
+        self._give_volume_to_runner(volume)
+
+        clear(PREP)
+        for name, content in files.items():
+            (PREP / name).write_text(content)
+        (PREP / ".lake").mkdir()
+        give_to_runner(PREP)
+
+        deps = self.cfg["dependencies"]
+        step = self._step("download dependencies", deps["command"], network="bridge", workdir="/prep",
+                          timeout_minutes=deps["timeout_minutes"], log=log, mounts=[
+                              f"type=volume,src={self.prefix}_prep,dst=/prep",
+                              f"type=volume,src={volume},dst=/prep/.lake/packages",
+                              f"type=volume,src={self.elan},dst=/elan",
+                          ])
+        if not step.passed:
+            subprocess.run(["docker", "volume", "rm", "-f", volume], capture_output=True)
+            return volume, step
+        return volume, None
+
+    def remove_dependencies(self, keys: list[str]) -> None:
+        for key in keys:
+            subprocess.run(["docker", "volume", "rm", "-f", f"{self.prefix}-deps-{key}"], capture_output=True)
+
+    def ci(self, deps_volume: str, log_dir: Path) -> list[Step]:
+        """Build the checkout, then run every CI script, even after one fails."""
+        ci = self.cfg["ci"]
+        work = f"type=volume,src={self.prefix}_checkout,dst=/work"
+        elan = f"type=volume,src={self.elan},dst=/elan,readonly"
+        # Each build gets its own copy of the packages, so a change can't
+        # tamper with the copy the next change builds against.
+        copy_then_build = ["sh", "-c", 'mkdir -p /work/.lake/packages && cp -a /deps/. /work/.lake/packages/ && exec "$@"', "build",
+                           *ci["build_command"]]
+        steps = [self._step("build", copy_then_build, network="none", workdir="/work",
+                            timeout_minutes=ci["build_timeout_minutes"], log=log_dir / "build.log",
+                            mounts=[work, elan, f"type=volume,src={deps_volume},dst=/deps,readonly"])]
+        if not steps[-1].passed:
+            return steps
+
+        scripts = sorted(p.name for p in CI_SCRIPTS.iterdir() if p.is_file() and os.access(p, os.X_OK))
+        for script in scripts:
+            steps.append(self._step(script, [f"/ci-scripts/{script}"], network="none", workdir="/work",
+                                    timeout_minutes=ci["script_timeout_minutes"],
+                                    log=log_dir / f"{script}.log", mounts=[
+                                        work, elan,
+                                        f"type=bind,src={self.host_ci_scripts},dst=/ci-scripts,readonly",
+                                        f"type=volume,src={self.prefix}_ci-input,dst=/ci-input,readonly",
+                                    ]))
+        return steps
+
+
+def _tail(log: Path, lines: int) -> str:
+    with log.open("rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - 200 * lines))
+        text = f.read().decode(errors="replace")
+    text = ANSI_CODES.sub("", text)   # colours don't show in Gerrit
+    return "\n".join(text.splitlines()[-lines:])
