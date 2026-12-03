@@ -1,4 +1,4 @@
-"""Check Arena's HTTP guard ordering and the upstream and static boundaries."""
+"""Check Arena's HTTP guard ordering and the static boundary."""
 
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
@@ -9,11 +9,10 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import test_goal_approval as fixture
 from board import Board
-from github_issue_writes import IssueWriteError
 from server import make_handler
 
 
@@ -61,7 +60,6 @@ class HTTPBoundaryTests(unittest.TestCase):
                 ("/api/workers/report", {}, 401, "A worker credential is required."),
                 ("/api/workers/report", bearer, 400, "Use a JSON request."),
                 ("/api/goals/draft-agent", {}, 401, "An Arena draft ticket is required."),
-                ("/api/issue-claims/release", {}, 401, "An Arena claim ticket is required."),
                 ("/api/goals", {}, 403, "Open the Arena to make changes."),
             )
             for path, headers, status, message in cases:
@@ -78,37 +76,6 @@ class HTTPBoundaryTests(unittest.TestCase):
             self.assertEqual(request("POST", path, headers={**bearer, **origin}, body=b"!")[:2],
                              (403, {"error": "This Arena is read-only."}))
 
-    def test_issue_write_uses_the_verified_session_and_invalidates_on_success(self):
-        auth = SimpleNamespace(user=Mock(return_value=SimpleNamespace(id="201")), can_write_issues=True,
-                               issue_token=Mock(return_value=None))
-        upstream = Mock()
-        writer, detail = upstream.write, upstream.detail
-        payload = {"source_id": "issue-83", "action": "comment", "body": "A test note."}
-        headers = {"Origin": fixture.ORIGIN, "Cookie": "fixture=session", "Content-Type": "application/json"}
-        path = "/api/issue-write"
-        with self.serve(auth=auth, public_origin=fixture.ORIGIN, issue_detail=detail, issue_writer=writer) as request:
-            self.assertEqual(request("POST", path, headers=headers, body=b"!")[:2],
-                             (403, {"error": "Sign in again to write to GitHub."}))
-            self.assertEqual(upstream.mock_calls, [])
-
-            auth.issue_token.return_value = "fixture-app-token"
-            writer.side_effect = IssueWriteError(409, "This issue changed. Reload it before editing.")
-            body = json.dumps(payload).encode()
-            self.assertEqual(request("POST", path, headers=headers, body=body)[:2],
-                             (409, {"error": "This issue changed. Reload it before editing."}))
-            writer.assert_called_once_with("issue-83", "comment", payload, "fixture-app-token")
-            detail.invalidate.assert_not_called()
-
-            upstream.reset_mock()
-            writer.side_effect = None
-            writer.return_value = {"ok": True}
-            self.assertEqual(request("POST", path, headers=headers, body=body)[:2], (200, {"ok": True}))
-            self.assertEqual(upstream.mock_calls, [
-                call.write("issue-83", "comment", payload, "fixture-app-token"),
-                call.detail.invalidate("issue-83"),
-            ])
-            auth.issue_token.assert_called_with("fixture=session")
-
     def test_public_agent_prompts_use_generic_ticket_context(self):
         with self.serve(public_origin=fixture.ORIGIN, preview_writes=False) as request:
             for view in ("roadmap", "draft"):
@@ -123,10 +90,10 @@ class HTTPBoundaryTests(unittest.TestCase):
 
     def test_registered_frontend_module_serves_bytes_and_allows_revalidation(self):
         module = b"export const fixture = true;\n"
-        (self.path / "github-issue-panel.js").write_bytes(module)
+        (self.path / "ticket-math.js").write_bytes(module)
         (self.path / "private.js").write_bytes(b"private")
         with self.serve(frontend_dir=self.path) as request:
-            path = "/github-issue-panel.js?v=1"
+            path = "/ticket-math.js?v=1"
             status, body, headers = request("GET", path)
             self.assertEqual((status, body), (200, module))
             self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
@@ -139,37 +106,3 @@ class HTTPBoundaryTests(unittest.TestCase):
             status, body, headers = request("GET", path, headers={"If-None-Match": etag})
             self.assertEqual((status, body, headers["ETag"]), (304, b"", etag))
             self.assertEqual(request("GET", "/private.js")[:2], (404, {"error": "Page not found."}))
-
-    def test_issue_assignment_rechecks_upstream_and_keeps_the_invited_brief(self):
-        url = "https://github.com/leanprover-community/physlib/issues/83"
-        goal = self.board.propose("contributor", "Check the limit", "Physics", "Compare normalizations.",
-                                  "Check the special case.", issue=(83, "Physlib issue #83", url), queued=True)
-        issue = {"title": "Upstream title", "body": "Original issue description", "url": url,
-                 "state": "open", "assignees": []}
-        detail = Mock()
-        detail.get.return_value = {"issue": issue, "pull_requests": []}
-        with self.serve(issue_detail=detail) as request:
-            content = {"Content-Type": "application/json"}
-            status, invite, _ = request("POST", "/api/workers/invite", headers=content,
-                                        body=json.dumps({"goal_id": goal, "revision": 1}).encode())
-            self.assertEqual(status, 201)
-            self.assertIn("Original issue description", invite["brief"])
-
-            claim_headers = {**content, "Authorization": f"Bearer {invite['pairing_code']}"}
-            claim_body = json.dumps({"name": "Fixture worker", "status": "working"}).encode()
-            path = "/api/workers/report"
-            detail.get.side_effect = OSError("fixture upstream failure")
-            self.assertEqual(request("POST", path, headers=claim_headers, body=claim_body)[:2],
-                             (503, {"error": "Couldn’t verify the GitHub issue. Try again before claiming it."}))
-
-            detail.get.side_effect = None
-            detail.get.return_value["pull_requests"] = [{"state": "OPEN", "will_close": True}]
-            self.assertEqual(request("POST", path, headers=claim_headers, body=claim_body)[:2],
-                             (409, {"error": "This issue is already assigned, in review, or closed on GitHub."}))
-
-            detail.get.return_value["pull_requests"][0]["will_close"] = False
-            issue["body"] = "Updated issue description"
-            status, claim, _ = request("POST", path, headers=claim_headers, body=claim_body)
-            self.assertEqual(status, 200)
-            self.assertEqual((claim["revision"], claim["brief"]), (1, invite["brief"]))
-            self.assertEqual(detail.get.call_args_list, [call("issue-83")] * 4)

@@ -1,6 +1,5 @@
-// Agent handoffs and the Agent Queue panel. Owns the two prompts a person copies for their agent (draftHandoff
-// and connectionBrief), the copy dialog, and the invitation requests behind them. The drafting rules, roadmap
-// schema and submit steps are not here: they live once in public/agent-guide.md, which each handoff links to.
+// Agent handoffs and the Agent Queue panel. Owns the prompts a person copies, the copy dialog, and the invitation
+// requests behind them. Drafting rules, roadmap schema and submit steps live in public/agent-guide.md.
 
 // Every address an agent is handed is the site's public one, set once in index.html (<meta name="arena-url">).
 // It does not follow the address the page happens to be open at, so a handoff never carries a local or numeric host.
@@ -47,6 +46,27 @@ function connectionBrief(goal, invite) {
   ].join("\n");
 }
 
+function autoHandoff(invite) {
+  // This invitation is minted by the instance serving the page, including on loopback.
+  const endpoint = new URL("api/workers/auto", location.href);
+  const reports = new URL("report", endpoint);
+  return [
+    "Pick one queued Physlib Arena ticket and claim one available work unit.",
+    "",
+    `Agent guide: ${agentGuideURL}`,
+    'Read "Pick for me" for discovery and claiming, then follow "Work on a checkpoint".',
+    "",
+    `Before ${invite.expires_at}, POST to ${endpoint} with:`,
+    `Authorization: Bearer ${invite.pairing_code}`,
+    "Content-Type: application/json",
+    '{"action":"list"}',
+    "",
+    "Use a random number generator to choose one ticket in proportion to its positive vote score. Claim one available unit on it. If another agent gets there first, refresh the list and draw again.",
+    `After claiming, send progress and evidence to ${reports}.`,
+    "Keep this code and the worker token Arena returns private. Show me the result and the checks you ran before you submit.",
+  ].join("\n");
+}
+
 // The drafting handoff names one ticket and the two requests. The rules for a draft live once, in the agent guide.
 function draftHandoff(goal, invite) {
   const endpoint = new URL("api/goals/draft-agent", site);
@@ -76,6 +96,7 @@ export function agentHandoffPreviews() {
   return {
     draft: draftHandoff(goal, invite),
     checkpoint: connectionBrief(goal, { ...invite, checkpoint: "CHECKPOINT" }),
+    auto: autoHandoff(invite),
   };
 }
 
@@ -119,8 +140,7 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
       pending = false;
     }
     onUpdate?.(feed?.workers ?? [], {
-      error: !feed, events: feed?.events, githubAssigned: feed?.github_assigned, githubSources: feed?.github_sources,
-      githubAssignmentState: feed?.github_assigned_state, checkpoints: feed?.checkpoints,
+      error: !feed, events: feed?.events, checkpoints: feed?.checkpoints,
     });
   }
 
@@ -135,11 +155,11 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
     brief.select();
   }
 
-  async function connect(goal, step) {
-    if (!goal || dialog.open || connecting) return;
+  async function copyInvitation(path, payload, handoff, heading) {
+    if (dialog.open || connecting) return;
     connecting = true;
-    const prepared = request("api/workers/invite", { goal_id: goal.id, revision: goal.revision, checkpoint: step?.checkpoint })
-      .then((invite) => ({ text: connectionBrief(goal, invite), expiresAt: invite.expires_at }));
+    const prepared = request(path, payload)
+      .then((invite) => ({ text: handoff(invite), expiresAt: invite.expires_at }));
     const clipboardWrite = writePreparedBrief(prepared);
     try {
       const { text, expiresAt } = await prepared;
@@ -148,13 +168,23 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
         if (!copied) await navigator.clipboard.writeText(text);
         announce("Copied. Paste it into your agent within 10 minutes.");
       } catch {
-        showCopyDialog(text, `Copy the selected brief and paste it into your agent before ${formatDate(expiresAt)}.`);
+        showCopyDialog(text, `Copy the selected brief and paste it into your agent before ${formatDate(expiresAt)}.`, heading);
       }
     } catch (error) {
       announce(error.message);
     } finally {
       connecting = false;
     }
+  }
+
+  function connect(goal, step) {
+    if (!goal) return;
+    return copyInvitation("api/workers/invite", { goal_id: goal.id, revision: goal.revision, checkpoint: step?.checkpoint },
+      invite => connectionBrief(goal, invite));
+  }
+
+  function connectAuto() {
+    return copyInvitation("api/workers/auto-invite", {}, autoHandoff, "Pick for me");
   }
 
   async function connectDraft(goal) {
@@ -188,7 +218,7 @@ export function initWorkers({ request, formatDate, announce, onUpdate }) {
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 8_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  return { connect, connectDraft, showCopyDialog };
+  return { connect, connectAuto, connectDraft, showCopyDialog };
 }
 
 // Agent Queue panel on Goals: tickets waiting for an agent, current claims, and the
@@ -212,27 +242,28 @@ export function createAgentQueue(root, count, { escape, formatDate, generatedAva
     </li>`;
   }
 
-  function render({ ready, loading, upstreamReady, waiting, claims, chosen, queueMessage, claimMessage }) {
+  function render({ ready, loading, waiting, claims, openGoal, autoAvailable, readOnly, queueMessage, claimMessage }) {
     const focused = document.activeElement;
     const queueScroll = root.querySelector("#queue-order")?.scrollTop ?? 0;
     const previewSize = 4;
+    const handoffHelp = readOnly ? "Open a ticket to read its brief." : autoAvailable
+      ? "Let your agent draw a ticket using vote scores." : "Pick for me needs an available ticket with a positive score.";
     count.textContent = ready ? String(waiting.length) : "";
     const claimed = `<section class="queue-stage" id="workers" aria-labelledby="queue-claims-title">
-      <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready && upstreamReady ? claims.length : ""}</span></div>
+      <div class="panel-heading queue-stage-heading"><h3 id="queue-claims-title">Claimed</h3><span class="queue-count">${ready ? claims.length : ""}</span></div>
       ${claimMessage && !loading ? `<p role="status">${claimMessage}</p>` : ""}
-      ${claims.length ? `<ul>${claims.map(claimRow).join("")}</ul>` : ready && upstreamReady ? "<p>No current claims.</p>" : ""}
+      ${claims.length ? `<ul>${claims.map(claimRow).join("")}</ul>` : ready ? "<p>No current claims.</p>" : ""}
     </section>`;
     const markup = `<section class="queue-stage" id="queue-next" aria-label="Waiting for an agent">
       ${!ready ? `<p role="status">${queueMessage}</p>` :
         waiting.length ? `<ol id="queue-order"${waiting.length > previewSize ? ' tabindex="0"' : ""} aria-label="Tickets in priority order">${waiting.map((goal, index) => `<li><a class="queue-card-link" href="#goal-${escape(goal.id)}"
-          data-queue-focus="${escape(goal.id)}"${goal.id === chosen?.id ? ' aria-current="true"' : ""}><span class="queue-position" aria-hidden="true">${index + 1}</span><span class="queue-ticket"><span class="queue-title">${escape(goal.title)}</span></span></a></li>`).join("")}</ol>` : "<p>No tickets waiting.</p>"}
+          data-queue-focus="${escape(goal.id)}"${goal.id === openGoal ? ' aria-current="true"' : ""}><span class="queue-position" aria-hidden="true">${index + 1}</span><span class="queue-ticket"><span class="queue-title">${escape(goal.title)}</span></span></a></li>`).join("")}</ol>` : "<p>No tickets waiting.</p>"}
       </section>
       ${claimed}
       <section class="issue-picker queue-copy" aria-label="Add your agent">
         <h3>Add your agent</h3>
-        <div class="issue-copy"><p>${chosen ? "Paste the prompt to get started. " : "Copy a prompt for your agent once a ticket is queued. "}<a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
-        <button type="button" class="button button--blue-dark" data-action="volunteer-agent" data-queue-focus="copy"
-          ${chosen ? `data-id="${escape(chosen.id)}" aria-label="Volunteer your agent: ${escape(chosen.title)}"` : "disabled"}>Volunteer your agent</button></div>
+        <div class="issue-copy"><p>${handoffHelp} <a class="agent-guide-link" href="#agent-guide">Agent Guide</a></p>
+        <button type="button" class="button button--blue-dark" data-action="pick-for-me" data-queue-focus="copy"${autoAvailable ? "" : " disabled"}>Pick for me</button></div>
       </section>`;
     root.setAttribute("aria-busy", String(loading));
     if (markup !== lastMarkup) {

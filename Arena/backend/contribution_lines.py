@@ -38,11 +38,18 @@ def ticket_contributions(board) -> list[dict]:
     with closing(board.connect()) as conn:
         titles = {row["id"]: row["title"] for row in conn.execute("SELECT id, title FROM goals")}
         logins = {row["voter"]: row["login"] for row in conn.execute("SELECT voter, login FROM verified_voter_logins")}
-        # Votes carry no date, so they add to the total without moving the "latest" ticket.
-        for row in conn.execute("SELECT voter FROM votes WHERE value = 1 "
-                                "UNION ALL SELECT voter FROM roadmap_endorsements"):
-            if row["voter"] in logins:
-                person(logins[row["voter"]])["votes"] += 1
+        # A vote names a goal, a comment, or one saved roadmap ("<goal id>@<revision>"). Older votes have no time.
+        comment_goals = {row["id"]: row["goal_id"] for row in conn.execute("SELECT id, goal_id FROM directions")}
+        for row in conn.execute("SELECT kind, target_id, voter, voted_at FROM votes WHERE value = 1 "
+                                "UNION ALL SELECT 'roadmap', target_id, voter, voted_at FROM roadmap_endorsements"):
+            if row["voter"] not in logins:
+                continue
+            entry = person(logins[row["voter"]])
+            entry["votes"] += 1
+            goal_id = {"direction": comment_goals.get(row["target_id"]),
+                       "roadmap": row["target_id"].rpartition("@")[0]}.get(row["kind"], row["target_id"])
+            if goal_id in titles:
+                touch(entry, row["voted_at"], goal_id, titles[goal_id])
         for row in conn.execute("SELECT goal_id, author_login, created_at FROM directions "
                                 "WHERE deleted = 0 AND author_login IS NOT NULL"):
             entry = person(row["author_login"])

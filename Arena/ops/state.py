@@ -25,7 +25,6 @@ def state_files(board_name):
     return {
         board_name: "goals",
         f"{stem}-workers.sqlite3": "oracle_workers",
-        f"{stem}-issue-claims.sqlite3": "issue_claim_tickets",
     }
 
 
@@ -108,8 +107,10 @@ def restore(source, output):
     board_name = manifest.get("board")
     files = state_files(board_name)
     checksums = manifest.get("sha256")
-    if not isinstance(checksums, dict) or checksums.keys() != files.keys():
-        raise ValueError("The manifest must list exactly the three Arena state databases.")
+    # Backups made while Arena kept GitHub issue reservations list a third database. It is no longer restored.
+    retired = {f"{Path(board_name).stem}-issue-claims.sqlite3"}
+    if not isinstance(checksums, dict) or checksums.keys() - retired != files.keys():
+        raise ValueError("The manifest must list the Arena board and workers databases.")
     with private_directory(output):
         for name, required_table in files.items():
             original = source / name
@@ -127,7 +128,7 @@ def restore(source, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    save = commands.add_parser("backup", help="Snapshot the board, workers, and issue claims.")
+    save = commands.add_parser("backup", help="Snapshot the board and workers.")
     save.add_argument("database", type=Path, help="The --database path used by the stopped Arena.")
     save.add_argument("output", type=Path, help="A new private backup directory.")
     load = commands.add_parser("restore", help="Verify a backup and restore into fresh state.")

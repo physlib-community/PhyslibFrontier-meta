@@ -21,11 +21,6 @@
 .literal-physlib-globe .text-accent\/60 { color: color-mix(in srgb, var(--accent) 60%, transparent); }
 
 .literal-physlib-map { flex: 1; min-width: 0; }
-.literal-physlib-files { width: 16rem; flex: none; }
-.literal-physlib-files iframe { display: block; width: 100%; height: 100%; min-height: 27rem; border: 1px solid var(--border); border-radius: .25rem; }
-.literal-physlib-files p { color: var(--muted); font-size: .85rem; }
-.literal-physlib-files-only .literal-physlib-files { width: 100%; }
-.literal-physlib-files-only iframe { height: clamp(24rem, 65vh, 44rem); }
 .literal-physlib-globe [data-arena-globe-controls] { position: static; top: auto; z-index: auto; }
 .literal-physlib-globe [data-arena-recent-file-area] { fill: #a9d9fc; }
 .literal-physlib-globe [data-arena-recent-file-area][data-arena-history-source="PhyslibAlpha"] { fill: #ffce87; }
@@ -37,6 +32,4 @@
 
 @media (max-width: 1023px) {
   .literal-physlib-globe { flex-direction: column; }
-  .literal-physlib-files { width: 100%; }
-  .literal-physlib-files iframe { height: 16rem; min-height: 0; }
 }

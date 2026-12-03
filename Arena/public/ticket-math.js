@@ -3,7 +3,6 @@
 const mathText = [
   ".goal-title", ".goal-summary", ".ticket-heading h1", ".prompt-body > p",
   ".roadmap-prose", ".direction-text", ".revision-fields dd", ".result-summary",
-  "[data-issue-summary]", ".issue-comment-body",
 ].join(", ");
 
 let engine;
@@ -81,11 +80,6 @@ export function observeTicketMath(...roots) {
         for (const element of mathElements(node)) {
           if (containsTeX(element)) added.add(element);
         }
-      }
-      // The GitHub issue prompt can update its text without replacing the element.
-      if (record.target.matches?.("[data-issue-summary]") && record.addedNodes.length === 1 &&
-          record.addedNodes[0].nodeType === Node.TEXT_NODE && containsTeX(record.target)) {
-        added.add(record.target);
       }
       if (!engine) continue;
       for (const node of record.removedNodes) {

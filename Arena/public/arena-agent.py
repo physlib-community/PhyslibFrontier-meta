@@ -20,9 +20,11 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 import warnings
 
 
-CREDENTIAL = re.compile(r"oracle_(?:pair_[\w-]{32}|worker_[\w-]{32}|retry_[\w-]{43})", re.ASCII)
+CREDENTIAL = re.compile(r"oracle_(?:(?:pair|pick|worker)_[\w-]{32}|retry_[\w-]{43})", re.ASCII)
 PAIRING_CODE = re.compile(r"oracle_pair_[A-Za-z0-9_-]{32}")
+PICK_CODE = re.compile(r"oracle_pick_[A-Za-z0-9_-]{32}")
 WORKER_TOKEN = re.compile(r"oracle_worker_[A-Za-z0-9_-]{32}")
+GOAL_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 BRIEF_PATH = re.compile(r"/briefs/[A-Za-z0-9_-]+\.txt\Z")
 BRIEF_REVISION = re.compile(r"revision=[1-9][0-9]{0,18}(?:&checkpoint=[1-9][0-9]{0,8})?\Z")
 ROADMAP_QUERY = re.compile(r"revision=[1-9][0-9]{0,18}&view=roadmap\Z")
@@ -35,8 +37,9 @@ WORKER_FIELDS = (
     "id", "goal_id", "revision", "checkpoint", "name", "status", "owner", "owner_github",
     "summary", "evidence_url", "completed_steps", "total_steps", "claimed_at", "updated_at", "online",
 )
-CLAIM_FIELDS = ("brief", "revision", "checkpoint", "prerequisite_evidence", "previous_submission")
+CLAIM_FIELDS = ("brief", "revision", "checkpoint", "prerequisite_evidence", "previous_submission", "frontier", "context")
 REJECTIONS = {400, 401, 403, 404, 409, 410}
+PICK_ATTEMPTS = 3
 MAX_RESPONSE = 2 * 1024 * 1024
 # Arena accepts a one-million-character roadmap. Each non-BMP character can
 # occupy 12 bytes in an escaped JSON claim response, plus the brief's metadata.
@@ -71,7 +74,7 @@ def endpoint(value, *, kind="report"):
         elif kind == "brief":
             expected = BRIEF_PATH.search(url.path) and ("?" not in value or BRIEF_REVISION.fullmatch(url.query))
         else:
-            expected = url.path.endswith("/api/workers/report") and "?" not in value
+            expected = url.path.endswith(f"/api/workers/{kind}") and "?" not in value
         if (expected and url.hostname and url.port != 0 and "@" not in url.netloc
                 and not any(c in value for c in ("#", "\\"))
                 and not any(c.isspace() or not c.isprintable() for c in value)
@@ -81,7 +84,8 @@ def endpoint(value, *, kind="report"):
             return url
     except ValueError:
         pass
-    label = {"brief": "public task brief", "roadmap": "revision-pinned roadmap brief", "report": "report"}[kind]
+    label = {"brief": "public task brief", "roadmap": "revision-pinned roadmap brief", "report": "report",
+             "auto": "Pick for me"}[kind]
     raise AgentError(f"Use an HTTPS Arena {label} URL, or a loopback HTTP URL for local tests.")
 
 
@@ -139,17 +143,24 @@ def open_arena(req, scheme, content_type, *, limit=MAX_RESPONSE):
         raise AgentError("No usable response arrived from Arena. Check the connection before trying again.") from None
 
 
-def report(url, token, body):
-    scheme = endpoint(url).scheme
+def post_json(url, token, body, *, kind="report"):
+    scheme = endpoint(url, kind=kind).scheme
     req = Request(url, data=json.dumps(body).encode("utf-8"), headers={
         "Content-Type": "application/json", "Accept": "application/json", "Authorization": f"Bearer {token}",
     })
-    limit = MAX_BRIEF_RESPONSE if PAIRING_CODE.fullmatch(token) else MAX_RESPONSE
+    limit = MAX_BRIEF_RESPONSE if PAIRING_CODE.fullmatch(token) or body.get("action") == "claim" else MAX_RESPONSE
     try:
         result = json.loads(open_arena(req, scheme, "application/json", limit=limit))
     except (ValueError, RecursionError):
-        raise AgentError("Arena returned an invalid report response.") from None
-    if not isinstance(result, dict) or not isinstance(result.get("worker"), dict):
+        raise AgentError("Arena returned an invalid response.") from None
+    if not isinstance(result, dict):
+        raise AgentError("Arena returned an unexpected response.")
+    return result
+
+
+def report(url, token, body, *, kind="report"):
+    result = post_json(url, token, body, kind=kind)
+    if not isinstance(result.get("worker"), dict):
         raise AgentError("Arena returned an unexpected report response.")
     return result
 
@@ -264,7 +275,7 @@ def write_state(path, state):
         scratch.unlink(missing_ok=True)
 
 
-def invitation(args):
+def invitation(args, *, pattern=PAIRING_CODE):
     if args.ticket_stdin:
         if sys.stdin.isatty():
             raise AgentError("Omit --ticket-stdin to enter the ticket at a hidden terminal prompt.")
@@ -276,7 +287,7 @@ def invitation(args):
                 code = getpass.getpass("Arena pairing ticket (hidden): ").strip()
             except (getpass.GetPassWarning, EOFError):
                 raise AgentError("Open a terminal for hidden input or use --ticket-stdin with a private input stream.") from None
-    if not PAIRING_CODE.fullmatch(code):
+    if not pattern.fullmatch(code):
         raise AgentError("Enter the pairing ticket from the Arena handoff without the Bearer prefix.")
     return code
 
@@ -307,13 +318,17 @@ def save_report(path, state, response):
     write_state(path, state)
 
 
-def redeem(path, state):
+def redeem(path, state, *, refresh_on_conflict=False):
     claim = state["claim"]
+    auto = "url" in claim
     try:
-        response = report(state["url"], claim["ticket"], claim["body"])
+        response = report(claim.get("url", state["url"]), claim["ticket"], claim["body"],
+                          kind="auto" if auto else "report")
     except Rejected as error:
         if error.status in REJECTIONS:
             path.unlink()
+            if refresh_on_conflict and error.status == 409:
+                raise
             raise AgentError(f"{error} Use a current handoff to claim again.") from None
         raise AgentError(f"{error} Run retry with the same private state.") from None
     except AgentError as error:
@@ -323,6 +338,9 @@ def redeem(path, state):
         raise AgentError("Arena did not return a worker credential. Run retry with the same private state.")
     if not isinstance(response.get("brief"), str) or type(response.get("revision")) is not int:
         raise AgentError("This client needs a saved Arena ticket revision with a brief.")
+    if auto and any(response["worker"].get(key) != claim["body"].get(key)
+                    for key in ("goal_id", "revision", "checkpoint")):
+        raise AgentError("Arena returned a different task. Run retry with the same private state.")
     state.update(safe_display({key: response[key] for key in CLAIM_FIELDS if key in response}), token=token)
     del state["claim"]
     save_report(path, state, response)
@@ -345,19 +363,67 @@ def send_pending_report(path, state):
     save_report(path, state, response)
 
 
+def pick_scope(tickets):
+    if not isinstance(tickets, list):
+        raise AgentError("Arena returned an invalid list of tickets.")
+    candidates = []
+    seen = set()
+    for ticket in tickets:
+        if not isinstance(ticket, dict):
+            raise AgentError("Arena returned an invalid ticket.")
+        goal_id, revision = ticket.get("goal_id"), ticket.get("revision")
+        votes, checkpoints = ticket.get("votes"), ticket.get("checkpoints")
+        if (not isinstance(goal_id, str) or not GOAL_ID.fullmatch(goal_id) or goal_id in seen
+                or type(revision) is not int or revision < 1 or type(votes) is not int
+                or not isinstance(checkpoints, list)
+                or any(type(step) is not int or step < 1 for step in checkpoints)):
+            raise AgentError("Arena returned an invalid ticket.")
+        seen.add(goal_id)
+        if votes > 0:
+            scope = {"goal_id": goal_id, "revision": revision}
+            if checkpoints:
+                scope["checkpoint"] = checkpoints[0]
+            candidates.append((votes, scope))
+    if not candidates:
+        raise AgentError("No available ticket has a positive vote score. Choose a ticket in Arena.")
+    draw = secrets.randbelow(sum(votes for votes, _ in candidates))
+    for votes, scope in candidates:
+        if draw < votes:
+            return scope
+        draw -= votes
+
+
+def claim_task(args, path):
+    auto = args.command == "pick"
+    url = endpoint(args.url, kind="auto" if auto else "report")
+    name = public_text(args.name, "Agent name", 80)
+    code = invitation(args, pattern=PICK_CODE if auto else PAIRING_CODE)
+    report_url = url._replace(path=url.path.removesuffix("/auto") + "/report").geturl() if auto else args.url
+    for _ in range(PICK_ATTEMPTS if auto else 1):
+        body = {"name": name, "retry_key": "oracle_retry_" + secrets.token_urlsafe(32)}
+        claim = {"body": body, "ticket": code}
+        if auto:
+            listing = post_json(args.url, code, {"action": "list"}, kind="auto")
+            body.update(pick_scope(listing.get("tickets")), action="claim")
+            claim["url"] = args.url
+        else:
+            body["status"] = "working"
+        state = {"version": 1, "url": report_url, "claim": claim}
+        write_state(path, state)
+        try:
+            redeem(path, state, refresh_on_conflict=auto)
+        except Rejected:
+            continue
+        return state
+    raise AgentError("The queue changed while claiming. Run pick again with the same handoff if it is still current.")
+
+
 def operate(args, path):
     state = read_state(path)
-    if args.command == "claim":
+    if args.command in ("claim", "pick"):
         if state is not None:
             raise AgentError("State already exists. Use status or retry, or choose a new --state file for another task.")
-        endpoint(args.url)
-        body = {
-            "name": public_text(args.name, "Agent name", 80), "status": "working",
-            "retry_key": "oracle_retry_" + secrets.token_urlsafe(32),
-        }
-        state = {"version": 1, "url": args.url, "claim": {"body": body, "ticket": invitation(args)}}
-        write_state(path, state)
-        redeem(path, state)
+        state = claim_task(args, path)
     elif state is None:
         raise AgentError("No saved assignment. Claim a queued task first.")
     elif args.command == "retry":
@@ -416,8 +482,11 @@ def main():
     draft.add_argument("--url", required=True, help="revision-pinned roadmap text brief URL")
     claim = commands.add_parser("claim", help="redeem an Arena invitation")
     claim.add_argument("--url", required=True, help="the report URL in the Arena handoff")
-    claim.add_argument("--name", required=True, help="public agent name")
-    claim.add_argument("--ticket-stdin", action="store_true", help="read the private ticket from stdin")
+    pick = commands.add_parser("pick", help="pick a ticket by votes and claim one work unit")
+    pick.add_argument("--url", required=True, help="the Pick for me URL in the Arena handoff")
+    for command in (claim, pick):
+        command.add_argument("--name", required=True, help="public agent name")
+        command.add_argument("--ticket-stdin", action="store_true", help="read the private ticket from stdin")
     commands.add_parser("status", help="show the last confirmed report and saved brief")
     commands.add_parser("retry", help="repeat a pending claim or report")
     progress = commands.add_parser("progress", help="refresh the lease and optionally post public progress")

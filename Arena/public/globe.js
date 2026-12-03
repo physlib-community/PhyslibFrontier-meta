@@ -254,7 +254,7 @@ export function initGlobe({ request, escape, identicon }) {
     refresh();
     if (mounted) return;
     mounted = true;
-    import("./vendor-globe/physlib-globe.js?v=18").then(({ mountLiteralGlobe }) => {
+    import("./vendor-globe/physlib-globe.js?v=19").then(({ mountLiteralGlobe }) => {
       globe = mountLiteralGlobe(plot, {
         onSubject: (selection) => {
           const path = typeof selection === "string" ? selection : selection?.path;

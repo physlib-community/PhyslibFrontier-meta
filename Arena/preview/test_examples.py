@@ -51,7 +51,7 @@ class FixtureUpdateTest(unittest.TestCase):
         self.assertTrue(all(not g["upvoters"] and not g["vote"] for g in goals))
         with patch.dict(migration.PUBLISHED, self.legacy_board(), clear=True):
             with closing(self.board.connect()) as conn, conn:
-                conn.execute("INSERT INTO votes VALUES ('goal', 'preview-amps', 'github:23', 1)")
+                conn.execute("INSERT INTO votes (kind, target_id, voter, value) VALUES ('goal', 'preview-amps', 'github:23', 1)")
                 conn.execute("INSERT INTO verified_voter_logins VALUES ('github:23', 'existing-contributor')")
             for _ in range(2):
                 migration.update(self.board.database, self.roadmaps, apply=True)
@@ -166,7 +166,7 @@ class FixtureUpdateTest(unittest.TestCase):
                 INSERT INTO directions (id, goal_id, text, author_voter, author_login, question_revision)
                 VALUES ('real-comment', 'preview-amps', 'A real comment', 'test-real-voter', 'test-real-user', 2)
             """)
-            conn.execute("INSERT INTO votes VALUES ('direction', 'real-comment', 'test-real-voter', 1)")
+            conn.execute("INSERT INTO votes (kind, target_id, voter, value) VALUES ('direction', 'real-comment', 'test-real-voter', 1)")
         with closing(self.workers._connect()) as conn, conn:
             conn.execute("DELETE FROM worker_reviews")
             conn.execute("DELETE FROM worker_updates")

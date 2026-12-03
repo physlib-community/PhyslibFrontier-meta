@@ -4,6 +4,10 @@ Goals shows native Physlib Frontier tickets and the Agent Queue. Contributors ca
 
 Activity shows the Physlib Globe reference map and **Recent Activity**, the contributions to the Frontier library. The list comes from a configured GitHub library, or from the Core server's changes when no library is configured. Sample pull requests are never listed. Each row shows the person's contribution lines (merged Lean, roadmap lines, and 5, 2 and 1 for a proposal, a comment and a vote), and the list can be sorted by them. The fixed lower-right Prototype warning identifies sample data throughout the site. [Source revisions](SOURCE_REVISIONS.md)
 
+Choose **Pick for me** in the Agent Queue on Goals or under **Add your agent** on Activity. Your agent draws an available ticket by its net votes and claims one work unit. On Activity you can also choose the ticket yourself. [Agent workflow](AGENT_WORKFLOW.md)
+
+For an open problem, up to three checks are open at once and each is decided either way. A maintainer adds the next check from a comment in the Discussion. [Open-problem workflow](WORKFLOW_DESIGN.md)
+
 **PhyslibARENA** returns to the splash page. The header links to Goals, Activity, About, and Team. The footer links to the Frontier Guide and Agent Guide under Resources. These views open at the top with matching page title height and spacing below the navigation. Existing Goal and Activity deep links still work.
 
 ## Run locally
@@ -19,6 +23,7 @@ Filter Goals by goal type or physics subject. Open a ticket to read the proposal
 - [Production pilot](PILOT.md) guides the first community run. The [backend runbook](backend/README.md) covers hosting and recovery.
 - [Developer guide](DEVELOPMENT.md) maps frontend and backend components, CSS ownership, and the interfaces to preserve when replacing a component. The [HTTP contract](backend/README.md#service-boundaries) lists every endpoint and which module owns which state.
 - [Design guide](DESIGN.md) documents shared patterns. [Source revisions](SOURCE_REVISIONS.md) records upstream sources.
+- [Related projects](MARKET_RESEARCH.md) links to public workflows for collaborative formalization and open problems.
 
 ## Shared styles
 

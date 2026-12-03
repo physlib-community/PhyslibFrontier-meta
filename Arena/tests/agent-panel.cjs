@@ -1,9 +1,11 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
-// Run against a read-only worked-example board and, optionally, the archived Activity site.
-const [base, archive] = process.argv.slice(2);
-if (!base) throw new Error("Pass the URL of a read-only Arena with the worked tickets.");
+// Run against a read-only worked-example board, or pass --writable for invitation checks on a writable fixture.
+const [base, option] = process.argv.slice(2);
+const writable = option === "--writable";
+const archive = writable ? undefined : option;
+if (!base) throw new Error("Pass the URL of an Arena with the worked tickets.");
 
 async function measures(panel) {
   return panel.evaluate(node => {
@@ -20,6 +22,17 @@ async function measures(panel) {
   });
 }
 
+async function copyAutoHandoff(page, button) {
+  const response = page.waitForResponse(reply => new URL(reply.url()).pathname.endsWith("/api/workers/auto-invite"));
+  await button.click();
+  const invite = await response;
+  assert.equal(invite.status(), 201);
+  assert.deepEqual(invite.request().postDataJSON(), {});
+  const { pairing_code: code } = await invite.json();
+  await page.waitForFunction(async token => (await navigator.clipboard.readText()).includes(token), code);
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -32,7 +45,8 @@ async function measures(panel) {
       await page.goto(new URL("#activity", base).href);
       const panel = page.locator("#activity-ticket");
       const menu = panel.getByRole("button", { name: /Pick for me/ });
-      const confirm = panel.getByRole("button", { name: "Copy for your agent" });
+      const confirm = panel.getByRole("button", { name: "Volunteer your agent", exact: true });
+      const publicSite = new URL(await page.locator('meta[name="arena-url"]').getAttribute("content"));
       await confirm.waitFor();
       await menu.click();
       const options = panel.getByRole("option");
@@ -40,6 +54,37 @@ async function measures(panel) {
       assert.equal(titles[0], "Pick for me");
       assert(titles.length >= 4, "At least three ranked native tickets should be available.");
       for (let i = 1; i < titles.length; i++) assert(titles[i].startsWith(i + ". "));
+
+      if (writable) {
+        await options.first().click();
+        const fromActivity = await copyAutoHandoff(page, confirm);
+        assert(fromActivity.includes(new URL("api/workers/auto", publicSite).href));
+        assert.match(fromActivity, /random number generator/);
+        assert.doesNotMatch(fromActivity, /briefs\/[^ ]/);
+        await page.goto(new URL("#goals", base).href);
+        const auto = page.locator("#agent-queue").getByRole("button", { name: "Pick for me", exact: true });
+        const fromGoals = await copyAutoHandoff(page, auto);
+        const instruction = text => text.replace(/oracle_pick_[A-Za-z0-9_-]{32}/g, "CODE")
+          .replace(/Before \S+, POST/, "Before DEADLINE, POST");
+        assert.equal(instruction(fromGoals), instruction(fromActivity));
+
+        await page.goto(new URL("#activity", base).href);
+        await menu.click();
+        await options.nth(2).click();
+        const manual = page.waitForResponse(reply => new URL(reply.url()).pathname.endsWith("/api/workers/invite"));
+        await confirm.click();
+        const result = await manual;
+        assert.equal(result.status(), 201);
+        assert.equal(result.request().postDataJSON().goal_id, await panel.locator("select").inputValue());
+        const { pairing_code: code } = await result.json();
+        await page.waitForFunction(async token => (await navigator.clipboard.readText()).includes(token), code);
+        assert.deepEqual(errors, []);
+        console.log(width + "px: both automatic handoffs and the manually selected ticket verified.");
+        await context.close();
+        continue;
+      }
+
+      assert(await confirm.isDisabled(), "Read-only Activity should leave automatic claiming unavailable.");
       await options.nth(2).click();
       const input = panel.getByRole("textbox");
       const handoff = await input.inputValue();
@@ -50,14 +95,14 @@ async function measures(panel) {
       const brief = new URL(match[1]);
       const id = /\/briefs\/([^/]+)\.txt$/.exec(brief.pathname)[1];
       const checkpoint = match[2] ?? null;
-      assert.equal(brief.origin, new URL(base).origin);
+      assert.equal(brief.origin, publicSite.origin);
       const board = await page.request.get(new URL("api/board", base).href);
       assert(board.ok());
       const goal = (await board.json()).goals.find(goal => goal.id === id);
       assert(goal, "Activity should copy a brief for a current board ticket.");
       assert.equal(brief.searchParams.get("revision"), String(goal.revision));
       assert.equal(brief.searchParams.get("checkpoint"), checkpoint);
-      assert((await page.request.get(brief.href)).ok());
+      assert((await page.request.get(new URL(brief.href.slice(publicSite.href.length), base).href)).ok());
       assert.equal(await panel.locator("select").inputValue(), id);
       if (archive) {
         const historical = await context.newPage();
@@ -71,19 +116,17 @@ async function measures(panel) {
       }
       await page.goto(new URL("#roadmap/" + id + "/status", base).href);
       const status = page.locator(".ticket-results");
-      const action = checkpoint ? `Volunteer your agent for checkpoint ${checkpoint}` : "Volunteer your agent";
-      await status.getByRole("button", { name: action, exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Volunteer your agent" });
-      const statusHandoff = await dialog.getByRole("textbox", { name: "Text for your agent" }).inputValue();
-      assert(statusHandoff.endsWith("Saved brief: " + brief.href));
+      await status.waitFor();
+      assert.equal(await status.getByRole("button", { name: /Volunteer your agent/ }).count(), 0);
       if (checkpoint) {
-        assert(statusHandoff.startsWith(handoff + "\n"));
+        const availableBrief = status.locator(`.checkpoint-row[value="${checkpoint}"]`).getByRole("link", { name: /Checkpoint brief/ });
+        assert.equal(await availableBrief.getAttribute("href"), brief.href);
         const blocked = status.locator('.checkpoint-row[data-state="blocked"]');
         assert(await blocked.count(), "The worked roadmap should include a dependent checkpoint.");
         assert.equal(await blocked.getByRole("button", { name: /Volunteer your agent/ }).count(), 0);
       }
-      await dialog.getByRole("button", { name: "Copy", exact: true }).click();
-      await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, statusHandoff);
+      await page.goto(new URL("#goals", base).href);
+      assert(await page.locator("#agent-queue").getByRole("button", { name: "Pick for me", exact: true }).isDisabled());
       await page.goto(new URL("#roadmap/preview-null-cone/status", base).href);
       await status.locator("#status-preview-null-cone").waitFor();
       assert.equal(await status.getByRole("button", { name: /Volunteer your agent/ }).count(), 0);

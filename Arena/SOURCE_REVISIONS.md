@@ -39,8 +39,8 @@ python3 Arena/backend/server.py --frontend-dir Arena/public
 
 Open http://127.0.0.1:8876/. SQLite state is created locally under
 `Arena/backend/.local/`. Local edits and votes use that local database.
-The Globe reference map and configured public GitHub reads require internet access. GitHub issue writes
-remain opt-in as described in `backend/README.md`.
+The Globe reference map and the optional `--frontier-library` reads from GitHub require internet access.
+Arena writes nothing to GitHub.
 
 ## Package the current PhysCode beta
 

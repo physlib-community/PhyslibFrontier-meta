@@ -6,12 +6,13 @@ from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import runpy
 import stat
 import subprocess
 import sys
 from threading import Thread
-from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ARENA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ARENA / "backend" / "tests"))
@@ -21,6 +22,7 @@ from server import make_handler
 
 
 REPORT = "/api/workers/report"
+AUTO = "/api/workers/auto"
 
 
 class AgentClientTests(unittest.TestCase):
@@ -36,6 +38,7 @@ class AgentClientTests(unittest.TestCase):
         self.redirect = False
         self.redirect_requests = 0
         self.inspect_authenticated = False
+        self.after_auto_list = None
         self.start()
         self.addCleanup(self.stop)
 
@@ -56,8 +59,6 @@ class AgentClientTests(unittest.TestCase):
             Board(self.host.database), None, frontend_dir=ARENA / "public",
             auth=None if read_only else self.host.auth(), preview_writes=not read_only,
             public_origin=fixture.ORIGIN, maintainer_ids=() if read_only else fixture.MAINTAINERS,
-            task_sources=SimpleNamespace(assigned_issues=lambda: {"github_assigned": []}),
-            github_sources=SimpleNamespace(get=lambda: {}),
         )
 
         class LoopbackHandler(handler):
@@ -78,14 +79,19 @@ class AgentClientTests(unittest.TestCase):
                         self.end_headers()
                         return
                     self.path = REPORT
+                if self.path == "/arena" + AUTO:
+                    self.path = AUTO
                 if self.path == "/redirect-target":
                     trial.redirect_requests += 1
                 super().do_POST()
 
             def json(self, status, payload, *args, **kwargs):
+                if self.path == AUTO and status == 200 and "tickets" in payload and trial.after_auto_list:
+                    after_list, trial.after_auto_list = trial.after_auto_list, None
+                    after_list()
                 # Drop the response after the real worker code has committed.
                 phase = "claim" if "token" in payload else payload.get("worker", {}).get("status")
-                if self.path == REPORT and status == 200 and phase == trial.disconnect and phase is not None:
+                if self.path in (REPORT, AUTO) and status == 200 and phase == trial.disconnect and phase is not None:
                     trial.disconnect = None
                     self.close_connection = True
                     return
@@ -103,10 +109,12 @@ class AgentClientTests(unittest.TestCase):
         self.thread.join()
         self.server.server_close()
 
-    def request(self, path, payload=None, *, cookie=None, expected=200):
+    def request(self, path, payload=None, *, cookie=None, token=None, expected=200):
         headers = {"Origin": fixture.ORIGIN}
         if cookie:
             headers["Cookie"] = cookie
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         body = None
         if payload is not None:
             body = json.dumps(payload).encode()
@@ -127,7 +135,7 @@ class AgentClientTests(unittest.TestCase):
             [sys.executable, "-B", str(self.client), "--state", str(self.state), *args],
             input=ticket + "\n" if ticket else "", text=True, capture_output=True, timeout=8, check=False, env=env,
         )
-        for prefix in ("oracle_pair_", "oracle_retry_", "oracle_worker_"):
+        for prefix in ("oracle_pair_", "oracle_pick_", "oracle_retry_", "oracle_worker_"):
             self.assertFalse(prefix in result.stdout or prefix in result.stderr, "Credential in CLI output")
         self.assertEqual(result.returncode, expected, result.stderr)
         if expected:
@@ -141,6 +149,38 @@ class AgentClientTests(unittest.TestCase):
 
     def workers(self):
         return self.request("/api/workers")
+
+    def test_pick_refreshes_a_stale_checkpoint_and_recovers_a_lost_response(self):
+        alternate = self.request("/api/goals", {**fixture.FIELDS, "title": "Alternate question"},
+                                 cookie=self.author)["created"]
+        self.request("/api/goals/queue", {"id": alternate, "revision": 1, "queued": True}, cookie=self.volunteer)
+        self.request("/api/vote", {"kind": "goal", "id": self.goal, "value": 1}, cookie=self.reviewer)
+        invite = self.request("/api/workers/auto-invite", {}, cookie=self.volunteer, expected=201)
+        manual = self.request("/api/workers/invite", {"goal_id": self.goal, "revision": 1, "checkpoint": 1},
+                              cookie=self.reviewer, expected=201)
+
+        def take_first_checkpoint():
+            self.request(REPORT, {"name": "Other agent", "status": "working"}, token=manual["pairing_code"])
+            self.disconnect = "claim"
+
+        self.after_auto_list = take_first_checkpoint
+        self.assertIn("Run retry", self.command("pick", "--url", f"http://127.0.0.1:{self.port}/arena{AUTO}",
+                                                "--name", "Local physics agent", "--ticket-stdin",
+                                                ticket=invite["pairing_code"], expected=1))
+        self.assertEqual(self.command("status")["status"], "claim-pending")
+        worker, = [worker for worker in self.workers()["workers"] if worker["checkpoint"] == 2]
+
+        self.stop()
+        self.start()
+        claim = self.command("retry")
+        self.assertEqual(claim["worker"]["id"], worker["id"])
+        self.assertEqual(claim["worker"]["goal_id"], self.goal)
+        self.assertEqual(claim["worker"]["owner_github"], fixture.MAINTAINER[1])
+        self.assertEqual(claim["checkpoint"], 2)
+        self.assertIn("Assigned checkpoint 2. Check the boundary term.", claim["brief"])
+        progress = self.command("progress", "--summary", "Checked the convention.")
+        self.assertEqual(progress["worker"]["id"], worker["id"])
+        self.assertEqual(len(self.workers()["workers"]), 2)
 
     def test_claim_and_terminal_report_recover_after_lost_responses(self):
         invite = self.invite()
@@ -276,3 +316,26 @@ print("Codex progress should not appear in the roadmap.")
             with self.subTest(error=error):
                 self.assertIn(error, self.command("draft-roadmap", "--url", url, expected=1,
                                                   env={**env, "ARENA_TEST_DRAFT": draft}))
+
+
+class PickWeightsTests(unittest.TestCase):
+    def test_vote_weights_are_per_ticket_and_ignore_nonpositive_scores(self):
+        client = runpy.run_path(str(ARENA / "public" / "arena-agent.py"))
+        tickets = [
+            {"goal_id": "negative", "revision": 1, "votes": -1, "checkpoints": [1]},
+            {"goal_id": "first", "revision": 2, "votes": 2, "checkpoints": [1, 3, 4]},
+            {"goal_id": "zero", "revision": 1, "votes": 0, "checkpoints": [1]},
+            {"goal_id": "second", "revision": 3, "votes": 3, "checkpoints": []},
+        ]
+        selected = []
+        for draw in range(5):
+            with patch.object(client["secrets"], "randbelow", return_value=draw) as number:
+                selected.append(client["pick_scope"](tickets))
+                number.assert_called_once_with(5)
+        self.assertEqual(selected, [
+            {"goal_id": "first", "revision": 2, "checkpoint": 1},
+            {"goal_id": "first", "revision": 2, "checkpoint": 1},
+            *[{"goal_id": "second", "revision": 3}] * 3,
+        ])
+        with self.assertRaisesRegex(client["AgentError"], "No available ticket has a positive vote score"):
+            client["pick_scope"]([tickets[0], tickets[2]])

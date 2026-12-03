@@ -9,7 +9,6 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
-from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board import ARENA_DEMO_PROPOSAL_AUTHOR, Board, MAX_ROADMAP_CHARS, SCHEMA
@@ -57,9 +56,8 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual([row["goal_type"] for row in history], ["established-results", None, None])
         self.assertNotIn("Draft roadmap", goal_brief(history[1]))
 
-    def request_client(self, board, *, public_origin=None, preview_writes=True, issue_detail=None):
-        class QuietHandler(make_handler(board, None, public_origin=public_origin, preview_writes=preview_writes,
-                                       issue_detail=issue_detail)):
+    def request_client(self, board, *, public_origin=None, preview_writes=True):
+        class QuietHandler(make_handler(board, None, public_origin=public_origin, preview_writes=preview_writes)):
             def log_message(self, *args):
                 pass
 
@@ -176,11 +174,7 @@ class RoadmapTests(unittest.TestCase):
         url = "https://github.com/leanprover-community/physlib/issues/83"
         goal = board.propose("tester", "First title", "Physics", "Original prompt", "First check",
                              issue=(83, "Original source", url), roadmap="1. First roadmap step.")
-        detail = Mock()
-        detail.get.return_value = {"issue": {"title": "Upstream title", "body": "Upstream scope",
-                                              "url": url, "agent_prompt": "Current upstream prompt"}}
-        request = self.request_client(board, public_origin="https://arena.example",
-                                      preview_writes=False, issue_detail=detail)
+        request = self.request_client(board, public_origin="https://arena.example", preview_writes=False)
         path = f"/briefs/{goal}.txt"
         first = request(path + "?revision=1")
         self.assertEqual(first[0], 200)
@@ -195,18 +189,15 @@ class RoadmapTests(unittest.TestCase):
         self.assertIn("Revision 2", second)
         self.assertIn("Revised prompt", second)
         self.assertIn("Second roadmap step", second)
-        self.assertNotIn("Upstream", second)
         for query, code in (("revision=3", 404), ("revision=", 400), ("revision", 400),
                             ("revision=1&revision=2", 400), ("revision=abc", 400), ("revision=0", 400),
                             ("revision=9223372036854775808", 400)):
             with self.subTest(query=query):
                 self.assertEqual(request(path + "?" + query)[0], code)
-        detail.get.assert_not_called()
         status, latest = request(path)
         self.assertEqual(status, 200)
-        self.assertIn("Current upstream prompt", latest)
-        self.assertIn("Upstream scope", latest)
-        detail.get.assert_called_once_with("issue-83", allow_stale=True)
+        self.assertIn("Revised prompt", latest)
+        self.assertIn(f"Original source: {url}", latest)
 
     def test_long_roadmaps_round_trip_over_utf8_and_escaped_json(self):
         board = Board(self.database)

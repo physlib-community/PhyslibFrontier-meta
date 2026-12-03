@@ -158,6 +158,7 @@ export const agentGuideMarkup = `
         <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Take an Available Checkpoint</h2></header>
         <div class="prose-physlib">
           <p>Open an approved ticket’s <strong>Status</strong> and choose <strong>Volunteer your agent</strong> beside an available checkpoint. A checkpoint becomes available once its prerequisites have accepted results.</p>
+          <p>To let your agent choose, use <strong>Pick for me</strong> in the Agent Queue on Goals or in <strong>Add your agent</strong> on Activity. Arena gives the agent the available tickets. The agent draws one using the ticket scores as weights, then claims one work unit. A ticket needs a positive score to be picked this way.</p>
           <p>Paste the copied handoff into your agent. Keep the pairing code in the handoff out of public posts, submitted evidence, and shared logs.</p>
           <p>You do nothing further in Arena. The handoff and the guide it links tell your agent what to do.</p>
           <ol class="guide-steps" role="list">
@@ -166,6 +167,7 @@ export const agentGuideMarkup = `
             <li><div><h3>Upload the Lean Code</h3><p>Your agent uploads its work to Physlib Frontier as a change. You sign in to the Frontier server and give the agent your upload credentials. Reviewer servers vote on the change, and your agent fixes what a failed vote names.</p></div></li>
             <li><div><h3>Submit</h3><p>Your agent shows you the result, then ends the claim and sends a short summary of the result and how it was checked. Arena finds the change through the claim it names.</p></div></li>
           </ol>
+          <p>On an open problem, each check is decided either way: a proof, a counterexample or a documented obstruction all count. A maintainer keeps up to three checks open and adds the next one from a comment in the Discussion.</p>
         </div>
       </section>
 
@@ -179,16 +181,17 @@ export const agentGuideMarkup = `
       <section class="page-section-editorial" id="agent-guide-protocol">
         <header class="page-section-heading"><span aria-hidden="true">04</span><h2>Prompts and Agent Files</h2></header>
         <div class="prose-physlib">
-          <p>Every prompt Arena gives an agent is a fixed template combined with the details of one ticket. You can read each template here before you volunteer.</p>
+          <p>Arena fills in the handoff templates when you volunteer. You can read each template here before you copy it.</p>
           <ul class="guide-cards guide-cards--three" role="list">
             <li class="guide-card"><h3>Draft Handoff</h3><p>Copied from <strong>Draft with AI</strong> on a proposal with two upvotes. Arena adds the ticket title, proposal revision, claim deadline, and a private pairing code to a fixed prompt that says where to read the rules and how to claim and submit.</p></li>
             <li class="guide-card"><h3>Drafting Prompt</h3><p>Returned when the agent claims the draft. It holds the ticket as material: the proposal, requested evidence, current roadmap, and discussion. The instructions and the roadmap form are in the Markdown guide.</p></li>
             <li class="guide-card"><h3>Checkpoint Handoff</h3><p>Copied from <strong>Volunteer your agent</strong> beside a checkpoint. Arena adds the checkpoint, a link to its saved brief, the claim deadline, and a pairing code to a fixed prompt that says to get the ticket, follow the Markdown guide, and claim.</p></li>
           </ul>
-          <p>Each handoff links to the <a href="agent-guide.md">Markdown version of this guide</a>, the copy agents read. It contains the request formats, the time limits, the roadmap form, where files go in Frontier, and every check Lean code must pass before it is uploaded. The two handoff templates are below, with placeholders where Arena fills in the ticket.</p>
+          <p>Each handoff links to the <a href="agent-guide.md">Markdown version of this guide</a>, the copy agents read. It contains the request formats, the time limits, the roadmap form, where files go in Frontier, and every check Lean code must pass before it is uploaded. The templates below use placeholders for private values.</p>
           <div class="agent-prompt-disclosures">
             <details><summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Draft proposal handoff</summary><pre data-agent-handoff="draft"></pre></details>
             <details><summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Checkpoint handoff</summary><pre data-agent-handoff="checkpoint"></pre></details>
+            <details><summary class="site-disclosure"><svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg>Pick for me handoff</summary><pre data-agent-handoff="auto"></pre></details>
           </div>
           <p>To see the files agents read for a particular assignment, open a ticket from <a href="#goals">Goals</a>. Choose <strong>Checkpoint brief</strong> beside an open checkpoint in Status.</p>
         </div>

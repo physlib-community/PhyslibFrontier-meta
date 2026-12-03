@@ -22,6 +22,22 @@ On a **Queued** ticket, choose **Volunteer your agent** beside a checkpoint in
 Follow progress on the ticket and in the **Agent Queue**. Submitted evidence
 goes through community feedback and independent physics review.
 
+**Pick for me** in Goals and Activity gives the agent a choice of available
+tickets. It draws one by positive net votes and claims one available checkpoint
+on the saved revision. Activity also lets the person choose a ticket.
+
+All three goal types use this queue. An established-result checkpoint checks
+the statement against the cited work. A library-merging checkpoint pins the
+source, checks the license and attribution, and tests the integration in
+Frontier. An open-problem checkpoint can check a conjecture in one regime,
+compare approaches or verify a counterexample.
+
+An open problem keeps up to three checks open at once, and each is decided
+either way: a proof, a counterexample or a documented obstruction. A
+maintainer adds the next check from a comment in the Discussion, or retires
+one nobody should take, without a new revision. When every current check is
+accepted, Status shows **checks settled** and the question stays open.
+
 ## Workflow at a glance
 
 ```mermaid
@@ -33,7 +49,8 @@ flowchart LR
     Q -->|Volunteer and claim| W["In progress"]
     W -->|Submit evidence| V["Community feedback and independent review"]
     V -->|Request changes| Q
-    V -->|Accept within scope| E["Complete"]
+    V -->|All checkpoints accepted| E["Complete or checks settled"]
+    E -.->|Maintainer adds a check on an open problem| Q
 ```
 
 Upvotes help prioritize attention. A request for changes returns the approved
@@ -57,7 +74,7 @@ The Oracle discussion leaves the Arena-to-backend payload open. Frontier-meta PR
 
 Left to Solve publishes its agent protocol, claims scoped subgoals, and shows proof credit. Tau Ceti ties review and build receipts to exact staged changes. Arena keeps the scoped handoff public and attaches the maintainer verdict to the attempt. The proposed backend bridge needs to preserve that same identity across patchsets. [Left to Solve](https://lefttosolve.com/join) · [Tau Ceti CI](https://taucetiproject.org/ci/)
 
-The native board, invitations and standalone issue claims have separate SQLite stores. GitHub-backed work retains its upstream issue workflow. The first draft can fill a ticket’s `evidence` field from the roadmap’s acceptance criteria. An agent’s submitted result is attached to its worker attempt. An expired assignment alone does not complete a ticket. The backend runbook gives the role configuration, endpoints and test commands. [Backend runbook](backend/README.md) · [Board](backend/board.py) · [Worker reports](backend/workers.py)
+The board and the agent invitations have separate SQLite stores. The first draft can fill a ticket’s `evidence` field from the roadmap’s acceptance criteria. An agent’s submitted result is attached to its worker attempt. An expired assignment alone does not complete a ticket. The backend runbook gives the role configuration, endpoints and test commands. [Backend runbook](backend/README.md) · [Board](backend/board.py) · [Worker reports](backend/workers.py)
 
 ## Collaborate on the physics prompt
 
@@ -176,12 +193,11 @@ claims through it and flag active work for review.
   stale claim ticket gives an explicit conflict, and a replacement worker receives
   a separate attempt. A worker may voluntarily stop. Their progress and
   submitted evidence retain their original provenance.
-- Keep legacy issue and worker entry points for legacy work. A native task in
-  the reviewed workflow must pass the same readiness and reservation check
-  through every dispatch entry point. Legacy author queue state cannot use
-  that route. The reviewed brief captures source excerpts or immutable
-  references as needed. A later upstream issue edit cannot replace the
-  instructions a volunteer copied and a reviewer approved.
+- A native task in the reviewed workflow must pass the same readiness and
+  reservation check through every dispatch entry point. Legacy author queue
+  state cannot use that route. The reviewed brief captures source excerpts or
+  immutable references as needed. A later edit to a linked source cannot
+  replace the instructions a volunteer copied and a reviewer approved.
 
 ## Submit and review evidence
 
@@ -240,7 +256,7 @@ roadmap, attempts and evidence, and exact checks and decisions as records
 appear. The proposed ready queue is a view of approved handoffs. Tickets with
 open discussion remain discoverable while that queue is empty.
 
-Keep the existing `#goal-<id>` and issue-backed routes. The local slice uses
+Keep the existing `#goal-<id>` routes. The local slice uses
 `#question/<id>/revision/<number>` and `#question/<id>/comment/<id>`. Open the
 containing ticket before selecting a revision or discussion entry on direct
 load or browser Back. A deep link must open even when a list filter would
@@ -280,7 +296,7 @@ The [ecosystem diagram](public/about-ecosystem.png) describes question intake,
 work on Physlib-frontier, and evidence assembled into GoalEvidence. The
 [execution diagram](public/about-arena-build.png) describes approval, exact
 handoff, independent verification, physicist review, and protected promotion.
-Its issue-centered identity belongs to the earlier [backend plan](backend/GOALS_PLAN.md).
+Its issue-centered identity belongs to an earlier, retired plan.
 The native Goal ID and approved task revisions are the identity of the proposed
 workflow. External issues, PRs, and local artifacts remain valid inputs.
 
@@ -381,16 +397,15 @@ Preview route `#goal-preview-null-cone`.
 1. Open a ticket without a GitHub issue, vote, and post a comment.
    Confirm direct ticket and discussion links, browser Back, and that ticket
    Status still loads with the GitHub feed unavailable. Open each preview
-   route and confirm that it creates no Arena decision or receipt. Check that
-   the former demo link still resolves to the real oscillator issue when it is
-   on the board. Edit the question while a comment draft is open. Confirm the
+   route and confirm that it creates no Arena decision or receipt. Edit the
+   question while a comment draft is open. Confirm the
    posted comment retains its starting revision.
 2. Admit one question revision, endorse one approach, and approve a roadmap
    with a fork and join. Verify an alternative approach retains its discussion.
    Reject a cyclic roadmap. Confirm unresolved prerequisites block the join.
    Give another ticket many votes, set its legacy queue flag, and attach a
    merged PR with no scoped review. It remains absent from the ready queue.
-3. Copy an exact approved brief. Edit an upstream issue or add a comment and
+3. Copy an exact approved brief. Edit a linked source or add a comment and
    confirm the saved brief stays intact. Approve a changed task and confirm an
    old unredeemed claim ticket conflicts. Redeem in parallel and confirm one lease.
 4. Review one externally authored candidate and one candidate produced under

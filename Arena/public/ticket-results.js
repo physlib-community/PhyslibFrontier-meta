@@ -279,7 +279,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
             ${step.state === "available" && !readOnly ? "" : `<span class="site-tag site-tag-${tone} checkpoint-state">${label}</span>`}
             ${step.state === "available" && !readOnly ? `<button class="button button--blue-dark" type="button" id="volunteer-${id}-${number}" data-action="volunteer-agent" data-id="${id}" data-checkpoint="${number}" aria-label="Volunteer your agent for checkpoint ${number}">Volunteer your agent</button>` : ""}
           </div>
-          <p class="result-meta checkpoint-note">${note ? `<span>${note}</span>` : ""}${!proof && worker ? changeReview(worker) : ""}${step.state === "available" ? `<a href="${escape(revisionBriefURL(goal, step.checkpoint))}" target="_blank" rel="noopener">Checkpoint brief ↗</a>` : ""}</p>
+          <p class="result-meta checkpoint-note">${note ? `<span>${note}</span>` : ""}${!proof && worker ? changeReview(worker) : ""}${step.state === "available" ? `<a href="${escape(revisionBriefURL(goal, step.checkpoint))}" target="_blank" rel="noopener">Checkpoint brief ↗</a>` : ""}${step.state === "available" && goal.can_manage_checks && !readOnly ? `<button type="button" class="text-button" id="retire-${id}-${number}" data-action="retire-check" data-id="${id}" data-checkpoint="${number}" aria-label="Retire check ${number}">Retire</button>` : ""}</p>
           ${proof ? `<ul class="contributor-list result-artifacts" aria-label="Checkpoint evidence">${proof}</ul>` : ""}
         </div>
       </li>`;
@@ -322,10 +322,12 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
     log.sort((a, b) => second(a.at) - second(b.at));
     const artifacts = current.map(worker => submission(goal, worker, readOnly,
       !readOnly && worker.can_review && approval?.revision === worker.revision));
-    const state = stageLabels[stage];
+    const openProblem = goal.goal_types?.includes("open-problems");
+    const state = stage === "done" && openProblem ? "checks settled" : stageLabels[stage];
     const stepped = feedState === "ready" && checkpoints.length > 0;
     let summary = "";
     if (stage === "draft") summary = "Endorse the roadmap if it is the right plan, or comment. The proposer or a maintainer can edit it. A maintainer who is not the proposer approves it for the queue.";
+    else if (stage === "done" && openProblem) summary = "Every current check is accepted. The question remains open.";
     else if (stepped) summary = checkpointSummary(checkpoints);
     else if (stage === "queued") summary = "Approved and waiting for an agent.";
     const showState = state && feedState === "ready";
@@ -339,7 +341,7 @@ export function createTicketResults(root, { escape, sourceURL, githubProfile, fo
       rendered.set(context, contextHtml);
     }
     const html = `${feedState !== "ready" ? `<p role="status">${feedState === "loading" ? "Loading reports…" : "Agent reports are unavailable."}</p>` : ""}
-${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="result-meta checkpoint-guide">Agents claim one numbered checkpoint at a time. Use Volunteer your agent on an Available checkpoint to copy its handoff; your agent claims the checkpoint and submits the evidence.</p>` : ""}
+${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="result-meta checkpoint-guide">${openProblem ? "Each check is decided either way: a proof, a counterexample, or a documented obstruction all count. A maintainer keeps up to three checks open and adds the next from the results and the discussion." : "Agents claim one numbered checkpoint at a time. Use Volunteer your agent on an Available checkpoint to copy its handoff; your agent claims the checkpoint and submits the evidence."}</p>` : ""}
       ${stepped ? checkpointRows(goal, checkpoints, workers, readOnly) : ""}
       ${artifacts.length ? `<ul class="contributor-list result-artifacts" aria-label="Submissions">${artifacts.join("")}</ul>` : ""}
       ${log.length ? `<details class="result-activity" open>
@@ -355,7 +357,7 @@ ${stepped && checkpoints.some(step => step.state !== "accepted") ? `<p class="re
     const activity = region.querySelector(".result-activity");
     if (activity && activityOpen !== undefined) activity.open = activityOpen;
     if (focusedAction) (document.getElementById(focusedAction) ?? root.querySelector(".ticket-results h2"))?.focus({ preventScroll: true });
-    for (const form of region.querySelectorAll("form")) {
+    for (const form of region.querySelectorAll("form[data-worker]")) {
       const draft = drafts.get(form.dataset.worker);
       if (draft?.previous === form.dataset.previous) form.elements.reason.value = draft.reason;
       if (focusedWorker === form.dataset.worker) form.elements.reason.focus({ preventScroll: true });

@@ -26,7 +26,7 @@ function commentThreads(directions) {
 }
 
 export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
-  function commentBody(comment, goalId, editing) {
+  function commentBody(comment, goalId, editing, canAddCheck) {
     const id = escape(comment.id);
     if (editing?.id === comment.id) {
       return `<form class="direction-form" data-goal="${goalId}" data-direction="${id}">
@@ -36,8 +36,9 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
       </form>`;
     }
     const text = `<p class="direction-text">${escape(comment.text)}</p>`;
-    if (!comment.can_edit && !comment.can_delete) return text;
+    if (!comment.can_edit && !comment.can_delete && !canAddCheck) return text;
     return `${text}<div class="comment-actions">
+      ${canAddCheck ? `<button class="text-button" type="button" data-action="comment-to-check" data-id="${id}" data-goal="${goalId}">Add as check</button>` : ""}
       ${comment.can_edit ? `<button class="text-button" type="button" data-action="edit-direction" data-id="${id}" data-goal="${goalId}">Edit</button>` : ""}
       ${comment.can_delete ? `<button class="text-button direction-delete" type="button" data-action="delete-direction" data-id="${id}" data-goal="${goalId}" aria-label="Delete comment">Delete</button>` : ""}
     </div>`;
@@ -54,7 +55,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
     </form>`;
   }
 
-  function commentRow({ comment, parent }, { id: goalId, revision, reply, readOnly, editingDirection }) {
+  function commentRow({ comment, parent }, { id: goalId, revision, reply, readOnly, editingDirection, canAddCheck }) {
     const id = escape(comment.id);
     const classes = parent ? "direction-row direction-reply" : "direction-row";
     if (comment.deleted) {
@@ -87,10 +88,38 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
           ${comment.edited_at ? '<span>Edited</span>' : ""}
         </div>
         ${replyReference}
-        ${commentBody(comment, goalId, editingDirection)}
+        ${commentBody(comment, goalId, editingDirection, canAddCheck)}
         ${replyOpen ? replyComposer(reply, goalId) : ""}
       </div>
     </li>`;
+  }
+
+  // A thin line between comments where the ticket's status changed, so the comments read in order.
+  // Changes with no comment between them fold into the latest one; it opens the whole run, oldest first, as a popup.
+  function eventLine(event) {
+    return `<span>${escape(event.label)}</span><time datetime="${escape(event.at)}">${escape(formatDate(event.at))}</time>`;
+  }
+
+  function eventRows(events) {
+    if (!events.length) return [];
+    const latest = events.at(-1);
+    if (events.length === 1) return [`<li class="discussion-event">${eventLine(latest)}</li>`];
+    return [`<li class="discussion-events"><details>
+      <summary class="discussion-event site-disclosure" aria-label="${escape(latest.label)}, and ${events.length - 1} earlier">${eventLine(latest)}<svg class="site-chevron" aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></summary>
+      <ul>${events.map(event => `<li>${eventLine(event)}</li>`).join("")}</ul>
+    </details></li>`];
+  }
+
+  function rows(goal, options) {
+    const events = [...(goal.events || [])];
+    const out = [];
+    for (const row of commentThreads(goal.directions)) {
+      // Replies stay with their thread; a marker goes before the first thread started after it.
+      const before = [];
+      while (!row.parent && events.length && row.comment.created_at && events[0].at <= row.comment.created_at) before.push(events.shift());
+      out.push(...eventRows(before), commentRow(row, options));
+    }
+    return out.concat(eventRows(events)).join("");
   }
 
   function discussion(goal, { inline = false, draft, reply, editingDirection, readOnly, proposal = false } = {}) {
@@ -118,7 +147,7 @@ export function createTicketDiscussion({ escape, formatDate, commentAuthor }) {
         </header>
         <p class="discussion-notice" role="status" hidden></p>
         <ul class="direction-list">
-          ${commentThreads(goal.directions).map(row => commentRow(row, { id, revision: goal.revision, reply, readOnly, editingDirection })).join("")}
+          ${rows(goal, { id, revision: goal.revision, reply, readOnly, editingDirection, canAddCheck: Boolean(goal.can_manage_checks) && !readOnly })}
         </ul>
         <form class="direction-form direction-compose" data-goal="${id}" data-revision="${commentRevision}">
           <textarea name="text" rows="2" maxlength="1000" required aria-label="Add a comment" placeholder="Add a comment…"${readOnly || signedOut ? " disabled" : ""}>${escape(draft?.text)}</textarea>

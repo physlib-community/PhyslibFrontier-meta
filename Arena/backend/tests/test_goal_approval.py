@@ -10,7 +10,6 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
-from types import SimpleNamespace
 import unittest
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -70,13 +69,10 @@ class GoalApprovalTests(unittest.TestCase):
 
     @contextmanager
     def serve(self, *, maintainer_ids=MAINTAINERS, read_only=False, oauth_account=None, cookie_path="/"):
-        task_sources = SimpleNamespace(assigned_issues=lambda: {"github_assigned": []})
-        github_sources = SimpleNamespace(get=lambda: {})
         auth = None if read_only else self.auth(oauth_account, cookie_path=cookie_path)
         handler = make_handler(Board(self.database), None, auth=auth,
                                public_origin=ORIGIN, preview_writes=not read_only, cookie_path=cookie_path,
-                               maintainer_ids=() if read_only else maintainer_ids,
-                               task_sources=task_sources, github_sources=github_sources)
+                               maintainer_ids=() if read_only else maintainer_ids)
 
         class QuietHandler(handler):
             def log_message(self, *args):

@@ -33,8 +33,6 @@ MAINTAINER_IDS = tuple(account for account, _, role in PEOPLE if role.startswith
 
 
 class PreviewAuth:
-    can_write_issues = False
-
     def __init__(self, cookie_path="/"):
         self._cookie_path = cookie_path
         self._sessions = {}   # held in memory: restarting the preview signs everyone out
@@ -95,9 +93,6 @@ class PreviewAuth:
     def user(self, cookie_header):
         token = cookie_token(cookie_header, SESSION_COOKIE)
         return self._sessions.get(token) if token else None
-
-    def issue_token(self, cookie_header):
-        return None
 
     def logout(self, cookie_header):
         self._sessions.pop(cookie_token(cookie_header, SESSION_COOKIE), None)

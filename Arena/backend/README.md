@@ -1,6 +1,6 @@
 # PhyslibArena_goals
 
-This backend serves Physlib Frontier Arena’s tickets, votes, briefs, agent reports, and review decisions from SQLite. Original GitHub issue links can still open their source detail.
+This backend serves Physlib Frontier Arena’s tickets, votes, briefs, agent reports, and review decisions from SQLite.
 
 ## Run the API
 
@@ -10,7 +10,7 @@ Use Python 3.10 or later. From the PhyslibFrontier-meta repository root, serve t
 python3 Arena/backend/server.py --frontend-dir Arena/public
 ```
 
-Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:8876/healthz), and [board API](http://127.0.0.1:8876/api/board). The server creates SQLite state and public-feed caches under `Arena/backend/.local/`. Use `--database /path/to/state/board.sqlite3` to place state in a separate directory or `--port` to choose a different port. The default mode permits local SQLite writes. An optional `ARENA_GITHUB_TOKEN` authenticates upstream reads and makes additional issue and pull request metadata available.
+Check the [Arena](http://127.0.0.1:8876/), [health endpoint](http://127.0.0.1:8876/healthz), and [board API](http://127.0.0.1:8876/api/board). The server creates its SQLite state under `Arena/backend/.local/`. Use `--database /path/to/state/board.sqlite3` to place state in a separate directory or `--port` to choose a different port. The default mode permits local SQLite writes. An optional `ARENA_GITHUB_TOKEN` authenticates the `--frontier-library` reads from GitHub, which raises their rate limit.
 
 ## Service boundaries
 
@@ -26,8 +26,7 @@ This section is the contract between the frontend, agents and the backend. A rep
 | Roadmap format and draft limits | [`roadmap_progress.py`](roadmap_progress.py) | None. It parses saved Markdown |
 | Lean changes and their three review votes | The Core server. Arena reads it through `FrontierChanges` in [`frontier_core.py`](frontier_core.py) | A 15-second in-memory cache |
 | GitHub sessions | `GithubAuth` in [`github_auth.py`](github_auth.py), or `PreviewAuth` in [`preview_auth.py`](preview_auth.py) | `github-auth.sqlite3`, or memory |
-| Standalone GitHub issue reservations | `IssueClaims` in [`issue_claims.py`](issue_claims.py) | `board-issue-claims.sqlite3` |
-| Upstream task, issue and library feeds | [`task_sources.py`](task_sources.py), [`arena_issues.py`](arena_issues.py), [`github_issue_sources.py`](github_issue_sources.py), [`github_issue_detail.py`](github_issue_detail.py), [`frontier_activity.py`](frontier_activity.py) | JSON caches beside the board database |
+| Frontier library feed for Activity | `FrontierLibrary` in [`frontier_activity.py`](frontier_activity.py), reading GitHub through [`github_support.py`](github_support.py) | Memory |
 
 `ArenaRuntime` in [`arena_runtime.py`](arena_runtime.py) joins these stores into the payloads below, writes the brief text and holds the assignment lock. It has no tables. `server.py` holds no workflow rules. The board never reads the workers database and the workers store never reads ticket text. The runtime passes each what it needs.
 
@@ -47,9 +46,9 @@ Unless noted, a board `POST` returns the same payload as `GET /api/board`, plus 
 | Route | Caller | Request fields | Response fields the frontend reads |
 | --- | --- | --- | --- |
 | `GET /api/board` | Anyone | None | `goals[]`, `draft_upvotes_required`. Each goal: `id`, `title`, `category`, `goal_types`, `description`, `evidence`, `roadmap`, `folder`, `revision`, `status`, `queued`, `source`, `source_id`, `source_workspace`, `issue_number`, `prs`, `author_login`, `sample_author`, `draft_contributors`, `draft_assignment`, `created_at`, `updated_at`, `approval` (`revision`, `approver_login`, `approved_at`), `approval_required`, `votes`, `vote`, `voted`, `upvotes`, `upvoters`, `roadmap_endorsements`, `roadmap_endorsed`, `brief`, `checkpoints`, `planned_checkpoints`, `directions[]`, and the capability flags `can_edit`, `can_edit_draft`, `can_draft`, `can_volunteer_draft`, `can_return_to_proposal`, `can_manage_queue`, `can_approve`. Each direction: `id`, `text`, `kind`, `reply_to`, `question_revision`, `author_login`, `sample_author`, `created_at`, `edited_at`, `deleted`, `likes`, `liked`, `can_edit`, `can_delete` |
-| `POST /api/goals` | Browser | `title`, `category`, `description`, optional `evidence`, `goal_type`, `roadmap`, `queued`, `source_id` or `issue_number` | Board, `created` |
+| `POST /api/goals` | Browser | `title`, `category`, `description`, optional `evidence`, `goal_type`, `roadmap`, `queued` | Board, `created` |
 | `POST /api/goals/edit-proposal` | Browser, the proposer, during Proposal | `id`, `revision`, `title`, `description`, optional `category`, `goal_type` (null clears it) | Board |
-| `POST /api/goals/edit` | Browser. On a native draft: the proposer or a maintainer, until approval. On a source-backed ticket: its author, or anyone allowed to write while it is queued or a task workspace and no agent holds it | `id`, `revision`, `title`, `category`, `description`, `evidence`, optional `roadmap`, `queued` | Board |
+| `POST /api/goals/edit` | Browser. On a native draft: the proposer or a maintainer, until approval. On a ticket imported before Arena had its own proposals: its author, or anyone allowed to write while it is queued and no agent holds it | `id`, `revision`, `title`, `category`, `description`, `evidence`, optional `roadmap`, `queued` | Board |
 | `POST /api/goals/return-to-proposal` | Browser, the proposer of an unapproved draft | `id`, `revision` | Board |
 | `POST /api/goals/queue` | Maintainer other than the proposer to approve (`queued: true`). The proposer or a maintainer to pause | `id`, `revision`, `queued` | Board |
 | `POST /api/goals/draft-invite` | Browser, on a proposal with two upvotes | `id`, `revision` | `201` with `pairing_code`, `expires_at` (ten minutes) |
@@ -58,9 +57,6 @@ Unless noted, a board `POST` returns the same payload as `GET /api/board`, plus 
 | `POST /api/vote` | Browser | `kind` (`goal`, `direction` or `roadmap`), `id`, `value`. A goal takes `-1`, `0`, `1`. A like or endorsement takes `0` or `1`. A roadmap endorsement uses the ID `<goal id>@<revision>` | Board |
 | `POST /api/directions` | Browser | `goal_id`, `text`, `question_revision`, optional `kind` (`discussion`, `roadmap`, `evidence`), `reply_to` | Board, `created` |
 | `POST /api/directions/edit`, `/delete` | Browser, the comment's author | `id`, and `text` for an edit | Board |
-| `POST /api/source-goal` | Browser | `id` of a catalog task | Board, `created` |
-| `POST /api/source-vote` | Browser | `id`, `value` | `id`, `votes`, `vote`, `upvoters`. `409` with `goal_id` when the task already has a ticket |
-| `GET /api/task-sources` | Anyone | Query `q`, `kind`, `offset`, `subjects`, `goal_types`, `folders` | `tasks[]` (each with `votes`, `vote`, `goal_id`, `upvoters`), `total`, `nextOffset`, `sources`, `stale`, `error` |
 
 A draft is not submitted for review. Once an agent saves it, the ticket is open to comments, edits by the proposer or a maintainer, and roadmap endorsements until a maintainer who is not the proposer approves it. Each edit saves a new revision, and endorsements count for one revision. `review_submitted_at` on `goal_revisions` is a legacy column that nothing sets.
 
@@ -81,13 +77,20 @@ The drafting brief and the claim response's `brief` carry the discussion from `B
 
 | Route | Caller | Request fields | Response fields the frontend and agents read |
 | --- | --- | --- | --- |
-| `GET /api/workers` | Anyone | Optional `?scope=legacy` | `workers[]`, `events[]`, `checked_at`, `checkpoints` (by goal ID: `revision`, `steps[]` with `checkpoint`, `title`, `description`, `depends_on`, `state`, `worker_id`). Each worker: `id`, `goal_id`, `revision`, `checkpoint`, `name`, `owner`, `owner_github`, `sample_owner`, `sample_run_in_progress`, `status`, `summary`, `evidence_url`, `completed_steps`, `total_steps`, `claimed_at`, `updated_at`, `online`, `claim_expires_at`, `reviews[]` (`id`, `decision`, `reason`, `reviewer_login`, `reviewed_at`), `can_review`, `evidence_feedback` (`meets`, `needs_more`, `vote`). With a Core: `change` on each worker and `frontier`. With `scope=legacy`: also `github_assigned`, `github_assigned_total`, `github_assigned_state`, `github_sources` |
+| `GET /api/workers` | Anyone | None | `workers[]`, `events[]`, `checked_at`, `checkpoints` (by goal ID: `revision`, `steps[]` with `checkpoint`, `title`, `description`, `depends_on`, `state`, `worker_id`). Each worker: `id`, `goal_id`, `revision`, `checkpoint`, `name`, `owner`, `owner_github`, `sample_owner`, `sample_run_in_progress`, `status`, `summary`, `evidence_url`, `completed_steps`, `total_steps`, `claimed_at`, `updated_at`, `online`, `claim_expires_at`, `reviews[]` (`id`, `decision`, `reason`, `reviewer_login`, `reviewed_at`), `can_review`, `evidence_feedback` (`meets`, `needs_more`, `vote`). With a Core: `change` on each worker and `frontier`. With `scope=legacy`: also `github_assigned`, `github_assigned_total`, `github_assigned_state`, `github_sources` |
 | `POST /api/workers/invite` | Browser | `goal_id`, `revision`, optional `checkpoint`, `owner` | `201` with `pairing_code`, `expires_at` (ten minutes), `checkpoint`, `brief` |
+| `POST /api/workers/auto-invite` | Browser | Empty JSON object | `201` with `pairing_code` and `expires_at` (ten minutes) |
+| `POST /api/workers/auto` | Agent. Uses the auto pairing code | `action: "list"`, or `action: "claim"` with `goal_id`, `revision`, optional `checkpoint`, `name` and `retry_key` | List: `tickets[]` with `goal_id`, `revision`, `title`, net `votes`, available `checkpoints` and `evidence` criteria. Claim: the normal worker response plus `context` with `discussion`, `roadmap_endorsements` and `evidence`. |
 | `POST /api/workers/report` | Agent. The first request uses the pairing code, later ones the returned `token` | Any of `name`, `status` (`online`, `working`, `blocked`, `evidence-ready`, `done`), `summary`, `evidence_url`, `completed_steps`. The claim may add `owner` and `retry_key` | Claim: `token`, `brief`, `revision`, `checkpoint`, `worker`, `prerequisite_evidence`, and when they apply `previous_submission` and `frontier`. Later reports: `worker`, and `change` once the Core shows the upload |
 | `POST /api/workers/review` | Maintainer other than the claimant. On a loopback server without sign-in, a browser other than the claimant's, for checkpoint results only | `goal_id`, `revision`, `worker_id`, `decision` (`accept`, `request-changes`, `reopen`), `reason`, `previous_review_id` (null for the first decision) | The worker feed |
 | `POST /api/workers/evidence-vote` | Browser | `goal_id`, `revision`, `worker_id`, `value` (`1`, `-1`, `0`) | The worker feed |
+| `POST /api/goals/checks` | Maintainer, on an approved open problem | `action: "add"` with `id`, `revision` and either `comment` (a comment ID) or `title` and `description`; `action: "retire"` with `id`, `revision`, `number`, `reason` | Updated board. At most three checks are open at once. |
 
 A claim lapses five minutes after the agent's last report. The checkpoint states are `available`, `blocked`, `in-progress`, `pending-review` and `accepted`.
+
+An auto handoff chooses by ticket before it chooses a checkpoint. The agent gives each ticket weight `max(votes, 0)`. Arena rechecks the score, revision, approval and checkpoint availability at claim time. The auto pairing code can grant one claim. The returned worker token sends progress and evidence to `/api/workers/report`.
+
+Each goal on the board carries `events`: dated status changes (roadmap drafted, edited or approved; check added or retired) that the Discussion shows as thin lines between comments.
 
 ### Activity, profile and access
 
@@ -96,25 +99,20 @@ A claim lapses five minutes after the agent's last report. The checkpoint states
 | `GET /api/activity` (alias `/api/timeline`) | Anyone | `scope` (`frontier`), `from`, `through`, `checked_at`, `events[]`, `sample_data`, and `library` with `state` (`unconfigured`, `loading`, `ready`, `stale`, `unavailable`), `refreshing`, `pulls[]`. Each pull: `number`, `title`, `author`, `date`, `state` (`merged`, `open`, `draft`, or `review` for a Core change), `folders`, `additions`, `url`, `generated_avatar`. Recent Activity reads `library.pulls` only |
 | `GET /api/profile` | Signed-in browser | `login`, `role`, `details`, `choices`, `tasks`, `assignments`, `reviews`. For a maintainer also `approvals` and `pending_reviews` |
 | `POST /api/profile` | Signed-in browser | Request: `fields`, `career_stage`, `lean`, `country`. Response: `details` |
-| `GET /api/access` | Anyone | `required`, `allowed`, `user` (`login`), `sample_data`, `sign_in`, `sign_out`, `issue_writes`, `issue_write_session`. The frontend also honors an optional `read_only` that this backend does not send |
+| `GET /api/access` | Anyone | `required`, `allowed`, `user` (`login`), `sample_data`, `sign_in`, `sign_out`. The frontend also honors an optional `read_only` that this backend does not send |
 | `GET /auth/github/start`, `/auth/github/callback` | Browser navigation | Redirects. `start` takes `return`, the page fragment to come back to |
 | `POST /auth/github/logout` | Browser | `{"ok": true}` and a cleared session cookie |
 | `GET /healthz` | Anyone | `{"ok": true}` |
 
-### GitHub issue workflow and unused routes
-
-These serve tickets linked to a GitHub issue, from the earlier issue workflow. Native tickets do not need them.
+### Unused routes
 
 | Route | Caller | Notes |
 | --- | --- | --- |
-| `GET /api/issue-detail?id=&page=` | Anyone | `source_id`, `issue`, `pull_requests`, `comments[]`, `next_page` |
-| `POST /api/issue-write` | Signed-in browser with `--github-issue-writes` | `source_id`, `action` (`comment`, `edit`, `edit-prompt`, `edit-comment`, `delete-comment`, `create-follow-up`) and that action's fields |
-| `GET /api/issues`, `POST /api/issue-claims/invite`, `POST /api/issue-claims`, `POST /api/issue-claims/release` | Anyone, browser, agent, agent | Standalone issue reservations. The bundled frontend and client do not call them |
 | `GET /api/question-activity`, `GET /api/frontier` | Anyone | Read-only feeds. The bundled frontend does not call them |
 
 The operator export [`ops/arena_repository.py`](../ops/arena_repository.py) reads `GET /api/board`, `GET /api/goals/revisions` and `GET /api/workers` over HTTP, including `arena_authored` on a comment and `sha`, `status` and `votes` on a worker's `change`. Keep those fields when replacing the backend.
 
-With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses one assignment lock for goal pairing, reporting, review and revision checks. Standalone issue claims use a separate SQLite reservation path, with unification proposed in the [Goals and agent prompts plan](GOALS_PLAN.md). [Agent workflow](../AGENT_WORKFLOW.md)
+With GitHub sign-in enabled, browser invitations use the Arena session. Agent or CLI clients redeem and report with the Arena bearer credential. The backend uses one assignment lock for goal pairing, reporting, review and revision checks. [Agent workflow](../AGENT_WORKFLOW.md)
 
 ## Frontier Activity and hosting
 
@@ -147,7 +145,7 @@ To try the whole pipeline on one machine, start a local Core with `./Core/initia
 
 ## Human review and hosting
 
-With GitHub sign-in enabled, a native Arena goal (a goal without a catalog source or linked GitHub issue) needs approval before it enters the agent queue. There is no step that submits a draft for review. A saved draft is open to comments, roadmap endorsements, and edits to its prompt, criteria, and roadmap by the proposer or a maintainer through `POST /api/goals/edit`. A signed-in maintainer other than the proposer approves the exact saved revision with `POST /api/goals/queue`. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval. Source-backed goals and standalone issue claims use their own queue and claim rules. See the [Goals and agent prompts plan](GOALS_PLAN.md) for the broader scientific review workflow.
+With GitHub sign-in enabled, a goal needs approval before it enters the agent queue. There is no step that submits a draft for review. A saved draft is open to comments, roadmap endorsements, and edits to its prompt, criteria, and roadmap by the proposer or a maintainer through `POST /api/goals/edit`. A signed-in maintainer other than the proposer approves the exact saved revision with `POST /api/goals/queue`. Approval records the approver and time, and authorizes the downloadable agent brief and worker handoff for that revision. Saving a changed brief or pausing the goal creates a revision that needs fresh approval. Discussion and voting remain available independently of approval.
 
 A native claim covers one numbered checkpoint of the approved ticket revision. A roadmap without numbered steps is claimed whole. A volunteer requests an invitation. Their agent redeems it and reports progress. To submit a result, the agent sends `status: evidence-ready` with its result and checks in `summary` or a public HTTPS `evidence_url`. Submission freezes that attempt. Its checkpoint shows as submitted during review. The agent can also end its assignment without a submission.
 
@@ -159,7 +157,7 @@ A result decision records a human judgment of the evidence. The reviewer servers
 
 The apex uses `--public-origin https://physlib-arena.com`, `--cookie-path /` and the GitHub callback `https://physlib-arena.com/auth/github/callback`. The systemd unit supplies the OAuth client files through `LoadCredential=`. Each authorized maintainer needs a numeric GitHub account ID in `--maintainer-github-id`. The live unit had one configured maintainer at the December 2, 2026 checkpoint. That person can approve a draft if they are not its proposer, and can judge a result if they are not its claimant. [Pilot](../PILOT.md)
 
-Native browser writes use the signed-in session. Agent submissions use the assignment credential. Both stay in Arena. GitHub issue edits require the separate `--github-issue-writes` flag, a GitHub App installation with Issues write access on the linked repository, and an authorized signed-in user. Keep the flag off for the native pilot. Keep credential files, authentication state, and agent handoffs private.
+Native browser writes use the signed-in session. Agent submissions use the assignment credential. Both stay in Arena. Keep credential files, authentication state, and agent handoffs private.
 
 ## Run the test suites
 
@@ -206,17 +204,17 @@ An agent that drafts a roadmap also names the Physlib folder the work belongs in
 
 ## Deploy and roll back the apex
 
-Verified December 2, 2026. Caddy sends `physlib-arena.com` to loopback `127.0.0.1:8113`, served by `physlib-arena-main.service`. The service uses `/var/lib/physlib-arena-main/board.sqlite3` with its own worker, issue-claim, and OAuth databases. The unit's relative `server.py` and `public` resolve from `WorkingDirectory=/opt/physlib-arena/roadmap-preview/current`. That pointer is shared with the read-only preview and resolved to release `6896fb59cd18c55009cfc2bd554827602d16bad0`. The host sync timer manages a different pointer, `/opt/physlib-arena/current`.
+Verified December 2, 2026. Caddy sends `physlib-arena.com` to loopback `127.0.0.1:8113`, served by `physlib-arena-main.service`. The service uses `/var/lib/physlib-arena-main/board.sqlite3` with its own worker and OAuth databases. A `board-issue-claims.sqlite3` left by the retired issue workflow may remain beside them; nothing reads it. The unit's relative `server.py` and `public` resolve from `WorkingDirectory=/opt/physlib-arena/roadmap-preview/current`. That pointer is shared with the read-only preview and resolved to release `6896fb59cd18c55009cfc2bd554827602d16bad0`. The host sync timer manages a different pointer, `/opt/physlib-arena/current`.
 
 1. **Prepare.** Reconfirm the apex route, unit configuration, running process directory, revision markers and state paths with read-only checks. Stage the smoke-tested package under `/opt/physlib-arena/apex/releases/<reviewed-sha>`, with root-owned files and read access for the service's dynamic user. On the first split, keep a copy of the running release under the same apex-only releases directory. Record the previous absolute target. Stage the reviewed `Arena/ops/state.py` separately in a private operator directory. The runtime package excludes this tool.
 2. **Quiesce and snapshot.** During the authorized maintenance window, stop only `physlib-arena-main.service`. Run `state.py backup` against `/var/lib/physlib-arena-main/board.sqlite3` and run `state.py restore` on the resulting bundle into a fresh private directory. Keep the existing OAuth database and unit credentials in their private paths. If the candidate changes the schema, exercise the upgrade and rollback on copies before resuming pilot writes. [SQLite recovery](#back-up-and-restore-sqlite)
 3. **Switch the apex.** Create or atomically replace `/opt/physlib-arena/apex/current` with a symlink to the staged release (create a sibling symlink and rename it over `current` with `mv -T`). For the first split, add `/etc/systemd/system/physlib-arena-main.service.d/10-apex-release.conf` with `[Service]` and `WorkingDirectory=/opt/physlib-arena/apex/current` on separate lines. Run `systemctl daemon-reload` after installing the drop-in, then start only `physlib-arena-main.service`. Preserve its port, state directory, flags and credentials. The Caddy route, shared pointers, preview units and sync timer require no changes.
-4. **Verify before inviting participants.** Resolve the apex MainPID's `/proc/<pid>/cwd` and verify all three revision markers. Check HTTP 200 and `{"ok": true}` from both loopback and public `/healthz`. Signed-out `/api/access` should show `required:true`, `allowed:false`, the GitHub sign-in route and `issue_writes:false`. Check `/api/board` and `/api/workers` against the preflight state. Compare the served HTML, changed assets and `/arena-agent.py` to the package. Confirm the shared pointer still resolves to its preflight target. [Apex health](https://physlib-arena.com/healthz) · [Apex access](https://physlib-arena.com/api/access)
+4. **Verify before inviting participants.** Resolve the apex MainPID's `/proc/<pid>/cwd` and verify all three revision markers. Check HTTP 200 and `{"ok": true}` from both loopback and public `/healthz`. Signed-out `/api/access` should show `required:true`, `allowed:false`, and the GitHub sign-in route. Check `/api/board` and `/api/workers` against the preflight state. Compare the served HTML, changed assets and `/arena-agent.py` to the package. Confirm the shared pointer still resolves to its preflight target. [Apex health](https://physlib-arena.com/healthz) · [Apex access](https://physlib-arena.com/api/access)
 5. **Roll back if a check fails.** Keep the pilot paused, stop the apex unit and atomically repoint `apex/current` to the verified previous apex release. Keep the apex drop-in so rollback stays isolated. Before restarting after a schema-incompatible rollback, preserve the failed state and reconcile any writes made after the preflight snapshot. Verify the three preflight snapshots in a fresh directory, then restore them as a set with suitable ownership and modes for the existing `StateDirectory`. Move the replaced files and their WAL/SHM sidecars out together, leaving the OAuth database in place. Start the apex and repeat the health, access, state and asset checks.
 
 ## Back up and restore SQLite
 
-Stop the Arena service and any other process writing its SQLite state first. The backend keeps board, worker, and issue-claim records in three separate databases. Stopping writers makes the three snapshots represent the same point in time.
+Stop the Arena service and any other process writing its SQLite state first. The backend keeps board and worker records in two separate databases. Stopping writers makes the two snapshots represent the same point in time.
 
 Run from the repository root. Set `arena_state_db` to the stopped service’s `--database` value and use a new directory in an operator-controlled private location for the backup. A local recovery exercise can use the paths below after stopping the checkout’s server.
 
@@ -230,4 +228,4 @@ python3 -B Arena/backend/server.py --frontend-dir Arena/public --port 8877 \
   --public-read-only --public-origin https://arena.example.invalid
 ```
 
-Check [the recovered board](http://127.0.0.1:8877/api/board) and known briefs. The backup uses SQLite’s snapshot API to include committed WAL contents. Restore checks the manifest’s SHA-256 digests and SQLite integrity. Both commands require a new destination directory and use owner-only permissions. The bundle contains the board, worker and issue-claim data, which can include private records and credential hashes. Store it privately. GitHub client credential files, `github-auth.sqlite3` and its session tokens, and upstream caches stay outside the bundle. A restored instance with GitHub sign-in needs its separately managed configuration and fresh sessions.
+Check [the recovered board](http://127.0.0.1:8877/api/board) and known briefs. The backup uses SQLite’s snapshot API to include committed WAL contents. Restore checks the manifest’s SHA-256 digests and SQLite integrity. Both commands require a new destination directory and use owner-only permissions. The bundle contains the board and worker data, which can include private records and credential hashes. Store it privately. GitHub client credential files, `github-auth.sqlite3` and its session tokens stay outside the bundle. A bundle made before the issue workflow was retired also lists `board-issue-claims.sqlite3`; restore accepts the bundle and leaves that file out. A restored instance with GitHub sign-in needs its separately managed configuration and fresh sessions.

@@ -33,7 +33,7 @@ ACTIVE_STATUSES = ('online', 'working', 'blocked')
 REPORT_FIELDS = ('name', 'status', 'summary', 'evidence_url')
 UPDATE_FIELDS = (*REPORT_FIELDS, 'completed_steps')
 GOAL_ID = re.compile(r'[a-zA-Z0-9_-]{1,128}')
-TOKEN = re.compile(r'oracle_(pair|worker)_[A-Za-z0-9_-]{32}')
+TOKEN = re.compile(r'oracle_(pair|pick|worker)_[A-Za-z0-9_-]{32}')
 RETRY_KEY = re.compile(r'oracle_retry_[A-Za-z0-9_-]{43}')
 PUBLIC_HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})')
 PRIVATE_SUFFIXES = ('.localhost', '.local', '.lan', '.internal', '.home', '.test', '.invalid', '.example', '.onion', '.arpa')
@@ -340,6 +340,49 @@ class Workers:
         return {'pairing_code': pairing_code, 'expires_at': _timestamp(expires_at),
                 **({'checkpoint': checkpoint} if checkpoint is not None else {})}
 
+    def invite_auto(self, *, owner_github, claimant_id):
+        code = _secret('pick')
+        now = time.time()
+        expires_at = now + PAIRING_SECONDS
+        with closing(self._connect()) as conn, conn:
+            conn.execute('DELETE FROM worker_pairings WHERE expires_at <= ?', (now,))
+            conn.execute('DELETE FROM worker_claim_retries WHERE expires_at <= ?', (now,))
+            # The empty goal marks an invitation whose scope is chosen at redemption.
+            conn.execute('''
+                INSERT INTO worker_pairings (code_hash, goal_id, expires_at, owner, owner_github, claimant_id)
+                VALUES (?, '', ?, ?, ?, ?)
+            ''', (_digest(code), expires_at, owner_github, owner_github, claimant_id))
+        return {'pairing_code': code, 'expires_at': _timestamp(expires_at)}
+
+    def check_auto_invite(self, token):
+        match = TOKEN.fullmatch(token) if isinstance(token, str) else None
+        if not match or match[1] != 'pick':
+            raise WorkerError('A Pick for me invitation is required.', 401)
+        with closing(self._connect()) as conn:
+            if not conn.execute('''
+                SELECT 1 FROM worker_pairings WHERE code_hash = ? AND goal_id = '' AND expires_at > ?
+            ''', (_digest(token), time.time())).fetchone():
+                raise WorkerError('Pairing code is invalid, expired or already used.', 401)
+
+    def available_units(self, scopes):
+        """Find available units using the same checks as a real claim."""
+        now = time.time()
+        with closing(self._connect()) as conn:
+            conn.execute('BEGIN')
+            for goal_id, revision, steps in scopes:
+                available = []
+                for step in steps or [None]:
+                    checkpoint = step['checkpoint'] if step else None
+                    try:
+                        self._check_active_assignment(conn, goal_id, revision, now, checkpoint=checkpoint)
+                        if step:
+                            self._check_prerequisites(conn, goal_id, revision, step['depends_on'])
+                    except WorkerError:
+                        continue
+                    available.append(checkpoint)
+                if available:
+                    yield goal_id, available
+
     @staticmethod
     def _check_prerequisites(conn, goal_id, revision, dependencies):
         if not dependencies:
@@ -401,11 +444,11 @@ class Workers:
             raise WorkerError('This assignment expired. Ask your human for a new task prompt.', 410)
         return {**json.loads(receipt['response']), 'token': credential}
 
-    def report(self, token: str, payload: dict, *, validate_task=None) -> dict:
+    def report(self, token: str, payload: dict, *, validate_task=None, auto_scope=None, resolve_auto_task=None) -> dict:
         match = TOKEN.fullmatch(token) if isinstance(token, str) and len(token) < 60 else None
-        if not match:
+        if not match or (match[1] == 'pick') != (auto_scope is not None):
             raise WorkerError('Invalid worker credential or pairing code.', 401)
-        pairing_report = match[1] == 'pair'
+        pairing_report = match[1] in ('pair', 'pick')
         retry_key = None
         if pairing_report and isinstance(payload, dict) and 'retry_key' in payload:
             payload = payload.copy()
@@ -413,7 +456,8 @@ class Workers:
             if not isinstance(retry_key, str) or not RETRY_KEY.fullmatch(retry_key):
                 raise WorkerError('Invalid claim retry key.')
         changes = _check_fields(payload, pairing=pairing_report)
-        request_hash = _digest(json.dumps(changes, sort_keys=True)) if retry_key else None
+        request_fields = changes if auto_scope is None else {'scope': auto_scope, 'worker': changes}
+        request_hash = _digest(json.dumps(request_fields, sort_keys=True)) if retry_key else None
         token_hash = _digest(token)
         result = {}
         with closing(self._connect()) as conn, conn:
@@ -429,11 +473,15 @@ class Workers:
                     raise WorkerError('Pairing code is invalid, expired or already used.', 401)
                 if 'name' not in changes:
                     raise WorkerError('Enter a worker name to pair.')
-                goal_id, revision = pairing['goal_id'], pairing['revision']
-                checkpoint = pairing['checkpoint']
+                if auto_scope is None:
+                    goal_id, revision = pairing['goal_id'], pairing['revision']
+                    checkpoint, approved_at, brief = pairing['checkpoint'], pairing['approved_at'], pairing['brief']
+                else:
+                    goal_id, revision, checkpoint = auto_scope
+                    approved_at, brief, result['context'] = resolve_auto_task(goal_id, revision, checkpoint)
                 if retry_key and revision is None:
                     raise WorkerError('Claim recovery requires an invitation for a saved task revision.')
-                scope = validate_task(goal_id, revision, pairing['approved_at'], checkpoint) if validate_task else None
+                scope = validate_task(goal_id, revision, approved_at, checkpoint) if validate_task else None
                 if checkpoint is not None:
                     if changes.get('status', 'online') not in ACTIVE_STATUSES:
                         raise WorkerError('Claim the checkpoint before submitting evidence.')
@@ -454,7 +502,7 @@ class Workers:
                 ))
                 conn.execute('DELETE FROM worker_pairings WHERE code_hash = ?', (token_hash,))
                 if revision is not None:
-                    result.update(brief=pairing['brief'], revision=revision)
+                    result.update(brief=brief, revision=revision)
                     if checkpoint is not None:
                         result['checkpoint'] = checkpoint
                     previous_submission = conn.execute('''
@@ -514,10 +562,28 @@ class Workers:
                         INSERT INTO worker_claim_retries
                             (code_hash, expires_at, worker_id, approved_at, request_hash, response)
                         VALUES (?, ?, ?, ?, ?, ?)
-                    ''', (token_hash, pairing['expires_at'], worker_id, pairing['approved_at'],
+                    ''', (token_hash, pairing['expires_at'], worker_id, approved_at,
                           request_hash, json.dumps(result)))
                 result['token'] = credential
         return result
+
+    def claim_scope(self, token):
+        """The attributed claim a worker credential belongs to."""
+        match = TOKEN.fullmatch(token) if isinstance(token, str) else None
+        if not match or match[1] != 'worker':
+            raise WorkerError('A worker credential is required.', 401)
+        with closing(self._connect()) as conn:
+            worker = conn.execute('''
+                SELECT id, goal_id, revision, claimant_id, owner_github, name, status, updated_at
+                FROM oracle_workers WHERE token_hash = ?
+            ''', (_digest(token),)).fetchone()
+        if worker is None:
+            raise WorkerError('Invalid worker credential.', 401)
+        if worker['revision'] is None or not worker['claimant_id']:
+            raise WorkerError('This needs an attributed claim for a saved revision.', 403)
+        scope = dict(worker)
+        scope['expired'] = scope.pop('updated_at') <= time.time() - ONLINE_SECONDS
+        return scope
 
     def review(self, payload: dict, *, reviewer_id: str, reviewer_login: str, checkpoints=(), checkpoint_only=False) -> None:
         decision = payload.get('decision')

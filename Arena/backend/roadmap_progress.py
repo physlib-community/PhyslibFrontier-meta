@@ -112,6 +112,8 @@ MAX_APPROACH_CHARS = 1200
 MAX_CRITERIA_CHARS = 600
 MIN_PROMPT_CHARS = 120
 STEP_RANGE = (1, 12)
+# An open problem starts with at most three checks, one per approach. A maintainer adds more as these are settled.
+OPEN_PROBLEM_STEP_RANGE = (1, 3)
 MAX_STEP_SENTENCES = 3
 MAX_CRITERIA_SENTENCES = 3
 SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(]|\s*$)")
@@ -128,7 +130,7 @@ def _section(roadmap: str, heading: str) -> str:
     return "\n".join(lines).strip()
 
 
-def draft_problems(description: str, roadmap: str) -> list[str]:
+def draft_problems(description: str, roadmap: str, goal_type: str | None = None) -> list[str]:
     """What an agent's draft must fix before Arena saves it. Empty means the draft passes.
 
     The limits here are the ones public/agent-guide.md states under "Write the draft". Change both together.
@@ -166,6 +168,13 @@ def draft_problems(description: str, roadmap: str) -> list[str]:
     if not steps:
         problems.append("Under '# Steps', number the steps 1, 2, 3 in order at the start of a line, and make each "
                         "'Depends on' line name only earlier steps.")
+    elif goal_type == "open-problems":
+        low, high = OPEN_PROBLEM_STEP_RANGE
+        if not low <= len(steps) <= high:
+            problems.append(f"An open problem starts with {low} to {high} checks, one per approach. Yours has "
+                            f"{len(steps)}. A maintainer adds more as these are settled.")
+        if any(step["depends_on"] for step in steps):
+            problems.append("Write each check of an open problem so it stands alone, with no 'Depends on' line.")
     elif not STEP_RANGE[0] <= len(steps) <= STEP_RANGE[1]:
         problems.append(f"Write {STEP_RANGE[0]} to {STEP_RANGE[1]} steps. Yours has {len(steps)}.")
     # A step's first line is its title, shown as the checkpoint's name in Status. The detail goes underneath.

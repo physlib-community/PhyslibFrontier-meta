@@ -21,7 +21,7 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 ARENA = Path(__file__).resolve().parents[1]
 ORIGIN = "https://arena.example.invalid"
 TITLE = "Arena recovery smoke question"
-PROMPT = ("Check a disposable goal after restoring its database. Restore each of the three databases from its "
+PROMPT = ("Check a disposable goal after restoring its database. Restore each database from its "
           "backup and confirm that the question, its discussion and its vote read back unchanged.")
 COMMENT = "This local discussion must survive recovery."
 HOSTED_ACCOUNTS = {
@@ -105,8 +105,7 @@ def exercise_writes(base):
     client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
     require(request(client, base, "/healthz").get("ok") is True, "Writable Arena health check failed.")
     access = request(client, base, "/api/access")
-    require(access.get("allowed") is True and access.get("issue_writes") is False,
-            "Expected local SQLite writes with GitHub issue writes disabled.")
+    require(access.get("allowed") is True, "Expected local SQLite writes.")
     created = request(client, base, "/api/goals", payload={
         "title": TITLE,
         "category": "Smoke",
@@ -129,7 +128,7 @@ def exercise_writes(base):
     request(client, base, "/api/goals/draft-agent", headers=draft_auth, payload={
         "action": "submit", "description": PROMPT, "folder": "Mathematics",
         "roadmap": "# Approach\nRestore each database from its backup and compare what is read back.\n\n"
-                   "# Steps\n1. Restore the three databases\nRestore each one and check the recovered records.\n\n"
+                   "# Steps\n1. Restore the databases\nRestore each one and check the recovered records.\n\n"
                    "# Acceptance criteria\nRead the question, discussion, and vote after recovery.",
     })
     request(client, base, "/api/goals/edit-proposal", status=409, payload={
@@ -141,7 +140,6 @@ def exercise_writes(base):
     request(client, base, "/api/workers/report", payload={"name": "Local smoke", "status": "blocked",
                                                           "summary": "Disposable worker update."},
             headers={"Authorization": "Bearer " + pairing["pairing_code"]})
-    request(client, base, "/api/issue-claims/invite", status=201, payload={"issue_number": 1})
     return goal_id
 
 
@@ -154,8 +152,7 @@ def check_restore(base, frontend, goal_id):
                 f"Arena served incorrect bytes for {route}.")
     require(request(client, base, "/healthz").get("ok") is True, "Restored Arena health check failed.")
     access = request(client, base, "/api/access")
-    require(access.get("required") is True and access.get("allowed") is False
-            and access.get("issue_writes") is False and access.get("sign_in") is None,
+    require(access.get("required") is True and access.get("allowed") is False and access.get("sign_in") is None,
             "Expected read-only access without GitHub sign-in.")
     request(client, base, "/auth/github/start", status=404)
     goals = request(client, base, "/api/board")["goals"]
@@ -171,12 +168,11 @@ def check_restore(base, frontend, goal_id):
 
 
 def check_sidecars(directory, stem, goal_id):
-    for filename, query, parameters in (
-            (f"{stem}-workers.sqlite3", "SELECT COUNT(*) FROM oracle_workers WHERE goal_id = ?", (goal_id,)),
-            (f"{stem}-issue-claims.sqlite3", "SELECT COUNT(*) FROM issue_claim_tickets WHERE requested_number = 1", ())):
-        uri = (directory / filename).as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
-            require(connection.execute(query, parameters).fetchone() == (1,), f"Missing fixture record in {filename}.")
+    filename = f"{stem}-workers.sqlite3"
+    uri = (directory / filename).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        require(connection.execute("SELECT COUNT(*) FROM oracle_workers WHERE goal_id = ?", (goal_id,)).fetchone() == (1,),
+                f"Missing fixture record in {filename}.")
 
 
 def hosted_sessions(database):

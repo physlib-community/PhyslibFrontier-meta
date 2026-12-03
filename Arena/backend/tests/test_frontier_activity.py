@@ -32,16 +32,8 @@ class FrontierActivityTests(unittest.TestCase):
         legacy_invite = workers.invite(linked, revision=1, brief="Legacy imported brief")
         workers.report(legacy_invite["pairing_code"], {"name": "Legacy agent", "summary": "Legacy work"})
 
-        def reject_legacy():
-            self.fail("The native routes tried to poll the legacy GitHub feed.")
-
-        class LegacyFeed:
-            get = staticmethod(reject_legacy)
-            assigned_issues = staticmethod(reject_legacy)
-
         handler = make_handler(board, workers=workers, auth=self.host.auth(), public_origin=fixture.ORIGIN,
-                               maintainer_ids=fixture.MAINTAINERS, task_sources=LegacyFeed(),
-                               github_sources=LegacyFeed())
+                               maintainer_ids=fixture.MAINTAINERS)
 
         class QuietHandler(handler):
             def log_message(self, *args):
