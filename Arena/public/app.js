@@ -7,7 +7,7 @@ import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=9";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=33";
 import { observeTicketMath } from "./ticket-math.js?v=2";
 import { agentHandoffPreviews, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=25";
-import { arenaTeamMarkup } from "./arena-team.js?v=9";
+import { arenaTeamMarkup } from "./arena-team.js?v=10";
 import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=4";
 import { createGitHubIssuePanel, isGithubIssue } from "./github-issue-panel.js?v=1";
 
