@@ -13,6 +13,7 @@ Most are adapted from [Physlib's required linters](https://github.com/leanprover
 | `50-no-theorems` | No `theorem` keyword anywhere: every result is a `lemma`. The word in comments, doc-strings, strings and names is fine. | Replaces `theorem_lint.lean` |
 | `60-lean-linters` | Lean's environment linters (`#lint`), such as missing doc-strings, unused arguments, and `simp` lemmas that can't fire. | `runPhyslibLinters.lean` |
 | `70-todo-tags` | No TODO, informal or semiformal tag in a changed file is used anywhere else in PhyslibFrontier or Physlib. | `check_dup_tags.lean` |
+| `80-goal-evidence` | Each changed Lean file under `Goals/` compiles with no error, warning or other output (the build doesn't compile them), and no declaration in any changed Lean file depends on an axiom beyond `propext`, `Classical.choice` and `Quot.sound`. | New here |
 
 ## The copyright header
 

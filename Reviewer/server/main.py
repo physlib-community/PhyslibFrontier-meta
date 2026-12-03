@@ -27,6 +27,7 @@ import traceback
 from pathlib import Path
 
 from ai import AIReviewer, ReviewUnavailable, describe_change
+from arena import goal_text
 from gerrit import Gerrit, GerritError
 from sandbox import CHECKOUT, DependencyError, Repo, Sandbox, dependency_files, dependency_key
 
@@ -193,7 +194,9 @@ class Reviewer:
         task_id = task_ids[-1] if task_ids else None
         changed = self.repo.changed_files(rev)
         described = describe_change(self.tasks.get(task_id) if task_id else None, task_id, commit_message,
-                                    changed, self.repo.diff(rev, self.cfg["ai"]["diff_context_lines"]))
+                                    changed, self.repo.diff(rev, self.cfg["ai"]["diff_context_lines"]),
+                                    goal=goal_text(os.environ.get("ARENA_URL") or self.cfg["code_review"].get("arena_url"),
+                                                   commit_message))
 
         # 1. Security check, before anything else.
         self.state.data["ai_count"] = self.state.ai_reviews_today() + 1

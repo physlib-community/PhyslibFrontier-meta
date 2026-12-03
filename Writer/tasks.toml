@@ -15,7 +15,7 @@ prompt = "Tasks/Bump/Prompt.md"
 [writer-task.goal]
 name = "Make progress towards completing one goal from PhyslibArena"
 description = "Takes a goal from the PhyslibArena and makes progress towards completing that goal. Progress might be adding new results, cleaning up existing results, or helping write evidence in a human-freindly way. This reacts to goals and specific directions put on the goals."
-permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/*.md", "./Goals/<specific-goal>/Evidence/Challenge.lean", "./Goals/<specific-goal>/Evidence/Solution.lean", "./Goals/<specific-goal>/ScratchPad/*.md"]
+permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/*.md", "./Goals/<specific-goal>/Evidence/*.lean", "./Goals/<specific-goal>/ScratchPad/*.md"]
 prompt = "Tasks/Goal/Prompt.md"
 
 [writer-task.attribution]

@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Compile the changed Lean files of a goal's folder, and check the axioms every changed file uses.
+
+The build only compiles the library, `PhyslibFrontier/`. The files under
+`Goals/<goal>/Evidence/` state and prove what a goal asked for, so they are
+the ones a person relies on, and nothing else compiles them. This script:
+
+- compiles each changed Lean file under `Goals/` and fails on an error or on
+  any output at all, so a `sorry` or a leftover `#check` fails here as it
+  does in the build;
+- for every changed Lean file, in `Goals/` or the library, lists the axioms
+  each of its declarations depends on and fails on anything but Lean's three
+  standard ones. That catches `sorryAx`, a declared `axiom`, and
+  `Lean.ofReduceBool` from `native_decide`, wherever in the file's own
+  declarations they enter.
+
+Each file is checked as a temporary copy with one command added at its end.
+"""
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from common import SOURCE, changed_lean_files, finish  # noqa: E402
+
+AXIOM_CHECK = '''
+
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let allowed : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+  for (declaration, _) in env.constants.map₂.toList do
+    if declaration.isInternal then continue
+    for used in (← collectAxioms declaration) do
+      unless allowed.contains used do
+        logError m!"AXIOM {declaration} depends on {used}"
+'''
+
+
+def check(path: str) -> list[tuple[str, int, str]]:
+    source = (SOURCE / path).read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "Checked.lean"
+        copy.write_text(source + AXIOM_CHECK, encoding="utf-8")
+        # Like the other Lean scripts, this runs from the built checkout (the working directory), whose
+        # environment has the change's library compiled. `SOURCE` is only read.
+        done = subprocess.run(["lake", "env", "lean", str(copy)], capture_output=True, text=True)
+    output = (done.stdout + done.stderr).replace(str(copy), path).strip()
+    axioms = [line.split("AXIOM ", 1)[1] for line in output.splitlines() if "AXIOM " in line]
+    if axioms:
+        return [(path, 1, f"`{line}`. Only propext, Classical.choice and Quot.sound are allowed.")
+                for line in dict.fromkeys(axioms)]
+    # A library file's own errors and warnings are the build's to report; a goal file has only this script.
+    if path.startswith("Goals/") and (done.returncode or output):
+        return [(path, 1, "does not compile cleanly:\n" + "\n".join("      " + line for line in output.splitlines()[:40]))]
+    if done.returncode and not path.startswith("Goals/"):
+        return [(path, 1, "could not be checked for axioms because it does not compile.")]
+    return []
+
+
+if __name__ == "__main__":
+    problems = [problem for path in changed_lean_files() for problem in check(path)]
+    sys.exit(finish("Goal evidence and axioms", problems,
+                    "A goal's Lean files must compile with no error, warning or other output, and no changed file "
+                    "may rest on an axiom beyond Lean's three standard ones."))
