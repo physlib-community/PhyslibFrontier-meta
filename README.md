@@ -7,6 +7,34 @@ https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOra
 
 More details to come shortly.
 
+## Goal 
+
+1. A community effort to set up the best workflow for autoformalizing physics, with the intent of answering physics-related questions (this repo).
+2. To use the the outcome to answer physics-related questions (the Physlib arena). 
+
+## Parts to this project 
+
+The project has four parts. Each has its own README with more detail. The table lists the files you're most likely to want to change, and when you might want to.
+
+| Part | File or folder | When to contribute here |
+| --- | --- | --- |
+| **[Core](Core)**: the Gerrit server that hosts the code and pending changes | [`project.config`](Core/project.config) | If you want to change who can upload, vote or merge, or which votes a change needs before it merges. |
+| | [`gerrit.config`](Core/gerrit.config), [`initial-setup`](Core/initial-setup) | If you want to change the server's settings (address, GitHub sign-in, ports) or how it's installed and updated. |
+| | [`status/`](Core/status) | If you want the public status page to check or show something new. |
+| **[Reviewer](Reviewer)**: the trusted servers that check each change and vote on it | [`CI-scripts/`](Reviewer/CI-scripts) | If you have an automated, deterministic check that you think every change should pass, such as a linter or a style rule a script can decide. |
+| | [`Code-Review/Prompt.md`](Reviewer/Code-Review/Prompt.md) | If you want to change *how* the AI code reviewer judges a change, such as how strict it is or what it may count against a change. The rules themselves belong in the handbook pages (next row). |
+| | [`Code-Review/handbook/`](Reviewer/Code-Review/handbook) | If you have a softer rule, one that needs judgement rather than a script, that applies to PhyslibFrontier. A page here with the same name as a Physlib handbook page replaces it. If the rule applies to Physlib more generally, add it to [Physlib's contribution handbook](https://github.com/leanprover-community/physlib/tree/master/docs/ContributionHandbook) instead, which the code review also uses. |
+| | [`Security-Checks/Prompt.md`](Reviewer/Security-Checks/Prompt.md) | If you've spotted a way a change could harm a machine that builds it, mislead the reviewers, or make an unproved result look proved, which the security check should block. |
+| | [`reviewer.toml`](Reviewer/reviewer.toml) | If you want to change settings every reviewer server shares: vote values, sandbox limits, allowed dependency sources, the AI model, or review limits. |
+| | [`server/`](Reviewer/server), [`sandbox/`](Reviewer/sandbox) | If you want to change how the reviewer itself works: finding changes, running CI, calling the AI, voting, or the sandbox that builds changes. |
+| **[Writer](Writer)**: the AI agent you run on your own computer to make a change | [`tasks.toml`](Writer/tasks.toml) | If you want to propose a new kind of task for the writer, or change which files a task may edit. |
+| | [`Tasks/<task>/Prompt.md`](Writer/Tasks) | If you want to improve the instructions the agent gets for one task, for example [`Goal`](Writer/Tasks/Goal/Prompt.md) for working on PhyslibArena goals. |
+| | [`writer/`](Writer/writer), [`writer.toml`](Writer/writer.toml) | If you want to change the agent itself: its tools, model, sandbox, or how it checks and uploads a change. |
+| **[Arena](Arena)**: the PhyslibArena website, where physics questions are suggested, approved and voted on | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
+| | [`backend/`](Arena/backend) | If you want to change how goals, votes, sign-ins and claims are stored, or what the Arena's API offers. |
+
+
+
 ## Server layout
 
 ```mermaid
