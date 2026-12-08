@@ -231,7 +231,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                 return self.json(HTTPStatus.NOT_FOUND, {"error": "This goal is no longer available."})
             except ValueError as error:
                 return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-            return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row, pinned=True)) for row in rows]})
+            return self.json(HTTPStatus.OK, {"revisions": [dict(row, brief=goal_brief(row, pinned=True, site=arena.public_origin)) for row in rows]})
         if path == "/healthz":
             return self.json(HTTPStatus.OK, {"ok": True})
         if path == "/api/frontier":
@@ -276,7 +276,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                     step = select_checkpoint(saved, int(checkpoint[0])) if checkpoint is not None else None
                 except WorkerError as error:
                     return self.json(HTTPStatus.NOT_FOUND, {"error": str(error)})
-                brief = goal_brief(saved, pinned=True, checkpoint=step)
+                brief = goal_brief(saved, pinned=True, checkpoint=step, site=arena.public_origin)
                 return self.respond(HTTPStatus.OK, "text/plain", brief.encode())
             goal = next((row for row in board.get(hosted=arena.hosted)["goals"] if row["id"] == match[1]), None)
             if goal:
@@ -287,7 +287,7 @@ class ArenaHandler(BaseHTTPRequestHandler):
                         return self.json(HTTPStatus.CONFLICT, {"error": str(error)})
                     except ValueError as error:
                         return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-                return self.respond(HTTPStatus.OK, "text/plain", goal_brief(goal).encode())
+                return self.respond(HTTPStatus.OK, "text/plain", goal_brief(goal, site=arena.public_origin).encode())
         self.json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
 
     def do_HEAD(self):

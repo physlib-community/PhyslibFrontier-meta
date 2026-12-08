@@ -176,7 +176,7 @@ export function initGlobe({ request, escape, identicon }) {
         const latest = entry.latest ? Date.parse(entry.latest) : 0;
         if (people.has(key) || latest >= range.end) continue;
         people.set(key, { name: entry.login, latest, status: "ticket", taskTitle: entry.title ?? "Votes on tickets",
-          taskUrl: entry.goal_id ? `./#${entry.goal_id}` : "" });
+          taskUrl: entry.goal_id ? `./#goal-${entry.goal_id}` : "" });
       }
     }
     // "Most lines added" ranks people by their contribution lines, with Lean counted through the selected date.

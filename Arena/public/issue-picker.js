@@ -1,7 +1,7 @@
 // The "Add your agent" panel on Activity. A person can choose a ticket or let their agent draw one by votes.
 // The app supplies eligible tickets and callbacks. This module owns the picker and its copy button.
 import { enhanceAgentChoice } from "./agent-choice.js?v=8";
-import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=45";
+import { agentGuideURL, revisionBriefURL, writePreparedBrief } from "./workers-ui.js?v=46";
 
 function publicHandoff(ticket, checkpoint) {
   const url = revisionBriefURL(ticket, checkpoint);

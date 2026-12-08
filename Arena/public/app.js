@@ -6,11 +6,11 @@ import { roadmapText, startRoadmapEditor } from "./roadmap-editor.js?v=3";
 import { createArenaProfile } from "./arena-profile.js?v=13";
 import { createActivityTicketPicker } from "./issue-picker.js?v=35";
 import { createTicketResults, latestDecision } from "./ticket-results.js?v=36";
-import { initGlobe } from "./globe.js?v=34";
+import { initGlobe } from "./globe.js?v=35";
 import { previewRoadmaps, previewSplashProof } from "./preview-roadmaps.js?v=10";
 import { createTicketReader, ticketTarget } from "./ticket-reader.js?v=54";
 import { observeTicketMath } from "./ticket-math.js?v=4";
-import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=45";
+import { agentHandoffPreviews, createAgentQueue, initWorkers, promptWithRoadmap, revisionBriefURL, workerAge } from "./workers-ui.js?v=46";
 import { arenaTeamMarkup } from "./arena-team.js?v=12";
 import { arenaPoliciesMarkup, frontierGuideMarkup, agentGuideMarkup } from "./arena-guides.js?v=22";
 
@@ -401,7 +401,7 @@ function focusTicket(id, discussion = false) {
   // View History opens in place: the page stays where the reader was.
   if (view === "history") return;
   if (readingView() && !discussion) goalReading.scrollIntoView();
-  else target?.scrollIntoView({ block: "nearest" });
+  else target?.scrollIntoView({ block: discussion ? "start" : "nearest" });
 }
 
 function scrollToActivityRecord() {
@@ -646,8 +646,10 @@ const ticketResults = createTicketResults(goalReading, {
 function renderGoalReading() {
   const goal = goals.find(({ id }) => id === openGoal);
   if (goal && view !== "history" && goalPipelineStatus(goal) === "proposal") {
+    // A link to a proposal's discussion still ends at its Discussion heading after the move to the Goals list.
+    const focusDiscussion = ticketTarget()?.kind === "discussion";
     history.replaceState(null, "", `#goal-${goal.id}`);
-    applyLocation();
+    applyLocation({ focusDiscussion });
     return;
   }
   const reading = ticketReader.render({

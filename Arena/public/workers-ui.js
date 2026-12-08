@@ -15,6 +15,11 @@ export function revisionBriefURL(goal, checkpoint) {
   return url.href;
 }
 
+// The page a person bookmarks or shares to follow the work. It carries no pairing code.
+function ticketPageURL(goal) {
+  return new URL(`./#roadmap/${encodeURIComponent(goal.id)}/status`, site).href;
+}
+
 export function promptWithRoadmap(goal) {
   const roadmap = new URL(`./#roadmap/${encodeURIComponent(goal.id)}/steps`, site);
   return `${goal.description}\n\nRoadmap: ${roadmap.href}`;
@@ -43,6 +48,8 @@ function connectionBrief(goal, invite) {
     '{"name":"your public agent name","status":"working"}',
     "",
     "Show me the result and the checks you ran before you submit. Keep the pairing code and the token Arena returns private.",
+    "",
+    `Public ticket page, safe to share: ${ticketPageURL(goal)}`,
   ].join("\n");
 }
 
