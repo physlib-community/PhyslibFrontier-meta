@@ -1,0 +1,43 @@
+# The Core on a server: additions to ../compose.yaml (Gerrit, the status
+# page, the setup job). Run through ./setup and ./update, not directly.
+# Paths here are relative to Core/.
+services:
+  gerrit:
+    ports:
+      - "${SSH_PORT:-29418}:29418"   # git over SSH
+
+  status:
+    environment:
+      UPDATE_STATE: /update/update.json
+      TLS_CONNECT: ${TLS_CONNECT:-}
+      ARENA_URL: ${ARENA_URL:-}      # the Arena's public address, to show on the status page
+    volumes:
+      - ./server/.state:/update:ro
+
+  # HTTPS. With HTTPS_FRONT=this, compose.ports.yaml publishes ports 80/443
+  # and Caddy gets certificates; with HTTPS_FRONT=other it serves plain HTTP
+  # on the private physlib-front network, and the Arena's Caddy fronts it.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
+    volumes:
+      # The directory, not the file: git replaces files on update, and a
+      # mounted single file would keep showing the old version.
+      - ./server/caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+      front:
+        aliases: [physlib-core-caddy]
+
+networks:
+  front:
+    name: physlib-front
+    external: true
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -268,6 +268,9 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
         return goal, issue
 
     class Handler(BaseHTTPRequestHandler):
+        # Drop clients that stop sending, so slow requests can't tie up threads.
+        timeout = 30
+
         def respond(self, status, mime_type, body, cookie=None, session_cookie=None, *, asset_tag=None):
             validators = self.headers.get("If-None-Match", "").split(",")
             if asset_tag and any(value.strip().removeprefix("W/") in (asset_tag, "*") for value in validators):
@@ -470,7 +473,10 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= limit:
                 raise ValueError("Invalid request size.")
-            payload = json.loads(self.rfile.read(length))
+            try:
+                payload = json.loads(self.rfile.read(length))
+            except RecursionError:
+                raise ValueError("Invalid request.") from None
             if not isinstance(payload, dict):
                 raise ValueError("Invalid request.")
             return payload
@@ -668,6 +674,8 @@ def make_handler(board, activity, *, frontend_dir=None, timeline=None, workers=N
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="Address to listen on. Only use 0.0.0.0 inside a container behind a proxy.")
     parser.add_argument("--port", type=int, default=8876)
     parser.add_argument("--database", type=Path, default=ROOT / ".local" / "board.sqlite3")
     bundled_frontend = ROOT / "public"
@@ -695,6 +703,11 @@ def main():
         parser.error("Provide --public-origin, --github-client-id-file and --github-client-secret-file for public use.")
     if args.github_issue_writes and not args.public_origin:
         parser.error("GitHub issue writes require the GitHub App sign-in configuration.")
+    if args.host not in ("127.0.0.1", "::1", "localhost") and not args.public_origin:
+        parser.error("Listening beyond this machine needs --public-origin, with --public-read-only or GitHub "
+                     "sign-in. Without them anyone who can reach the server could change the board.")
+    if not args.public_origin:
+        print("PREVIEW MODE: anyone who can reach this server can write. Local use only.", flush=True)
     args.database.parent.mkdir(parents=True, exist_ok=True)
     auth = None
     if args.public_origin and not args.public_read_only:
@@ -712,8 +725,8 @@ def main():
         )
     except ValueError as error:
         parser.error(str(error))
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
-        print(f"Physlib Arena at http://127.0.0.1:{server.server_port}", flush=True)
+    with ThreadingHTTPServer((args.host, args.port), handler) as server:
+        print(f"Physlib Arena at http://{args.host}:{server.server_port}", flush=True)
         server.serve_forever()
 
 

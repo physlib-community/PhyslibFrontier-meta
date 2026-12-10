@@ -12,13 +12,13 @@ Goals shows the Physlib task catalogue and Agent Queue. Activity shows the Physl
 
 ## Run locally
 
-Check out this repository and `PhyslibArena_goals` next to each other. From this checkout, run the backend with Python 3.10 or later and the public assets mounted alongside it.
+From the `Arena/` folder, run the backend with Python 3.10 or later and the public assets alongside it:
 
 ```sh
-python3 ../PhyslibArena_goals/server.py --frontend-dir public
+python3 backend/server.py --frontend-dir public
 ```
 
-Open [http://127.0.0.1:8876/](http://127.0.0.1:8876/). The backend creates fresh local state. Goals and Activity read public Physlib and GitHub data, so the initial feeds can take a few seconds. For read-only review, add `--public-read-only --public-origin https://arena.example.invalid`. [Backend setup](https://github.com/physlib-community/PhyslibArena_goals)
+Open [http://127.0.0.1:8876/](http://127.0.0.1:8876/). The backend creates fresh local state under `backend/.local/`. Without `--public-origin` it runs in preview mode, where anyone who can reach it can write, so it only listens on this machine. Goals and Activity read public Physlib and GitHub data, so the initial feeds can take a few seconds. For read-only review, add `--public-read-only --public-origin https://arena.example.invalid`. [Backend setup](https://github.com/physlib-community/PhyslibArena_goals)
 
 Filter Goals by goal type or physics subject. Open a real task to read its prompt and discussion. Queued tasks provide a copyable brief and a link to claims and progress. About describes the proposed workflow, diagrams, and pilot estimates. [Joseph Tooby-Smith's process sketch](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644183807)
 
@@ -37,7 +37,9 @@ Before editing a shared control, compare the reference site’s rendered CSS and
 
 ## Hosting
 
-Serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser uses these relative paths for session cookies and copied agent handoffs. If the site is mounted at `/arena/`, strip that prefix for the backend and configure its callback and cookies for `/arena/`.
+Everything for running the Arena on a server is in [`server/`](server): one setup script, automatic updates from `main`, HTTPS and the container image. [`server/README.md`](server/README.md) has the instructions. There it runs read-only (`ARENA_MODE=read-only`) or with GitHub sign-in (`ARENA_MODE=sign-in`), never in preview mode.
+
+For a different host: serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser uses these relative paths for session cookies and copied agent handoffs. If the site is mounted at `/arena/`, strip that prefix for the backend and configure its callback and cookies for `/arena/`.
 
 The goals backend owns persistent goal, vote, session, and claim state. The Arena frontend presents those records. The planned `PhyslibArena_agents` runner and `PhyslibArena_CLI` can use the backend's claim and reporting endpoints. PhyslibX library changes and their AI review are separate from Arena goal moderation.
 

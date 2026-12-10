@@ -15,8 +15,12 @@ the ones a person relies on, and nothing else compiles them. This script:
   declarations they enter.
 
 Each file is checked as a temporary copy with one command added at its end.
+That command prints a random token when it finishes; if the token is missing
+(say the file ends in `#exit`, or redefines `run_cmd`), the check didn't run
+and the file fails.
 """
 
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -25,17 +29,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from common import SOURCE, changed_lean_files, finish  # noqa: E402
 
+# Every declaration the file adds, internal ones included (an `axiom _x` is
+# internal too). Names are fully qualified so the file can't shadow them.
 AXIOM_CHECK = '''
 
-open Lean Elab Command in
 run_cmd do
-  let env ← getEnv
-  let allowed : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+  let env ← _root_.Lean.MonadEnv.getEnv
+  let allowed : List _root_.Lean.Name := [``propext, ``Classical.choice, ``Quot.sound]
   for (declaration, _) in env.constants.map₂.toList do
-    if declaration.isInternal then continue
-    for used in (← collectAxioms declaration) do
+    for used in (← _root_.Lean.collectAxioms declaration) do
       unless allowed.contains used do
-        logError m!"AXIOM {declaration} depends on {used}"
+        _root_.Lean.logError m!"AXIOM {declaration} depends on {used}"
+  _root_.Lean.logInfo m!"AXIOM-CHECK-DONE TOKEN"
 '''
 
 
@@ -43,11 +48,14 @@ def check(path: str) -> list[tuple[str, int, str]]:
     source = (SOURCE / path).read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / "Checked.lean"
-        copy.write_text(source + AXIOM_CHECK, encoding="utf-8")
+        token = secrets.token_hex(16)
+        copy.write_text(source + AXIOM_CHECK.replace("TOKEN", token), encoding="utf-8")
         # Like the other Lean scripts, this runs from the built checkout (the working directory), whose
         # environment has the change's library compiled. `SOURCE` is only read.
         done = subprocess.run(["lake", "env", "lean", str(copy)], capture_output=True, text=True)
     output = (done.stdout + done.stderr).replace(str(copy), path).strip()
+    finished = f"AXIOM-CHECK-DONE {token}" in output
+    output = "\n".join(line for line in output.splitlines() if "AXIOM-CHECK-DONE" not in line).strip()
     axioms = [line.split("AXIOM ", 1)[1] for line in output.splitlines() if "AXIOM " in line]
     if axioms:
         return [(path, 1, f"`{line}`. Only propext, Classical.choice and Quot.sound are allowed.")
@@ -57,6 +65,9 @@ def check(path: str) -> list[tuple[str, int, str]]:
         return [(path, 1, "does not compile cleanly:\n" + "\n".join("      " + line for line in output.splitlines()[:40]))]
     if done.returncode and not path.startswith("Goals/"):
         return [(path, 1, "could not be checked for axioms because it does not compile.")]
+    if not finished:
+        return [(path, 1, "stopped the axiom check from running (for example with `#exit`, or by redefining "
+                          "`run_cmd`), so its axioms are unknown.")]
     return []
 
 

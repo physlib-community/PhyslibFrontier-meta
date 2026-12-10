@@ -1,6 +1,7 @@
-# The Core server: Gerrit, plus a one-shot setup job.
-# Don't run this file directly; use ./Core/initial-setup, which adds
-# compose.production.yaml or compose.local.yaml and sets the variables.
+# The Core: Gerrit, its status page, and a one-shot setup job.
+# Don't run this file directly. On a server, ./Core/server/setup adds
+# server/compose.yaml; for a local trial, ./Core/initial-setup adds
+# compose.local.yaml. Both set the variables below.
 
 services:
   gerrit:
@@ -26,8 +27,9 @@ services:
       retries: 60
       start_period: 30s
 
-  # Public status page at /status. Reads Gerrit as an anonymous visitor;
-  # the data volume is mounted read-only, only to measure free disk space.
+  # Public status page at /status. Reads Gerrit as an anonymous visitor.
+  # It gets an empty volume, only to measure free space on Docker's disk,
+  # and no access to Gerrit's data.
   status:
     build: status
     restart: unless-stopped
@@ -41,7 +43,7 @@ services:
       TLS_CONNECT: caddy:${HTTPS_PORT:-443}
       DISK_PATH: /data
     volumes:
-      - git:/data:ro
+      - status-disk:/data:ro
 
   # Configures Gerrit through its REST API and git, and writes the site
   # config files. Only run by initial-setup.
@@ -75,3 +77,4 @@ volumes:
   plugins:
   logs:
   setup-state:
+  status-disk:

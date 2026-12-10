@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -35,8 +36,14 @@ DATA = WRITER / ".data"
 SECRETS = WRITER / "secrets"
 
 
+# Terminal control sequences (colours, but also window titles and clipboard
+# writes) from model or tool output, and other control characters.
+TERMINAL_CONTROL = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+                              r"|[\x00-\x08\x0b-\x1f\x7f]")
+
+
 def log(message: str) -> None:
-    print(message, flush=True)
+    print(TERMINAL_CONTROL.sub("", message), flush=True)
 
 
 def load_toml(path: Path) -> dict:

@@ -9,7 +9,10 @@ local trial). Every minute it checks:
 - whether the GitHub mirror has the same `main` as Gerrit;
 - changes waiting for a reviewer server, and how long the oldest has waited;
 - when each reviewer server last voted;
-- recently merged changes.
+- recently merged changes;
+- on a server: whether automatic updates from the meta repository are
+  running and succeeding, and, if ARENA_URL is set, whether the Arena
+  answers and is updating (read from its public address, wherever it runs).
 
 It reads Gerrit only as an anonymous visitor and never sees Gerrit's
 config files or secrets.
@@ -42,9 +45,12 @@ PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 PROJECT = os.environ.get("PROJECT_NAME", "PhyslibFrontier")
 MIRROR_URL = os.environ.get("MIRROR_URL", "")
 MIRROR_ENABLED = os.environ.get("MIRROR_ENABLED") == "yes"
-TLS_HOST = os.environ.get("TLS_HOST", "")          # e.g. gerrit.physlib-arena.com; empty = no HTTPS check
+TLS_HOST = os.environ.get("TLS_HOST", "")          # e.g. frontier.physlib.io; empty = no HTTPS check
 TLS_CONNECT = os.environ.get("TLS_CONNECT", "caddy:443")
 DISK_PATH = os.environ.get("DISK_PATH", "/data")
+ARENA_URL = os.environ.get("ARENA_URL", "").rstrip("/")   # the Arena's public address; empty = don't show it
+UPDATE_STATE = os.environ.get("UPDATE_STATE", "")          # file written by Core/server/update
+UPDATE_STALE = dt.timedelta(minutes=30)                    # the updater runs every 5 minutes
 INTERVAL = 60
 WAIT_WARN = dt.timedelta(hours=1)         # a change waiting longer than this for review
 MIRROR_LAG_WARN = dt.timedelta(minutes=15)
@@ -124,6 +130,54 @@ def check_certificate() -> dict:
         return {"state": state, "summary": f"Expires in {when} ({expires:%Y-%m-%d}), issued by {issuer}"}
     except (OSError, ssl.SSLError, ValueError, KeyError) as error:
         return {"state": FAIL, "summary": f"Could not read the certificate ({type(error).__name__})"}
+
+
+def check_arena() -> dict:
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(f"{ARENA_URL}/healthz", timeout=10):
+            pass
+        return {"state": OK, "summary": f"Arena answered in {int((time.monotonic() - started) * 1000)} ms"}
+    except (urllib.error.URLError, OSError) as error:
+        return {"state": FAIL, "summary": f"The Arena is not answering ({type(error).__name__})"}
+
+
+def read_local_update_record() -> dict | None:
+    """The record Core/server/update leaves after every run."""
+    try:
+        with open(UPDATE_STATE) as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+
+
+def read_arena_update_record() -> dict | None:
+    """The same record for the Arena, which it publishes at /server/update.json."""
+    try:
+        with urllib.request.urlopen(f"{ARENA_URL}/server/update.json", timeout=10) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise OSError(f"HTTP {error.code}") from None
+
+
+def check_updates(read) -> dict:
+    try:
+        record = read()
+    except (OSError, ValueError):
+        return {"state": WARN, "summary": "Could not read the automatic-update record"}
+    if record is None:
+        return {"state": WARN, "summary": "No automatic update has run yet"}
+    checked = dt.datetime.fromisoformat(record["checked"])
+    commit = str(record.get("commit", ""))[:7]
+    if record.get("result") != "ok":
+        return {"state": WARN, "summary": f"Last update {ago(checked)} did not apply: {record.get('message', 'unknown error')}"
+                                          f" (running {commit})"}
+    if now() - checked > UPDATE_STALE:
+        return {"state": WARN, "summary": f"Updates last checked {ago(checked)}; the timer may have stopped (running {commit})"}
+    deployed = dt.datetime.fromisoformat(record["deployed"]) if record.get("deployed") else None
+    return {"state": OK, "summary": f"Running {commit}, deployed {ago(deployed)}; last checked {ago(checked)}"}
 
 
 _mirror_mismatch_since: dt.datetime | None = None
@@ -209,6 +263,11 @@ def refresh() -> None:
         "HTTPS certificate": check_certificate(),
         "GitHub mirror": check_mirror(),
     }
+    if UPDATE_STATE:
+        checks["Core updates"] = check_updates(read_local_update_record)
+    if ARENA_URL:
+        checks["Arena"] = check_arena()
+        checks["Arena updates"] = check_updates(read_arena_update_record)
     reviewers, merges = [], []
     if checks["Gerrit"]["state"] == OK:
         try:
@@ -256,6 +315,8 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 10px}
 .pill.fail{background:var(--fail-bg);color:var(--fail)}.pill.off{background:var(--off-bg);color:var(--muted)}
 .muted{color:var(--muted)}a{color:inherit}
 footer{margin-top:28px;color:var(--muted);font-size:13px}
+.experimental{margin:0;padding:7px 16px;text-align:center;font-size:14px;background:var(--warn-bg);border-bottom:1px solid var(--line)}
+.experimental strong{color:var(--warn)}
 @media (max-width:560px){.row{flex-wrap:wrap}.name{width:auto}}
 """
 
@@ -289,8 +350,9 @@ def render() -> str:
     checked = state["checked"] or "not yet"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
-<title>Core server status · PhyslibFrontier</title><style>{STYLE}</style></head><body><main>
-<h1>Core server status</h1><p class="sub">PhyslibFrontier · <a href="{esc(PUBLIC_URL or '/')}">open Gerrit</a></p>
+<title>Server status · PhyslibFrontier</title><style>{STYLE}</style></head><body>
+<p class="experimental" role="note"><strong>Experimental.</strong> PhyslibFrontier is an early-stage experiment. Features may change or break without notice.</p><main>
+<h1>Server status</h1><p class="sub">PhyslibFrontier · <a href="{esc(PUBLIC_URL or '/')}">open Gerrit</a></p>
 {body}
 <footer>Checked {esc(checked)} UTC, every minute. Machine-readable: <a href="/status/json">/status/json</a> ·
 uptime monitors: <a href="/status/health">/status/health</a></footer>

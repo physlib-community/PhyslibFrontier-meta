@@ -1,0 +1,16 @@
+# Keep local state, caches and secrets out of the image.
+**/.local
+**/__pycache__
+**/*.py[cod]
+**/*.sqlite3*
+**/*.db*
+**/.env*
+**/node_modules
+vendor-globe
+vendor-navbar
+*.md
+# Never send server secrets or state to the image build.
+server/.env*
+server/.secrets
+server/.state
+server/backups

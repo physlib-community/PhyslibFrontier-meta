@@ -14,6 +14,7 @@ links that point outside it.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -22,6 +23,9 @@ import shutil
 import subprocess
 import tarfile
 import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,8 +78,9 @@ def give_to_runner(folder: Path) -> None:
 class Repo:
     """A bare clone of the project, holding each fetched patch set."""
 
-    def __init__(self, fetch_url: str):
+    def __init__(self, fetch_url: str, branch: str = "main"):
         self.fetch_url = fetch_url
+        self.branch = branch
         if not (REPO / "HEAD").exists():
             REPO.mkdir(parents=True, exist_ok=True)
             run("git", "init", "--bare", "-q", str(REPO))
@@ -86,7 +91,17 @@ class Repo:
                               capture_output=True, env=env).stdout
 
     def fetch(self, ref: str, number: int) -> None:
-        self.git("fetch", "-q", "--no-tags", self.fetch_url, f"+{ref}:refs/review/{number}")
+        self.git("fetch", "-q", "--no-tags", self.fetch_url, f"+{ref}:refs/review/{number}",
+                 f"+refs/heads/{self.branch}:refs/review-base/{self.branch}")
+
+    def base(self, rev: str) -> str:
+        """Where the change leaves the target branch.
+
+        Everything after this commit is unreviewed, including any changes the
+        patch set is stacked on, so diffs and lists of changed files start here
+        rather than at the parent commit.
+        """
+        return self.git("merge-base", f"refs/review-base/{self.branch}", rev).decode().strip()
 
     def file(self, rev: str, path: str) -> str | None:
         """A file's contents at rev, or None if it doesn't exist. Only regular files are read."""
@@ -100,11 +115,11 @@ class Repo:
 
     def diff(self, rev: str, context: int) -> str:
         return self.git("diff", f"-U{context}", "--no-color", "--no-ext-diff", "--no-textconv",
-                        f"{rev}^", rev).decode(errors="replace")
+                        self.base(rev), rev).decode(errors="replace")
 
     def changed_files(self, rev: str, include_deleted: bool = True) -> list[str]:
         only = [] if include_deleted else ["--diff-filter=d"]
-        return self.git("diff", "--name-only", *only, f"{rev}^", rev).decode(errors="replace").splitlines()
+        return self.git("diff", "--name-only", *only, self.base(rev), rev).decode(errors="replace").splitlines()
 
     def write_ci_input(self, rev: str) -> None:
         """Give the CI scripts the files the change adds or modifies, and a copy of its code.
@@ -139,6 +154,7 @@ def _allowed(value: str, prefixes: list[str]) -> bool:
 
 
 DEPENDENCY_FILES = ("lean-toolchain", "lakefile.toml", "lake-manifest.json")
+RELEASED_TOOLCHAIN = re.compile(r"v\d+\.\d+\.\d+(-rc\d+)?")
 
 
 def dependency_files(repo: Repo, rev: str, deps: dict) -> dict[str, str]:
@@ -155,11 +171,64 @@ def dependency_files(repo: Repo, rev: str, deps: dict) -> dict[str, str]:
     return files
 
 
+GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def _github_json(url: str) -> dict:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "physlib-frontier-reviewer"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return {}
+        raise RuntimeError(f"GitHub answered {error.code}; trying again later.") from None
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Couldn't read from GitHub ({type(error).__name__}); trying again later.") from None
+
+
+def check_revisions_upstream(manifest_text: str, fetch=_github_json) -> None:
+    """Every package must be pinned to a commit already on its repository's default branch.
+
+    The allowed sources are whole GitHub organisations, whose branches and pull
+    requests (including commits from forks, which GitHub also serves through
+    the upstream repository) hold code nobody has reviewed. The download step
+    runs that code with network access, so only code that upstream has
+    already merged is accepted. Runs in the reviewer, never in the sandbox.
+    """
+    try:
+        manifest = json.loads(manifest_text)
+    except json.JSONDecodeError as error:
+        raise DependencyError(f"`lake-manifest.json` doesn't parse: {error}") from None
+    for package in manifest.get("packages", []):
+        name, url, rev = package.get("name", "?"), package.get("url", ""), package.get("rev", "")
+        match = GITHUB_REPO.fullmatch(url)
+        if not match or not COMMIT.fullmatch(rev):
+            raise DependencyError(f"Package `{name}` must pin a full commit hash of a GitHub repository.")
+        owner, repo = match.groups()
+        branch = fetch(f"https://api.github.com/repos/{owner}/{repo}").get("default_branch")
+        if not branch:
+            raise DependencyError(f"Package `{name}`: the repository {owner}/{repo} wasn't found on GitHub.")
+        compare = fetch(f"https://api.github.com/repos/{owner}/{repo}/compare/{rev}..."
+                        f"{urllib.parse.quote(branch, safe='')}?per_page=1")
+        # "ahead" or "identical": the default branch contains the pinned commit.
+        if compare.get("status") not in ("ahead", "identical"):
+            raise DependencyError(f"Package `{name}` is pinned to {rev[:12]}, which isn't on the `{branch}` branch "
+                                  f"of {owner}/{repo}. Only commits upstream has merged are allowed.")
+
+
 def check_dependency_files(files: dict[str, str], deps: dict) -> None:
     """Check that the three files name only allowed sources. Also used by the Writer."""
     toolchain = files["lean-toolchain"].strip()
     if not _allowed(toolchain, deps["toolchains"]):
         raise DependencyError(f"The toolchain `{toolchain[:100]}` isn't from an allowed source.")
+    # Released versions only: no pr-release or nightly builds, which anyone
+    # can cause to exist.
+    if not RELEASED_TOOLCHAIN.fullmatch(toolchain.split(":", 1)[-1]):
+        raise DependencyError(f"The toolchain `{toolchain[:100]}` isn't a released Lean version (like v4.36.0).")
 
     try:
         lakefile = tomllib.loads(files["lakefile.toml"])

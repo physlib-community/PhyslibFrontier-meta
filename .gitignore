@@ -1,0 +1,15 @@
+# Secrets and local state must never be committed, anywhere in the repo.
+.env
+.env.*
+!.env.example
+secrets/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.DS_Store
+__pycache__/

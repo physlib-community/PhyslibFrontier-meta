@@ -1,7 +1,11 @@
 """Configure the Core server's Gerrit. Run by ../initial-setup.
 
     configure.py setup               bootstrap or update the server
+    configure.py install-plugins     only install the pinned OAuth plugin (before a Gerrit upgrade)
     configure.py grant-admin NAME    add a signed-in user to Administrators
+
+`setup` exits with code 3 instead of 0 when it changed files Gerrit only
+reads at startup, so the caller knows to restart Gerrit.
 
 `setup` is safe to re-run. It:
 
@@ -342,6 +346,8 @@ def merge_gerrit_config() -> None:
         key, _, value = entry.partition("\n")
         values.setdefault(key, []).append(value)
     for key, items in values.items():
+        if key in ("gerrit.canonicalweburl", "httpd.listenurl"):
+            continue  # the container sets these from its environment on every start
         if key == "container.javaoptions":
             existing = subprocess.run(["git", "config", "-f", str(site), "--get-all", key],
                                       capture_output=True, text=True).stdout.splitlines()
@@ -383,6 +389,18 @@ def install_oauth_plugin() -> None:
     log("installed the GitHub OAuth plugin (v3.15.0, checksum verified)")
 
 
+def install_banner() -> None:
+    """The "experimental" notice at the top of every Gerrit page (Core/setup/experimental-banner.js)."""
+    source = Path(__file__).resolve().parent / "experimental-banner.js"
+    target = SITE_PLUGINS / "experimental-banner.js"
+    if target.exists() and target.read_bytes() == source.read_bytes():
+        return
+    target.write_bytes(source.read_bytes())
+    uid, gid = site_owner()
+    os.chown(target, uid, gid)
+    log("installed the experimental banner")
+
+
 def configure_replication() -> None:
     """Push every update of branches and tags to the GitHub mirror."""
     config = SITE_ETC / "replication.config"
@@ -411,7 +429,20 @@ def remove_replication() -> None:
 
 # --- Commands --------------------------------------------------------------------
 
+RESTART_EXIT = 3
+
+
+def site_fingerprint() -> str:
+    """Hash of every file Gerrit reads only at startup."""
+    digest = hashlib.sha256()
+    for path in sorted([*SITE_ETC.glob("*.config"), *SITE_PLUGINS.glob("*.jar"), *SITE_PLUGINS.glob("*.js")]):
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def setup() -> None:
+    before = site_fingerprint()
     wait_for_gerrit()
     api = admin_login()
     if api.call("GET", f"/projects/{PROJECT}", missing_ok=True) is None:
@@ -419,6 +450,7 @@ def setup() -> None:
     else:
         log(f"project {PROJECT} already exists; not importing again")
     apply_project_config(api)
+    install_banner()
     if MODE == "production":
         merge_gerrit_config()
         set_secure(f"{OAUTH_SECTION}.client-secret", OAUTH_SECRET)
@@ -427,6 +459,9 @@ def setup() -> None:
             configure_replication()
         else:
             remove_replication()
+    if site_fingerprint() != before:
+        log("done; Gerrit needs a restart to load the new settings")
+        sys.exit(RESTART_EXIT)
     log("done")
 
 
@@ -444,6 +479,9 @@ def main() -> None:
     command = sys.argv[1:] or ["setup"]
     if command == ["setup"]:
         setup()
+    elif command == ["install-plugins"]:
+        if MODE == "production":
+            install_oauth_plugin()
     elif len(command) == 2 and command[0] == "grant-admin":
         grant_admin(command[1])
     else:

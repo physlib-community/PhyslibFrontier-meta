@@ -6,17 +6,20 @@ The Core server is a [Gerrit](https://www.gerritcodereview.com/) server. It host
 | --- | --- |
 | [`gerrit.config`](gerrit.config) | Server settings: address, GitHub sign-in, ports. |
 | [`project.config`](project.config) | Who may upload, vote and merge, and the votes a change needs. |
-| [`initial-setup`](initial-setup) | Sets up or updates the server from the two files above. |
+| [`setup/`](setup) | Applies the two files above to Gerrit. Run by [`server/setup`](server/setup). |
+| [`setup/experimental-banner.js`](setup/experimental-banner.js) | The "experimental" notice at the top of every Gerrit page. |
+| [`server/`](server) | Runs the Core on a server and keeps it updated from `main`. [`server/README.md`](server/README.md) has the instructions. |
+| [`initial-setup`](initial-setup) | A local trial of the Core on your own machine. |
 | [`status/`](status) | The public status page. |
 
 ## How it works
 
-Steps A and B happen when `initial-setup` runs. Steps 1–7 happen for every change.
+Steps A and B happen when [`server/setup`](server/setup) runs: on the first install, and again whenever a commit to this repository's `main` changes these files. Steps 1–7 happen for every change.
 
 ```mermaid
 flowchart TB
   source(["Import source<br/>GitHub mirror or existing Gerrit"])
-  setup["./Core/initial-setup<br/>reads gerrit.config and project.config"]
+  setup["./Core/server/setup<br/>reads gerrit.config and project.config"]
   github(["GitHub<br/>sign-in"])
   authors(["Authors<br/>anyone signed in with GitHub"])
   reviewers(["Trusted reviewer servers<br/>members of Certified Reviewers"])
@@ -58,34 +61,7 @@ Any signed-in user can upload a change, upload a new version of someone else's c
 
 ## Set up the server
 
-You need a Linux host with Docker (including `docker compose`) and git, with ports 80, 443 and 29418 open, and DNS for the address in `gerrit.config` pointing at it.
-
-1. **Create a GitHub OAuth app** for "Sign in with GitHub", under the physlib-community organisation or at https://github.com/settings/developers:
-   - Homepage URL: `https://gerrit.physlib-arena.com/`
-   - Authorization callback URL: `https://gerrit.physlib-arena.com/oauth`
-
-   Put its client ID in `gerrit.config` (`client-id`). The ID is public; the secret is not.
-2. **Clone this repository** on the host and run the script once. It creates `Core/.env` and stops:
-   ```sh
-   git clone https://github.com/physlib-community/PhyslibFrontier-meta.git
-   cd PhyslibFrontier-meta
-   ./Core/initial-setup
-   ```
-3. **Fill in `Core/.env`**: the OAuth app's secret, and optionally a GitHub token that lets Gerrit push to the mirror (see below). The file is gitignored.
-4. **Run the script again**, choosing where the project's history comes from:
-   ```sh
-   ./Core/initial-setup --from github   # the GitHub mirror (the default)
-   ./Core/initial-setup --from gerrit   # the existing server at gerrit.physlib-arena.com
-   ```
-   Both import every branch and tag. Neither copies open changes or review history. With `--from gerrit`, set `SOURCE_GERRIT_URL` in `Core/.env` if the existing server lives somewhere else, and add a username and HTTP password if it doesn't allow anonymous reading.
-5. **Sign in** at the server's address with GitHub, then make yourself an administrator:
-   ```sh
-   ./Core/initial-setup --grant-admin <your-gerrit-username>
-   ```
-6. **Add the reviewer servers' accounts** to the `Certified Reviewers` group in Gerrit (Browse → Groups). It starts empty. Anyone who signs in can upload changes; there's no group for that.
-7. **Point an uptime monitor at the status page** (see below), so you hear about it if the whole server goes down.
-
-The script imports the project only on its first run. Re-run it at any time after editing `gerrit.config` or `project.config` to apply the changes.
+[`server/README.md`](server/README.md) explains how to run the Core on a server with one script, and how the server then updates itself from this repository's `main` branch. The Arena is set up separately, on the same machine or another. To change how the Core behaves, edit `gerrit.config` or `project.config` through a pull request; the server applies the change within about five minutes of it merging.
 
 ## Try it on your own machine
 
@@ -93,11 +69,11 @@ The script imports the project only on its first run. Re-run it at any time afte
 ./Core/initial-setup --local
 ```
 
-This runs the same setup at http://localhost:8090. It uses Gerrit's development sign-in, where anyone can sign in as any account, and never pushes to GitHub. `--local --from gerrit` works too. To stop it, run `docker compose -p physlib-core-local down`. Add `-v` to also delete its data.
+This runs the Core at http://localhost:8090 with the same configuration code as the server. It uses Gerrit's development sign-in, where anyone can sign in as any account, and never pushes to GitHub. `--local --from gerrit` works too. To stop it, run `docker compose -p physlib-core-local down`. Add `-v` to also delete its data.
 
 ## Status page
 
-`https://gerrit.physlib-arena.com/status` shows whether the server is healthy. It refreshes every minute.
+`https://frontier.physlib.io/status` shows whether the server is healthy. It refreshes every minute.
 
 | Check | Needs attention when |
 | --- | --- |
@@ -106,21 +82,25 @@ This runs the same setup at http://localhost:8090. It uses Gerrit's development 
 | HTTPS certificate | it expires within 14 days (Caddy normally renews it 30 days before) |
 | GitHub mirror | the mirror's `main` has differed from Gerrit's for over 15 minutes |
 | Review queue | a change has waited over an hour for a reviewer server's vote |
+| Core updates | the last update failed or was refused, or none has run for 30 minutes (on the server only) |
+| Arena | the Arena doesn't answer (when `ARENA_URL` is set) |
+| Arena updates | the same as Core updates, for the Arena's server (when `ARENA_URL` is set) |
 
 The page also lists when each reviewer server last voted and the most recent merges. It shows nothing that isn't already public in Gerrit.
 
-A page on the server can't tell you the server is down. For that, point a free uptime monitor (such as UptimeRobot) at `https://gerrit.physlib-arena.com/status/health`. That address returns 200 when every check passes and 503 otherwise. `/status/json` gives the same data as JSON.
+A page on the server can't tell you the server is down. For that, point a free uptime monitor (such as UptimeRobot) at `https://frontier.physlib.io/status/health`. That address returns 200 when every check passes and 503 otherwise. `/status/json` gives the same data as JSON.
 
 In a local trial the page is at http://localhost:8091/status.
 
 ## What the setup does
 
-- **Runs** Gerrit 3.15.0 from the official image, with [Caddy](https://caddyserver.com/) in front to provide HTTPS. Caddy gets and renews a Let's Encrypt certificate itself. Git over SSH is on port 29418.
+- **Runs** Gerrit 3.15.0 from the official image. On the server, [Caddy](https://caddyserver.com/) provides HTTPS in front of it (see [`server/`](server)). Git over SSH is on port 29418.
 - **Signs in with GitHub** using the [OAuth plugin](https://github.com/davido/gerrit-oauth-provider) v3.15.0. The plugin download is checked against a fixed checksum.
 - **Creates the groups** that `project.config` names, and writes `project.config` to the project exactly as it is in this repository.
 - **Mirrors to GitHub** (when `MIRROR_PUSH_TOKEN` is set): every change merged in Gerrit is pushed to [PhyslibFrontier_mirror](https://github.com/physlib-community/PhyslibFrontier_mirror), so GitHub becomes a read-only copy. Only branches and tags are pushed. Use a fine-grained token with "Contents: read and write" on that one repository.
 - **Lets `project.config` switch off Gerrit's default rule** that unresolved comments block merging. Gerrit marks that rule as not changeable by projects, so the setup lifts that mark, for this one rule only.
 - **Turns off** installing plugins through the web interface, since the Core server shouldn't take code from anyone.
-- **Keeps an admin login for automation.** The built-in `admin` account gets a random HTTP password, stored only in the `physlib-core_setup-state` Docker volume. The script uses it for later runs and for `--grant-admin`.
+- **Keeps an admin login for automation.** The built-in `admin` account gets a random HTTP password, stored only in the `physlib-core_setup-state` Docker volume. Setup uses it for later runs and for `--grant-admin`.
+- **Restarts Gerrit only when needed**, that is when a file Gerrit reads at startup changed. `project.config` changes apply without a restart.
 
-All server data lives in Docker volumes whose names start with `physlib-core_` (see `docker volume ls`). Back up at least `physlib-core_git`: Gerrit stores the code, every change, vote and comment, the accounts and the groups as git repositories there.
+On the server, all data lives in Docker volumes whose names start with `physlib-core_` (see `docker volume ls`). Gerrit stores the code, every change, vote and comment, the accounts and the groups as git repositories in `physlib-core_git`.

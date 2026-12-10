@@ -10,6 +10,10 @@
 }
 html { scroll-padding-top: 66px; }
 #goal-filters:focus-visible { outline: none; }
+/* Shown on every page while the project is experimental. */
+.experimental-banner { border-bottom: 1px solid color-mix(in oklch, var(--warning) 35%, transparent); background: color-mix(in oklch, var(--warning) 12%, var(--background)); color: var(--foreground); }
+.experimental-banner p { margin-block: 0; padding-block: 7px; font-size: 0.875rem; line-height: 1.4; text-align: center; }
+.experimental-banner strong { color: var(--warning); }
 .arena-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--border); background: var(--background); }
 .arena-header-inner { display: flex; align-items: center; gap: clamp(8px, 2.2vw, 23px); min-height: 55px; }
 .arena-wordmark {

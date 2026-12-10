@@ -40,6 +40,16 @@ PREFIX = "physlib-writer"
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
+
+def _read_inside(folder: Path, path: Path) -> str:
+    """Read a regular file inside `folder`, refusing symlinks and paths that lead out of it."""
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(folder.resolve()):
+        raise DependencyError(f"`{path.relative_to(folder)}` isn't a regular file inside the dependency folder.")
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, encoding="utf-8") as handle:
+        return handle.read()
+
+
 @dataclass
 class Result:
     code: int
@@ -162,10 +172,13 @@ class Sandbox:
                 mounts.append(f"type=volume,src={volume},dst=/prep/.lake/packages")
             result = self._run(command, mounts=mounts, network="bridge", workdir="/prep",
                                timeout_minutes=timeout_minutes)
-            after = {name: (folder / name).read_text() for name in DEPENDENCY_FILES}
+            # The container had network access and wrote into this folder, so
+            # read its files without following links (a link could point at
+            # your secrets).
+            after = {name: _read_inside(folder, folder / name) for name in DEPENDENCY_FILES}
             # The toolchain each package asks for, so a bump can match Physlib's.
             for toolchain in sorted((folder / ".lake" / "packages").glob("*/lean-toolchain")):
-                after[f"toolchain of {toolchain.parent.name}"] = toolchain.read_text().strip()
+                after[f"toolchain of {toolchain.parent.name}"] = _read_inside(folder, toolchain).strip()
         return result, after
 
     def prepare_dependencies(self, log=print) -> None:
