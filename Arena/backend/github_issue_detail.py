@@ -1,6 +1,6 @@
 """Read the public GitHub conversation for a Physlib source issue."""
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
@@ -22,6 +22,13 @@ COMMENTS_PER_PAGE = 25
 EDITS_PER_ITEM = 10
 CACHE_SECONDS = 30
 CACHE_PAGES = 32
+# Anyone can ask for any issue id, and each uncached lookup costs three
+# GitHub API calls from the Arena's shared rate limit. Remember failures
+# briefly and cap uncached lookups so requests can't use the limit up.
+FAILURE_SECONDS = 60
+FAILURE_ENTRIES = 1024
+UPSTREAM_LOOKUPS = 120          # uncached lookups allowed ...
+UPSTREAM_WINDOW_SECONDS = 600   # ... per this many seconds
 HISTORY_QUERY = """
 query ArenaIssueEditHistory($ids: [ID!]!, $limit: Int!) {
   nodes(ids: $ids) {
@@ -192,6 +199,8 @@ class GithubIssueDetail:
         self._lock = Lock()
         self._cache = OrderedDict()
         self._generations = {}
+        self._failures = OrderedDict()
+        self._lookups = deque()
 
     def _fetch(self, source_id, repository, number, page):
         api = f"https://api.github.com/repos/{repository}/issues/{number}"
@@ -235,10 +244,27 @@ class GithubIssueDetail:
                 self._cache.move_to_end(key)
                 return deepcopy(cached[1])
             generation = self._generations.get(source_id, 0)
+            failed = self._failures.get(key)
+            if failed and failed[0] > self._clock():
+                if allow_stale and cached:
+                    return deepcopy(cached[1])
+                raise failed[1]
+            now = self._clock()
+            while self._lookups and self._lookups[0] <= now - UPSTREAM_WINDOW_SECONDS:
+                self._lookups.popleft()
+            if len(self._lookups) >= UPSTREAM_LOOKUPS:
+                if allow_stale and cached:
+                    return deepcopy(cached[1])
+                raise OSError("GitHub lookups are busy; try again in a few minutes.")
+            self._lookups.append(now)
         try:
             result = self._fetch(source_id, repository, number, page)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             with self._lock:
+                self._failures[key] = (self._clock() + FAILURE_SECONDS, error)
+                self._failures.move_to_end(key)
+                while len(self._failures) > FAILURE_ENTRIES:
+                    self._failures.popitem(last=False)
                 if allow_stale and (cached := self._cache.get(key)):
                     return deepcopy(cached[1])
             raise
@@ -254,6 +280,9 @@ class GithubIssueDetail:
         parse_source_id(source_id)
         with self._lock:
             self._generations[source_id] = self._generations.get(source_id, 0) + 1
+            for key in tuple(self._failures):
+                if key[0] == source_id:
+                    del self._failures[key]
             for key in tuple(self._cache):
                 if key[0] == source_id:
                     del self._cache[key]

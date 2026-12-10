@@ -1,0 +1,13 @@
+# The Arena website and API, as run on a server. Built by
+# Arena/server/compose.yaml with Arena/ as the build context.
+FROM python:3.12-slim
+WORKDIR /app
+COPY backend/ ./backend/
+COPY public/ ./public/
+COPY server/entrypoint.sh /usr/local/bin/arena-entrypoint
+RUN chmod 755 /usr/local/bin/arena-entrypoint \
+ && useradd --system --uid 10001 --home-dir /data arena \
+ && mkdir -p /data && chown arena:arena /data
+USER arena
+EXPOSE 8876
+ENTRYPOINT ["arena-entrypoint"]

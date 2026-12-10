@@ -22,7 +22,10 @@ from pathlib import Path
 
 GIT_SAFETY = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
               "-c", "core.symlinks=true", "-c", "protocol.allow=never",
-              "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always"]
+              "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always",
+              # Don't let a system credential helper (keychain, store) keep the
+              # Gerrit password outside Writer/secrets.
+              "-c", "credential.helper="]
 
 
 class PathError(Exception):

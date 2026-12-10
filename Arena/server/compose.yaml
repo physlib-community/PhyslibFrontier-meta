@@ -1,0 +1,69 @@
+# The Arena on a server. Run through ./setup and ./update, not directly.
+# Paths here are relative to Arena/.
+services:
+  arena:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      ARENA_PUBLIC_ORIGIN: ${ARENA_PUBLIC_ORIGIN:-}
+      ARENA_MODE: ${ARENA_MODE:-read-only}
+    # Files written from server/.env by setup into a directory only the
+    # server's admin can open, mounted read-only. Never environment variables.
+    secrets:
+      - arena_github_client_id
+      - arena_github_client_secret
+      - arena_github_token
+    volumes:
+      - arena-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8876/healthz', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # HTTPS. With HTTPS_FRONT=this, compose.ports.yaml publishes ports 80/443
+  # and Caddy gets certificates; with HTTPS_FRONT=other it serves plain HTTP
+  # on the private physlib-front network, and the Core's Caddy fronts it.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
+    volumes:
+      # The directory, not the file: git replaces files on update, and a
+      # mounted single file would keep showing the old version.
+      - ./server/caddy:/etc/caddy:ro
+      - ./server/.state:/srv/state:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+      front:
+        aliases: [physlib-arena-caddy]
+
+secrets:
+  arena_github_client_id:
+    file: ./server/.secrets/arena_github_client_id
+  arena_github_client_secret:
+    file: ./server/.secrets/arena_github_client_secret
+  arena_github_token:
+    file: ./server/.secrets/arena_github_token
+
+networks:
+  front:
+    name: physlib-front
+    external: true
+
+volumes:
+  arena-data:
+  caddy-data:
+  caddy-config:

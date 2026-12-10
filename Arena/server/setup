@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Set up, or re-apply, the Arena on this server.
+#
+#   ./Arena/server/setup                    first install, or re-apply after editing settings
+#   ./Arena/server/setup --no-auto-update   don't install the automatic-update timer
+#
+# Safe to re-run at any time. It never deletes data: everything lives in
+# Docker volumes named physlib-arena_*, which nothing here removes.
+set -euo pipefail
+# shellcheck source=lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
+
+AUTO_UPDATE=yes
+FROM_UPDATE=no
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-auto-update) AUTO_UPDATE=no ;;
+    --from-update) FROM_UPDATE=yes; AUTO_UPDATE=no ;;   # used by ./update
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [ "$FROM_UPDATE" = yes ]; then
+  # Make it visible if applying this commit fails.
+  # shellcheck disable=SC2154  # rc is set inside the trap
+  trap 'rc=$?; [ $rc -eq 0 ] || record_update failed "applying $(git -C "$REPO_DIR" rev-parse --short HEAD) failed; see: journalctl -u $UNIT"' EXIT
+fi
+
+# --- Settings ------------------------------------------------------------------
+
+check_tools
+if ! load_env_file; then
+  cp "$SERVER_DIR/.env.example" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  die "Created Arena/server/.env. Fill it in (see Arena/server/README.md), then run this again."
+fi
+
+[ -n "${ARENA_URL:-}" ] || die "Set ARENA_URL in Arena/server/.env."
+ARENA_URL="${ARENA_URL%/}/"
+ARENA_PUBLIC_ORIGIN="${ARENA_URL%/}"
+ARENA_MODE="${ARENA_MODE:-read-only}"
+case "$ARENA_MODE" in
+  read-only) ;;
+  sign-in)
+    [ -n "${ARENA_GITHUB_CLIENT_ID:-}" ] && [ -n "${ARENA_GITHUB_CLIENT_SECRET:-}" ] \
+      || die "ARENA_MODE=sign-in needs ARENA_GITHUB_CLIENT_ID and ARENA_GITHUB_CLIENT_SECRET in Arena/server/.env." ;;
+  *) die "ARENA_MODE must be read-only or sign-in." ;;
+esac
+export ARENA_PUBLIC_ORIGIN ARENA_MODE
+prepare_front_door "$ARENA_URL"
+
+# The Arena's secrets, as files for compose to mount read-only. The
+# directory is private (700); the files must be world-readable so the
+# container's unprivileged user can read them through the mount. They are
+# rewritten in place, because the running container has these exact files
+# mounted, and the Arena restarts only when one changed.
+SECRETS_CHANGED=no
+mkdir -p "$SECRETS_DIR"
+chmod 700 "$SECRETS_DIR"
+for name in ARENA_GITHUB_CLIENT_ID ARENA_GITHUB_CLIENT_SECRET ARENA_GITHUB_TOKEN; do
+  value="${!name:-}"
+  file="$SECRETS_DIR/$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
+  if [ ! -f "$file" ] || [ "$(cat "$file")" != "$value" ]; then
+    (umask 022; printf '%s' "$value" > "$file")
+    SECRETS_CHANGED=yes
+  fi
+done
+
+mkdir -p "$STATE_DIR"
+take_lock
+
+# --- The Arena ---------------------------------------------------------------------
+
+say "Fetching images"
+pull_images caddy
+
+say "Starting the Arena"
+compose up -d --build --wait arena
+if [ "$SECRETS_CHANGED" = yes ]; then
+  compose restart arena   # it reads its secret files only at start
+  compose up -d --wait arena
+fi
+
+say "Starting HTTPS"
+compose up -d --wait caddy
+reload_caddy
+
+# Old image layers from earlier builds. Volumes are never touched.
+docker image prune -f >/dev/null 2>&1 || true
+record_update ok "deployed" deployed
+[ "$AUTO_UPDATE" = yes ] && install_update_timer
+
+if [ "$FROM_UPDATE" = no ]; then
+  say "Done"
+  cat <<EOF
+Arena: $ARENA_URL  ($ARENA_MODE)
+Health check for an uptime monitor: ${ARENA_URL}healthz
+EOF
+fi

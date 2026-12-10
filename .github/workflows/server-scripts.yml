@@ -1,0 +1,28 @@
+# Core/server and Arena/server each carry their own copy of the shared
+# server plumbing, so each part's folder works on its own. This check makes
+# sure the copies stay identical and every script is valid shell.
+name: Server scripts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared files are identical in Core/server and Arena/server
+        run: |
+          for file in lib/common.sh update compose.ports.yaml; do
+            if ! cmp -s "Core/server/$file" "Arena/server/$file"; then
+              echo "::error file=Arena/server/$file::Core/server/$file and Arena/server/$file differ. Change both copies together."
+              exit 1
+            fi
+          done
+      - name: Scripts pass shellcheck
+        run: |
+          shellcheck -x -S warning Core/server/setup Core/server/update Core/server/lib/common.sh \
+            Arena/server/setup Arena/server/update Arena/server/lib/common.sh Arena/server/entrypoint.sh \
+            Core/initial-setup

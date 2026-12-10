@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Set up, or re-apply, the Core (Gerrit) on this server.
+#
+#   ./Core/server/setup                     first install, or re-apply after editing settings
+#   ./Core/server/setup --from gerrit       first install, importing the project from the existing Gerrit
+#   ./Core/server/setup --grant-admin NAME  make a signed-in Gerrit user an administrator
+#   ./Core/server/setup --no-auto-update    don't install the automatic-update timer
+#
+# Safe to re-run at any time. It never deletes data: everything lives in
+# Docker volumes named physlib-core_*, which nothing here removes.
+set -euo pipefail
+# shellcheck source=lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
+
+IMPORT_FROM=github
+GRANT_ADMIN=""
+AUTO_UPDATE=yes
+FROM_UPDATE=no
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from) shift; IMPORT_FROM="${1:?--from needs github or gerrit}" ;;
+    --grant-admin) shift; GRANT_ADMIN="${1:?--grant-admin needs a username}" ;;
+    --no-auto-update) AUTO_UPDATE=no ;;
+    --from-update) FROM_UPDATE=yes; AUTO_UPDATE=no ;;   # used by ./update
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [ "$FROM_UPDATE" = yes ]; then
+  # Tell the status page if applying this commit fails.
+  trap 'rc=$?; [ $rc -eq 0 ] || record_update failed "applying $(git -C "$REPO_DIR" rev-parse --short HEAD) failed; see: journalctl -u $UNIT"' EXIT
+fi
+
+# --- Settings ------------------------------------------------------------------
+
+check_tools
+if ! load_env_file; then
+  cp "$SERVER_DIR/.env.example" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  die "Created Core/server/.env. Fill it in (see Core/server/README.md), then run this again."
+fi
+
+gerrit_setting() { git config -f "$PART_DIR/gerrit.config" "$1" || true; }
+CANONICAL_WEB_URL="${CANONICAL_WEB_URL:-$(gerrit_setting gerrit.canonicalWebUrl)}"
+CANONICAL_WEB_URL="${CANONICAL_WEB_URL%/}/"
+HTTPD_LISTEN_URL="$(gerrit_setting httpd.listenUrl)"
+OAUTH_CLIENT_ID="$(gerrit_setting plugin.gerrit-oauth-provider-github-oauth.client-id)"
+[ "$CANONICAL_WEB_URL" != "/" ] || die "Set gerrit.canonicalWebUrl in Core/gerrit.config."
+[ -n "$HTTPD_LISTEN_URL" ] || die "Set httpd.listenUrl in Core/gerrit.config."
+case "$OAUTH_CLIENT_ID" in
+  ""|YOUR_*) die "Put the GitHub OAuth app's client ID in Core/gerrit.config (client-id)." ;;
+esac
+[ -n "${GITHUB_OAUTH_CLIENT_SECRET:-}" ] || die "Set GITHUB_OAUTH_CLIENT_SECRET in Core/server/.env."
+
+PROJECT_NAME="${PROJECT_NAME:-PhyslibFrontier}"
+MIRROR_URL="${MIRROR_URL:-https://github.com/physlib-community/PhyslibFrontier_mirror.git}"
+MIRROR_ENABLED="$([ -n "${MIRROR_PUSH_TOKEN:-}" ] && echo yes || true)"
+ARENA_URL="${ARENA_URL:+${ARENA_URL%/}}"
+SETUP_MODE=production
+TLS_HOST="$(site_address "$CANONICAL_WEB_URL" | sed 's/:.*//')"
+# Where the status page reads the certificate: this part's Caddy, or the
+# other part's (which holds it) through the public address.
+if [ "$HTTPS_FRONT" = this ]; then
+  TLS_CONNECT="caddy:${HTTPS_PORT:-443}"
+else
+  TLS_CONNECT="$TLS_HOST:443"
+fi
+case "$IMPORT_FROM" in
+  github) SOURCE_URL="$MIRROR_URL" ;;
+  gerrit) SOURCE_URL="${SOURCE_GERRIT_URL:-https://frontier.physlib.io/}"
+          SOURCE_URL="${SOURCE_URL%/}/$PROJECT_NAME" ;;
+  *) die "--from must be github or gerrit." ;;
+esac
+export CANONICAL_WEB_URL HTTPD_LISTEN_URL PROJECT_NAME MIRROR_URL MIRROR_ENABLED ARENA_URL SETUP_MODE \
+       TLS_HOST TLS_CONNECT SOURCE_URL
+prepare_front_door "$CANONICAL_WEB_URL"
+
+if [ -n "$GRANT_ADMIN" ]; then
+  compose run --rm --build setup grant-admin "$GRANT_ADMIN"
+  exit 0
+fi
+
+mkdir -p "$STATE_DIR"
+take_lock
+
+# --- Gerrit ------------------------------------------------------------------------
+
+say "Fetching images"
+pull_images gerrit caddy
+
+# A new Gerrit version in Core/compose.yaml: back up, then let Gerrit
+# migrate its data before starting it.
+backup_gerrit() {
+  local dir
+  dir="$SERVER_DIR/backups/$(date -u +%Y%m%d-%H%M%S)-$1"
+  mkdir -p "$dir"
+  chmod 700 "$SERVER_DIR/backups" "$dir"
+  say "Backing up Gerrit's data to $dir"
+  local volume
+  for volume in git db etc plugins data; do
+    docker run --rm -v "${DOCKER_PROJECT}_$volume:/from:ro" -v "$dir:/to" python:3.12-slim \
+      sh -c "tar czf /to/$volume.tgz -C /from . && chown $(id -u):$(id -g) /to/$volume.tgz && chmod 600 /to/$volume.tgz"
+  done
+  # Keep the newest three.
+  # shellcheck disable=SC2012
+  ls -1dt "$SERVER_DIR"/backups/*/ 2>/dev/null | tail -n +4 | while read -r old; do rm -rf "$old"; done
+}
+running_image="$(docker inspect --format '{{.Config.Image}}' "$DOCKER_PROJECT-gerrit-1" 2>/dev/null || true)"
+wanted_image="$(compose config --images | grep '^gerritcodereview/gerrit' || true)"
+if [ -n "$running_image" ] && [ -n "$wanted_image" ] && [ "$running_image" != "$wanted_image" ]; then
+  docker image inspect "$wanted_image" >/dev/null 2>&1 \
+    || die "Gerrit $wanted_image couldn't be downloaded; Gerrit keeps running $running_image. Try again later."
+  say "Upgrading Gerrit: $running_image -> $wanted_image"
+  compose stop gerrit
+  backup_gerrit "before-$(echo "$wanted_image" | tr ':/' '--')"
+  compose run --rm --build setup install-plugins
+  compose run --rm --no-deps gerrit init
+fi
+
+say "Starting Gerrit"
+compose up -d --wait gerrit
+
+say "Configuring Gerrit"
+rc=0
+compose run --rm --build setup setup || rc=$?
+case "$rc" in
+  0) ;;
+  3) say "Restarting Gerrit to load the new settings"
+     compose restart gerrit
+     compose up -d --wait gerrit ;;
+  *) die "Configuring Gerrit failed." ;;
+esac
+
+say "Starting the status page and HTTPS"
+compose up -d --build --wait status caddy
+reload_caddy
+
+# Old image layers from earlier builds. Volumes are never touched.
+docker image prune -f >/dev/null 2>&1 || true
+record_update ok "deployed" deployed
+[ "$AUTO_UPDATE" = yes ] && install_update_timer
+
+if [ "$FROM_UPDATE" = no ]; then
+  say "Done"
+  cat <<EOF
+Core (Gerrit): $CANONICAL_WEB_URL
+Status page:   ${CANONICAL_WEB_URL}status
+
+First time? Next:
+  1. Sign in with GitHub, then make yourself an administrator:
+       ./Core/server/setup --grant-admin <your-gerrit-username>
+  2. Add the reviewer servers' accounts to 'Certified Reviewers' in Gerrit.
+  3. Point an uptime monitor at ${CANONICAL_WEB_URL}status/health
+EOF
+  [ -n "${MIRROR_PUSH_TOKEN:-}" ] || echo "Mirroring to GitHub is off (no MIRROR_PUSH_TOKEN in Core/server/.env)."
+fi

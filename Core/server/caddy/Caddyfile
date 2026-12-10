@@ -1,0 +1,34 @@
+# The Core's HTTPS. Caddy gets and renews Let's Encrypt certificates itself
+# when this part is the front door; otherwise it serves plain HTTP to the
+# other part's Caddy. Caddy keeps no access logs, so no URLs are logged.
+{
+	servers {
+		# Drop clients that send their request too slowly.
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	# Gerrit sends its own X-Frame-Options.
+	encode gzip
+	handle /status* {
+		reverse_proxy status:8000
+	}
+	handle {
+		reverse_proxy gerrit:8080
+	}
+}
+
+# The other part's site, when it runs on this machine behind this Caddy.
+# setup writes it from OTHER_PART_URL; the folder is gitignored.
+import sites/*.caddy

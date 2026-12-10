@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-# Set up the PhyslibFrontier Core server (Gerrit).
+# Try the Core server (Gerrit) on your own machine.
 #
-#   ./Core/initial-setup                     production, from Core/gerrit.config and Core/.env
-#   ./Core/initial-setup --local             trial run on this machine at http://localhost:8090
-#   ./Core/initial-setup --from gerrit       import the project from the existing Gerrit server
-#   ./Core/initial-setup --from github       import it from the GitHub mirror (the default)
-#   ./Core/initial-setup --grant-admin NAME  make a signed-in user an administrator
+#   ./Core/initial-setup --local                     run it at http://localhost:8090
+#   ./Core/initial-setup --local --from gerrit       import the project from the existing Gerrit
+#   ./Core/initial-setup --local --grant-admin NAME  make a user an administrator
 #
-# The options combine, e.g. --local --from gerrit. The import only
-# happens on the first run; later runs re-apply Core/gerrit.config and
-# Core/project.config.
-# Needs only Docker (with the compose plugin) and git on the host.
+# The local trial uses Gerrit's development sign-in (anyone can sign in as
+# anyone) and never pushes to GitHub. To run the real server, with
+# HTTPS and automatic updates, use ./Core/server/setup instead.
 set -euo pipefail
 
 CORE_DIR="$(cd "$(dirname "$0")" && pwd)"
-MODE=production
+LOCAL=no
 GRANT_ADMIN=""
 IMPORT_FROM=github
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --local) MODE=local ;;
+    --local) LOCAL=yes ;;
     --grant-admin) shift; GRANT_ADMIN="${1:?--grant-admin needs a username}" ;;
     --from) shift; IMPORT_FROM="${1:?--from needs github or gerrit}" ;;
     -h|--help) usage; exit 0 ;;
@@ -34,6 +31,8 @@ done
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
+[ "$LOCAL" = yes ] || die "This script is for a local trial (add --local). On a server, run ./Core/server/setup (see Core/server/README.md)."
+
 command -v docker >/dev/null || die "Docker is not installed."
 docker compose version >/dev/null 2>&1 || die "The Docker compose plugin is missing (docker compose)."
 docker info >/dev/null 2>&1 || die "Docker is not running, or this user can't use it."
@@ -41,53 +40,19 @@ command -v git >/dev/null || die "git is not installed."
 
 export PROJECT_NAME="${PROJECT_NAME:-PhyslibFrontier}"
 export MIRROR_URL="${MIRROR_URL:-https://github.com/physlib-community/PhyslibFrontier_mirror.git}"
-export SETUP_MODE="$MODE"
-
-gerrit_setting() { git config -f "$CORE_DIR/gerrit.config" "$1" || true; }
-
-if [ "$MODE" = production ]; then
-  ENV_FILE="$CORE_DIR/.env"
-  if [ ! -f "$ENV_FILE" ]; then
-    cp "$CORE_DIR/.env.example" "$ENV_FILE"
-    chmod 600 "$ENV_FILE"
-    die "Created Core/.env from the example. Fill it in, then run this again."
-  fi
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-
-  CANONICAL_WEB_URL="${CANONICAL_WEB_URL:-$(gerrit_setting gerrit.canonicalWebUrl)}"
-  HTTPD_LISTEN_URL="$(gerrit_setting httpd.listenUrl)"
-  CLIENT_ID="$(gerrit_setting plugin.gerrit-oauth-provider-github-oauth.client-id)"
-  [ -n "$CANONICAL_WEB_URL" ] || die "Set gerrit.canonicalWebUrl in Core/gerrit.config."
-  [ -n "$HTTPD_LISTEN_URL" ] || die "Set httpd.listenUrl in Core/gerrit.config."
-  case "$CLIENT_ID" in
-    ""|YOUR_*) die "Put your GitHub OAuth app's client ID in Core/gerrit.config (client-id)." ;;
-  esac
-  [ -n "${GITHUB_OAUTH_CLIENT_SECRET:-}" ] || die "Set GITHUB_OAUTH_CLIENT_SECRET in Core/.env."
-  CANONICAL_WEB_URL="${CANONICAL_WEB_URL%/}/"
-  # Caddy serves the host named in the canonical URL (and its port, if any).
-  GERRIT_SITE_ADDRESS="$(printf '%s' "$CANONICAL_WEB_URL" | sed -E 's#^[a-z]+://##; s#/.*$##')"
-  TLS_HOST="${GERRIT_SITE_ADDRESS%%:*}"
-  MIRROR_ENABLED="$([ -n "${MIRROR_PUSH_TOKEN:-}" ] && echo yes || true)"
-  STATUS_URL="${CANONICAL_WEB_URL}status"
-  export CANONICAL_WEB_URL HTTPD_LISTEN_URL GERRIT_SITE_ADDRESS TLS_HOST MIRROR_ENABLED
-  COMPOSE=(docker compose --project-directory "$CORE_DIR" -p physlib-core
-           -f "$CORE_DIR/compose.yaml" -f "$CORE_DIR/compose.production.yaml")
-else
-  export CANONICAL_WEB_URL="http://localhost:${LOCAL_HTTP_PORT:-8090}/"
-  export HTTPD_LISTEN_URL="http://*:8080/"
-  export MIRROR_PUSH_TOKEN=""   # a trial run never pushes to the real mirror
-  export MIRROR_ENABLED="" TLS_HOST=""
-  STATUS_URL="http://localhost:${LOCAL_STATUS_PORT:-8091}/status"
-  COMPOSE=(docker compose --project-directory "$CORE_DIR" -p "${COMPOSE_PROJECT_NAME:-physlib-core-local}"
-           -f "$CORE_DIR/compose.yaml" -f "$CORE_DIR/compose.local.yaml")
-fi
+export SETUP_MODE=local
+export CANONICAL_WEB_URL="http://localhost:${LOCAL_HTTP_PORT:-8090}/"
+export HTTPD_LISTEN_URL="http://*:8080/"
+export MIRROR_PUSH_TOKEN=""   # a trial never pushes to the real mirror
+export MIRROR_ENABLED="" TLS_HOST=""
+STATUS_URL="http://localhost:${LOCAL_STATUS_PORT:-8091}/status"
+PROJECT="${COMPOSE_PROJECT_NAME:-physlib-core-local}"
+COMPOSE=(docker compose --project-directory "$CORE_DIR" -p "$PROJECT"
+         -f "$CORE_DIR/compose.yaml" -f "$CORE_DIR/compose.local.yaml")
 
 case "$IMPORT_FROM" in
   github) SOURCE_URL="$MIRROR_URL" ;;
-  gerrit) SOURCE_URL="${SOURCE_GERRIT_URL:-https://gerrit.physlib-arena.com/}"
+  gerrit) SOURCE_URL="${SOURCE_GERRIT_URL:-https://frontier.physlib.io/}"
           SOURCE_URL="${SOURCE_URL%/}/$PROJECT_NAME" ;;
   *) die "--from must be github or gerrit." ;;
 esac
@@ -98,39 +63,25 @@ if [ -n "$GRANT_ADMIN" ]; then
   exit 0
 fi
 
-say "Starting Gerrit ($MODE)"
+say "Starting Gerrit (local trial)"
 "${COMPOSE[@]}" up -d --wait gerrit
 
 say "Configuring Gerrit"
-"${COMPOSE[@]}" run --rm --build setup setup
-
-say "Restarting Gerrit with the new configuration"
-"${COMPOSE[@]}" restart gerrit
-"${COMPOSE[@]}" up -d --wait gerrit
-if [ "$MODE" = production ]; then
-  "${COMPOSE[@]}" up -d caddy
-fi
+rc=0
+"${COMPOSE[@]}" run --rm --build setup setup || rc=$?
+case "$rc" in
+  0) ;;
+  3) "${COMPOSE[@]}" restart gerrit
+     "${COMPOSE[@]}" up -d --wait gerrit ;;
+  *) die "Configuring Gerrit failed." ;;
+esac
 "${COMPOSE[@]}" up -d --build status
 
-say "Core server is ready at $CANONICAL_WEB_URL"
-echo "Status page: $STATUS_URL"
-if [ "$MODE" = production ]; then
-  cat <<EOF
-Next:
-  1. Sign in at $CANONICAL_WEB_URL with your GitHub account.
-  2. Make yourself an administrator:
-       ./Core/initial-setup --grant-admin <your-gerrit-username>
-  3. Add the reviewer servers' accounts to 'Certified Reviewers'
-     (Browse > Groups in Gerrit). Anyone signed in can upload changes.
-EOF
-  if [ -z "${MIRROR_PUSH_TOKEN:-}" ]; then
-    echo "Replication to GitHub is off. Set MIRROR_PUSH_TOKEN in Core/.env and re-run to turn it on."
-  fi
-else
-  cat <<EOF
+say "Local Core server is ready at $CANONICAL_WEB_URL"
+cat <<EOF
+Status page: $STATUS_URL
 Trial run: anyone opening the page can sign in as any account.
 Sign in as 'admin', then add reviewer accounts to 'Certified Reviewers'.
-Stop it with:   docker compose -p "${COMPOSE_PROJECT_NAME:-physlib-core-local}" down
-Remove it with: docker compose -p "${COMPOSE_PROJECT_NAME:-physlib-core-local}" down -v
+Stop it with:   docker compose -p "$PROJECT" down
+Remove it with: docker compose -p "$PROJECT" down -v
 EOF
-fi

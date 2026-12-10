@@ -14,7 +14,8 @@ The checks:
 
 - ERR_LIN: a line longer than 100 characters (lines with a URL are allowed).
 - ERR_MOD: the module docstring `/-! ... -/` doesn't come straight after the imports.
-- ERR_OPT: a `set_option` for `pp`, `profiler` or `trace` left in.
+- ERR_OPT: a `set_option` for `pp`, `profiler`, `trace` or `debug` left in
+  (`debug.skipKernelTC` would turn off the kernel's proof checking).
 - ERR_TAC: importing the whole of `Mathlib.Tactic`.
 - ERR_IBY: a line that is only `by` (put it at the end of the previous line).
 - ERR_DOT: `.` used as a focusing dot instead of `·`, or a dot on its own line.
@@ -126,8 +127,9 @@ def set_option_check(lines):
     for line_nr, line, in_comment, in_string in annotate_strings(annotate_comments(lines)):
         if line.strip().startswith('set_option') and not in_comment and not in_string:
             option_prefix = line.strip().split(' ', 2)[1].split('.', 1)[0]
-            # forbidden options: pp, profiler, trace
-            if option_prefix in {'pp', 'profiler', 'trace'}:
+            # forbidden options: pp, profiler, trace, and debug (debug.skipKernelTC
+            # skips the kernel's check of proofs)
+            if option_prefix in {'pp', 'profiler', 'trace', 'debug'}:
                 errors.append(("ERR_OPT", line_nr))
     return errors
 

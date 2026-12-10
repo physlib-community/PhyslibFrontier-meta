@@ -9,7 +9,7 @@
 # Your account and secrets are in Writer/.env and Writer/secrets/, written by ./Writer/setup.
 
 [core]
-url = "https://gerrit.physlib-arena.com/"
+url = "https://frontier.physlib.io/"
 project = "PhyslibFrontier"
 branch = "main"
 

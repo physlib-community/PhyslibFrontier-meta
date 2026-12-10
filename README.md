@@ -19,7 +19,8 @@ The project has four parts. Each has its own README with more detail. The table 
 | Part | File or folder | When to contribute here |
 | --- | --- | --- |
 | **[Core](Core)**: the Gerrit server that hosts the code and pending changes | [`project.config`](Core/project.config) | If you want to change who can upload, vote or merge, or which votes a change needs before it merges. |
-| | [`gerrit.config`](Core/gerrit.config), [`initial-setup`](Core/initial-setup) | If you want to change the server's settings (address, GitHub sign-in, ports) or how it's installed and updated. |
+| | [`gerrit.config`](Core/gerrit.config) | If you want to change the Core's settings (address, GitHub sign-in, ports). |
+| | [`server/`](Core/server) | If you want to change how the Core is installed on a server, updated or secured. [`Core/server/README.md`](Core/server/README.md) has the instructions for running it. |
 | | [`status/`](Core/status) | If you want the public status page to check or show something new. |
 | **[Reviewer](Reviewer)**: the trusted servers that check each change and vote on it | [`CI-scripts/`](Reviewer/CI-scripts) | If you have an automated, deterministic check that you think every change should pass, such as a linter or a style rule a script can decide. |
 | | [`Code-Review/Prompt.md`](Reviewer/Code-Review/Prompt.md) | If you want to change *how* the AI code reviewer judges a change, such as how strict it is or what it may count against a change. The rules themselves belong in the handbook pages (next row). |
@@ -32,6 +33,7 @@ The project has four parts. Each has its own README with more detail. The table 
 | | [`writer/`](Writer/writer), [`writer.toml`](Writer/writer.toml) | If you want to change the agent itself: its tools, model, sandbox, or how it checks and uploads a change. |
 | **[Arena](Arena)**: the PhyslibArena website, where physics questions are suggested, approved and voted on | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
 | | [`backend/`](Arena/backend) | If you want to change how goals, votes, sign-ins and claims are stored, or what the Arena's API offers. |
+| | [`server/`](Arena/server) | If you want to change how the Arena is installed on a server, updated or secured. [`Arena/server/README.md`](Arena/server/README.md) has the instructions for running it. |
 
 
 

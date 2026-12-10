@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up a PhyslibFrontier reviewer server.
 #
-#   ./Reviewer/initial-setup                   production, against the Core server at gerrit.physlib-arena.com
+#   ./Reviewer/initial-setup                   production, against the Core server at frontier.physlib.io
 #   ./Reviewer/initial-setup --local           trial against a local Core server at http://localhost:8090
 #   ./Reviewer/initial-setup --replace SECRET  enter a new value for one secret:
 #                                              gerrit-http-password or anthropic-api-key
@@ -64,7 +64,7 @@ fi
 if [ "$MODE" = production ]; then
   ENV_FILE="$REVIEWER_DIR/.env"
   SECRETS_DIR="$REVIEWER_DIR/secrets"
-  DEFAULT_GERRIT_URL="https://gerrit.physlib-arena.com/"
+  DEFAULT_GERRIT_URL="https://frontier.physlib.io/"
 else
   ENV_FILE="$REVIEWER_DIR/.env.local"
   SECRETS_DIR="$REVIEWER_DIR/secrets-local"

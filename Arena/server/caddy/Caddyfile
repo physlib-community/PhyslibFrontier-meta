@@ -1,0 +1,42 @@
+# The Arena's HTTPS. Caddy gets and renews Let's Encrypt certificates itself
+# when this part is the front door; otherwise it serves plain HTTP to the
+# other part's Caddy. Caddy keeps no access logs, so no URLs are logged.
+{
+	servers {
+		# Drop clients that send their request too slowly.
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		# Scripts only from the Arena itself: an injected <script> can't run.
+		Content-Security-Policy "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://github.com"
+		-Server
+	}
+	encode gzip
+	request_body {
+		max_size 2MB
+	}
+	# This server's automatic-update record, for the Core's status page.
+	handle /server/update.json {
+		root * /srv/state
+		rewrite * /update.json
+		file_server
+	}
+	handle {
+		reverse_proxy arena:8876
+	}
+}
+
+# The other part's site, when it runs on this machine behind this Caddy.
+# setup writes it from OTHER_PART_URL; the folder is gitignored.
+import sites/*.caddy
