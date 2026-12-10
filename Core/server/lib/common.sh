@@ -17,6 +17,7 @@ REPO_DIR="$(dirname "$PART_DIR")"
 PART="$(basename "$PART_DIR" | tr 'A-Z' 'a-z')"
 ENV_FILE="$SERVER_DIR/.env"
 STATE_DIR="$SERVER_DIR/.state"
+# shellcheck disable=SC2034  # used by the scripts that source this file
 SECRETS_DIR="$SERVER_DIR/.secrets"
 DOCKER_PROJECT="physlib-$PART"
 UNIT="physlib-$PART-update"
