@@ -73,7 +73,8 @@ prepare_front_door() {
   else
     SITE_ADDRESS="http://$(site_address "$url" | sed 's/:.*//'):80"
   fi
-  export SITE_ADDRESS
+  DEFAULT_SNI="$(site_address "$url" | sed 's/:.*//')"
+  export SITE_ADDRESS DEFAULT_SNI
   mkdir -p "$SERVER_DIR/caddy/sites"
   rm -f "$SERVER_DIR/caddy/sites/"*.caddy
   if [ "$HTTPS_FRONT" = this ] && [ -n "${OTHER_PART_URL:-}" ]; then

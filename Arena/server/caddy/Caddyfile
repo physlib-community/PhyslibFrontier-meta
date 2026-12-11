@@ -2,6 +2,9 @@
 # when this part is the front door; otherwise it serves plain HTTP to the
 # other part's Caddy. Caddy keeps no access logs, so no URLs are logged.
 {
+	# Which certificate to use when a browser doesn't say which site it wants,
+	# as happens when it visits an IP address rather than a name.
+	default_sni {$DEFAULT_SNI}
 	servers {
 		# Drop clients that send their request too slowly.
 		timeouts {
