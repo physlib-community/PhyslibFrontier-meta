@@ -52,7 +52,8 @@ class Gerrit:
     def open_changes(self, project: str, branch: str) -> list[dict]:
         """Open changes that are ready for review, oldest first."""
         query = f"status:open project:{project} branch:{branch} -is:wip -is:private"
-        params = [("q", query), ("o", "CURRENT_REVISION"), ("o", "CURRENT_COMMIT"), ("n", "100")]
+        params = [("q", query), ("o", "CURRENT_REVISION"), ("o", "CURRENT_COMMIT"), ("o", "DETAILED_ACCOUNTS"),
+                  ("n", "100")]
         changes = self.get("changes/?" + urllib.parse.urlencode(params)) or []
         return sorted(changes, key=lambda change: change["updated"])
 

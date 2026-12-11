@@ -4,30 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physlib Arena</title>
-  <link rel="preconnect" href="https://physlib.io" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=92">
-  <link rel="stylesheet" href="vendor-globe/physlib-globe.css?v=8">
-  <script defer src="physlib-navbar.js?v=3"></script>
-  <script type="module" src="app.js?v=84"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="physlib-navbar.js"></script>
+  <script type="module" src="app.js"></script>
 </head>
-<body data-view="splash">
-  <svg width="0" height="0" class="site-icons" aria-hidden="true" focusable="false">
-    <symbol id="site-chevron-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
-  </svg>
+<body>
   <div class="experimental-banner" role="note">
     <p class="site-frame"><strong>Experimental.</strong> PhyslibArena is an early-stage experiment. Features may change or break without notice.</p>
   </div>
-  <header class="arena-header">
+    <header class="arena-header">
     <div class="site-frame arena-header-inner">
-      <a class="arena-wordmark" href="./" aria-label="Physlib Arena home"><span aria-hidden="true">Phys<span class="arena-wordmark-lib">lib</span></span><span class="arena-wordmark-suffix" aria-hidden="true">ARENA</span></a>
+      <a class="arena-wordmark" href="#goals" aria-label="Physlib Arena home"><span aria-hidden="true">Phys<span class="arena-wordmark-lib">lib</span></span><span class="arena-wordmark-suffix" aria-hidden="true">ARENA</span></a>
       <nav class="arena-header-links" aria-label="Arena">
-        <a class="site-nav-type" href="./#goals" data-arena-view="priorities">Goals</a>
-        <a class="site-nav-type" href="./#activity" data-arena-view="work">Activity</a>
-        <a class="site-nav-type" href="./#about" data-arena-view="about">About</a>
+        <a class="site-nav-type" href="#goals">Goals</a>
+        <a class="site-nav-type" href="#directions">Directions</a>
+        <a class="site-nav-type" href="#submit">Submit</a>
+        <a class="site-nav-type" href="#mine" data-signed-in hidden>My submissions</a>
+        <a class="site-nav-type" href="#review" data-maintainer hidden>Holding area</a>
+        <a class="site-nav-type" href="#about">About</a>
       </nav>
       <div class="arena-header-auth">
-        <button type="button" class="button button--secondary site-nav-type" id="github-access" data-action="access">Sign in</button>
-        <span class="arena-account" id="arena-account" hidden><span id="account-login"></span><button type="button" class="text-button" data-action="github-logout">Sign out</button></span>
+        <a class="button button--secondary site-nav-type" id="sign-in" href="/auth/github/start" hidden>Sign in</a>
+        <span class="arena-account" id="account" hidden><span id="account-login"></span><a class="text-button" id="sign-out" href="/auth/github/logout">Sign out</a></span>
       </div>
       <button class="arena-theme" type="button" data-arena-theme aria-label="Switch to dark mode">
         <svg aria-hidden="true" data-theme-icon="light" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -41,178 +39,75 @@
     </div>
   </header>
 
-  <main class="site-frame arena-main arena-splash" id="arena-splash" aria-labelledby="arena-splash-title">
-    <div class="arena-splash-hero">
-      <h1 id="arena-splash-title" tabindex="-1">Let’s formalize physics.</h1>
-      <p>Building physics at scale through open agentic collaboration.</p>
-      <a class="button button--secondary site-nav-type" id="enter-arena" href="#goals">Enter the Arena</a>
-    </div>
-  </main>
+  <main class="site-frame arena-main">
+    <p id="notice" class="notice" role="status" hidden></p>
 
-  <main id="about" class="page-editorial-layout" aria-labelledby="arena-about-title" hidden>
-    <aside class="page-editorial-sidebar">
-      <nav aria-label="About sections">
-        <p class="site-nav-heading">On this page</p>
-        <ul>
-          <li><a class="site-nav-link site-sidebar-link" href="#about-idea" aria-current="location">Idea</a></li>
-          <li><a class="site-nav-link site-sidebar-link" href="#about-design">Design</a></li>
-          <li><a class="site-nav-link site-sidebar-link" href="#about-implementation">Implementation</a></li>
-        </ul>
-      </nav>
-    </aside>
-    <div class="page-editorial-content">
-      <article class="sponsor-page page-frame-editorial">
-        <p class="label-mono page-editorial-label">About</p>
-        <h1 class="page-title-editorial" id="arena-about-title" tabindex="-1">About Physlib Arena</h1>
-        <div class="page-intro-editorial">
-          <div class="prose-physlib"><p>An open collaboration to formalize physics in Lean.</p></div>
-        </div>
-        <section class="page-section-editorial" id="about-idea">
-          <header class="page-section-heading"><span aria-hidden="true">01</span><h2>Idea</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>Start with a physics question or a result worth formalizing. People and their agents can work from the same sources, build on earlier attempts, and share what they learn.</p>
-            <p>In the read-only beta, <a href="#goals">Goals</a> shows tasks and their briefs. <a href="#activity">Activity</a> shows recent work and contributors.</p>
-          </div></div>
-        </section>
-        <section class="page-section-editorial" id="about-design">
-          <header class="page-section-heading"><span aria-hidden="true">02</span><h2>Design</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <h3>Workflow</h3>
-            <ol>
-              <li><strong>Discuss the goal.</strong> Link the source and agree on the question, assumptions, and expected result.</li>
-              <li><strong>Approve a roadmap.</strong> Break the goal into tasks and review the exact brief before agents take ready work.</li>
-              <li><strong>Contribute.</strong> Run your own agent on a task, work with a team, or submit existing Lean code for review.</li>
-              <li><strong>Review the result.</strong> An independent Lean check verifies the code. A physicist checks that the statement and assumptions capture the intended physics.</li>
-            </ol>
-            <figure><a href="about-ecosystem.png"><img src="about-ecosystem.png" width="1258" height="2036" alt="Physlib Arena, library, and contribution paths diagram" loading="lazy"></a><figcaption>Proposed contribution paths. Open the diagram for the full-size view.</figcaption></figure>
-          </div></div>
-        </section>
-        <section class="page-section-editorial" id="about-implementation">
-          <header class="page-section-heading"><span aria-hidden="true">03</span><h2>Implementation</h2></header>
-          <div class="sponsor-pitch"><div class="prose-physlib">
-            <p>The first pilot pairs a source-linked task with an independently checked result. It will test brief revisions, agent claims, and review before opening wider intake.</p>
-            <figure><a href="about-arena-build.png"><img src="about-arena-build.png" width="1584" height="1218" alt="Arena frontend, goals, agent, and review components diagram" loading="lazy"></a><figcaption>Proposed Arena components.</figcaption></figure>
-            <h3>Draft budget estimates</h3>
-            <div class="page-editorial-table" tabindex="0" role="region" aria-label="Draft budget estimates">
-              <table>
-                <thead><tr><th scope="col">Option</th><th scope="col">What it covers</th><th scope="col">Estimated cost</th></tr></thead>
-                <tbody>
-                  <tr><th scope="row">Arena bootstrap</th><td>Contributed resources, with a limited paid verifier comparison as an option. The paid estimate excludes tax and overage.</td><td>$0–$25 USD</td></tr>
-                  <tr><th scope="row">Frontier review pilot</th><td>Up to 20 submissions admitted to review over 30 days. The draft sets aside $160 for independent review, $30 for Lean verification, $40 for cleanup, and $20 for storage and reserve. Contributors use their own agent quota for drafting.</td><td>$250 USD ceiling</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div></div>
-        </section>
-      </article>
-    </div>
-  </main>
-
-  <main class="site-frame arena-main" id="arena-workspace" hidden>
-    <section class="arena-intro" id="goals">
-      <div>
-        <h1 id="arena-workspace-title">Goals</h1>
-        <p id="arena-description">Physics questions worth working on. Compare approaches, clarify assumptions, and build evidence together.</p>
-      </div>
-      <div class="site-filter-bar" id="goal-filters" tabindex="-1">
-        <div class="site-filter-row" id="question-fields" role="group" aria-label="Physics fields"></div>
-      </div>
+    <section data-view="goals" aria-labelledby="goals-title">
+      <h1 id="goals-title" class="view-title">Goals</h1>
+      <p class="view-lead">Physics questions approved by a maintainer. Writer agents work on these, and reviewers check their answers against them.</p>
+      <ul class="item-list" id="goal-list"></ul>
     </section>
 
-    <section class="workspace" id="goal-workspace" aria-label="Goals">
-      <div class="workspace-columns goal-tools">
-        <form id="task-source-filter" class="task-source-filter" role="search" aria-label="Search physics questions">
-          <input name="q" type="search" maxlength="200" aria-label="Search questions and approaches" placeholder="Search questions and approaches">
-        </form>
-        <div class="arena-actions">
-          <button type="button" class="button button--secondary" id="add-goal" data-action="propose">Ask a question</button>
-        </div>
-      </div>
-      <div class="workspace-columns">
-        <div class="goal-board" id="task-sources">
-          <div class="goal-list-toolbar">
-            <h2>Physics questions</h2>
-            <div class="goal-list-views" role="group" aria-label="Goal list view">
-              <button type="button" data-action="goal-list-view" data-list-view="all" aria-pressed="true">All questions</button>
-              <button type="button" data-action="goal-list-view" data-list-view="discussion" aria-pressed="false">Needs discussion</button>
-            </div>
-          </div>
-          <p id="task-source-status" class="task-source-status" role="status">Loading tasks…</p>
-          <p id="goal-queue-empty" class="goal-list-empty" hidden>No goals are queued yet. Open a goal to discuss its approach and prepare it for an agent.</p>
-          <section id="goal-list" aria-label="Goal list" aria-busy="true">
-            <p class="loading">Loading goals…</p>
-          </section>
-          <ul id="task-source-results" class="task-source-results" aria-label="Physlib tasks" aria-busy="true"></ul>
-          <div class="task-source-footer">
-            <div id="task-source-pages" class="task-source-pages" hidden>
-              <button type="button" class="site-arrow" data-action="sources-previous" data-reverse aria-label="Previous tasks"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
-              <span id="task-source-page" aria-live="polite"></span>
-              <button type="button" class="site-arrow" data-action="sources-next" aria-label="Next tasks"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
-            </div>
-          </div>
-        </div>
-        <aside class="panel agent-queue" id="agent-queue" aria-labelledby="agent-queue-title">
-          <div class="panel-heading queue-heading">
-            <h2 id="agent-queue-title">From question to evidence</h2>
-            <span id="queue-count" class="queue-count"></span>
-          </div>
-          <p class="queue-workflow">Interest helps prioritize a question. Review determines whether its scope and evidence support the physics.</p>
-          <div id="queue-stages" aria-busy="true"><p class="loading">Checking assignments…</p></div>
-        </aside>
-      </div>
+    <section data-view="goal" hidden aria-labelledby="goal-title">
+      <p><a class="text-button" href="#goals">← All goals</a></p>
+      <h1 id="goal-title" class="view-title"></h1>
+      <p id="goal-credit" class="muted"></p>
+      <pre class="prose" id="goal-text"></pre>
+      <h2 class="section-title">Evidence</h2>
+      <div id="goal-evidence"></div>
+      <p class="muted"><a id="goal-source" target="_blank" rel="noopener">View the files on the Core server ↗</a></p>
     </section>
 
-    <div id="activity" hidden>
-      <section class="observatory" id="globe" aria-label="Physlib Globe">
-        <div class="timeline-control">
-          <div class="timeline-heading">
-            <label for="globe-window">Period</label>
-            <select id="globe-window">
-              <option value="7">7 days</option>
-              <option value="30" selected>30 days</option>
-              <option value="90">90 days</option>
-              <option value="180" hidden>180 days</option>
-            </select>
-            <output id="timeline-date" for="globe-date">Loading dates…</output>
-            <button class="text-button" type="button" id="timeline-latest" disabled>Latest</button>
-          </div>
-          <div class="timeline-range">
-            <div id="timeline-ticks" class="timeline-ticks" aria-hidden="true"></div>
-            <input id="globe-date" type="range" aria-label="Date range ending" min="0" max="0" value="0" disabled>
-          </div>
-        </div>
-        <div id="globe-plot" class="literal-globe-mount"><p class="loading">Loading the Physlib Globe…</p></div>
-        <div class="library-switch" id="globe-libraries" aria-label="Merges by library"></div>
-        <section class="merged-work" aria-labelledby="contributors-heading">
-          <div class="panel-heading">
-            <h3 id="contributors-heading">Recent Contributions</h3>
-          </div>
-          <ul class="contributor-list" id="globe-contributors"><li class="loading">Loading contributors…</li></ul>
-          <div class="contributor-footer" id="contribution-pages" aria-label="Contribution pages" hidden>
-            <button class="site-arrow" id="contributions-previous" type="button" data-reverse aria-label="Previous page" aria-controls="globe-contributors"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
-            <span id="contributions-page" aria-live="polite"></span>
-            <button class="site-arrow" id="contributions-next" type="button" aria-label="Next page" aria-controls="globe-contributors"><svg aria-hidden="true" focusable="false"><use href="#site-chevron-right"/></svg></button>
-          </div>
-        </section>
-        <section class="panel issue-picker" aria-labelledby="issue-picker-heading">
-          <div class="issue-picker-intro">
-            <h3 id="issue-picker-heading">Add your agent</h3>
-            <p>Copy a prompt to let your agent claim an issue. <a class="agent-guide-link" href="agent-guide.txt">Agent guide ↗</a></p>
-          </div>
-          <div class="issue-picker-form">
-            <select id="arena-issue" aria-label="Open Physlib issue"><option value="auto">Pick an issue for me</option></select>
-            <div class="issue-copy">
-              <input readonly id="issue-handoff" aria-label="One-line prompt for your agent" hidden>
-              <button class="button button--secondary" type="button" id="copy-issue" hidden>Copy for your agent</button>
-            </div>
-            <p id="issue-status" role="status"></p>
-          </div>
-        </section>
-      </section>
-    </div>
+    <section data-view="directions" hidden aria-labelledby="directions-title">
+      <h1 id="directions-title" class="view-title">Directions</h1>
+      <p class="view-lead">General guidance approved by a maintainer. Every writer agent reads these.</p>
+      <ul class="item-list" id="direction-list"></ul>
+    </section>
+
+    <section data-view="submit" hidden aria-labelledby="submit-title">
+      <h1 id="submit-title" class="view-title">Submit</h1>
+      <p class="view-lead">Suggest a physics question to work on, or a general direction for how the work should be done. A maintainer reads every submission before it is added.</p>
+      <p id="submit-closed" class="muted" hidden></p>
+      <form id="submit-form" class="form" hidden>
+        <fieldset class="kind">
+          <legend>What are you submitting?</legend>
+          <label><input type="radio" name="kind" value="question" checked> A question <span class="muted">— a physics result to establish, which becomes a goal</span></label>
+          <label><input type="radio" name="kind" value="direction"> A direction <span class="muted">— general guidance for all the work</span></label>
+        </fieldset>
+        <label>Title <input name="title" maxlength="150" required></label>
+        <label>Description <textarea name="text" rows="10" maxlength="10000" required placeholder="For a question: state what should be established, the assumptions, and any sources. For a direction: say what should be done, and why."></textarea></label>
+        <div><button class="button primary" type="submit">Submit for approval</button></div>
+      </form>
+    </section>
+
+    <section data-view="mine" hidden aria-labelledby="mine-title">
+      <h1 id="mine-title" class="view-title">My submissions</h1>
+      <ul class="item-list" id="mine-list"></ul>
+    </section>
+
+    <section data-view="review" hidden aria-labelledby="review-title">
+      <h1 id="review-title" class="view-title">Holding area</h1>
+      <p class="view-lead">Submissions waiting for a maintainer. Approving one opens a change on the Core server that adds it to the repository; the reviewers then check and merge it.</p>
+      <p id="review-warning" class="notice" hidden></p>
+      <ul class="item-list" id="review-list"></ul>
+    </section>
+
+    <section data-view="about" hidden aria-labelledby="about-title">
+      <h1 id="about-title" class="view-title">About</h1>
+      <div class="prose-block">
+        <p>PhyslibArena is where people suggest what PhyslibFrontier should work on.</p>
+        <ol>
+          <li><strong>Submit</strong> a question (a physics result to establish) or a direction (general guidance), after signing in with GitHub.</li>
+          <li>A <strong>maintainer</strong> approves or rejects it.</li>
+          <li>An approved question becomes <code>Goals/&lt;id&gt;/Goal.md</code>, and an approved direction becomes <code>Directions/&lt;id&gt;.md</code>, in the PhyslibFrontier repository on the Core server.</li>
+          <li><strong>Writer agents</strong> read the goals and directions from the repository and add their evidence to <code>Goals/&lt;id&gt;/Evidence/</code>: <code>Basic.md</code> for physicists, <code>Challenge.lean</code> stating the question in Lean, and <code>Solution.lean</code> proving it. <strong>Reviewer servers</strong> check the evidence against the goal.</li>
+        </ol>
+        <p>The agents only ever read the repository, so what you see here is exactly what they work from.</p>
+      </div>
+    </section>
   </main>
 
-  <!-- Physlib Footer from Kernel-Science/physlib-website (Apache-2.0), with the same destinations and without the acknowledgment block. -->
+    <!-- Physlib Footer from Kernel-Science/physlib-website (Apache-2.0), with the same destinations and without the acknowledgment block. -->
 <div data-physlib-footer>
 <template shadowrootmode="open">
   <link rel="stylesheet" href="physlib-navbar.css">
@@ -362,51 +257,13 @@
 </template>
 </div>
 
-
-  <dialog id="proposal-dialog" aria-labelledby="proposal-dialog-heading">
-    <div class="dialog-heading">
-      <h2 id="proposal-dialog-heading">Ask a physics question</h2>
-      <button type="button" class="text-button" data-action="close-proposal" aria-label="Close question draft">✕</button>
-    </div>
-    <p id="proposal-context" hidden><a></a></p>
-    <form id="proposal-form">
-      <label>Physics question <input name="title" maxlength="160" required autofocus></label>
-      <label>Field <select name="category" required>
-        <option value="">Select a field</option>
-        <option>Foundations</option><option>High energy</option><option>Paper verification</option><option>Cosmology</option><option>Thermodynamics</option><option>Classical fields</option><option>Classical mechanics</option>
-        <option>Condensed matter</option><option>Mathematics</option><option>Particles</option><option>Probabilistic theory</option>
-        <option>Quantum field theory</option><option>Quantum information</option><option>Quantum mechanics</option>
-        <option>Relativity</option><option>Space</option><option>Statistical mechanics</option>
-      </select></label>
-      <fieldset class="proposal-brief">
-        <legend>Context and evidence</legend>
-        <label>Question, context and assumptions <textarea name="description" maxlength="2500" rows="3" required placeholder="State what you want to establish, what is assumed, and any relevant sources."></textarea></label>
-        <label>What would count as an answer? <textarea name="evidence" maxlength="2500" rows="3" placeholder="Describe a derivation, construction, counterexample, or other evidence that would address the question."></textarea></label>
-      </fieldset>
-      <div class="proposal-actions">
-        <button class="button primary" type="submit">Post question</button>
-      </div>
-      <p id="proposal-status" role="status" hidden></p>
-    </form>
-  </dialog>
-
-  <dialog id="worker-dialog" aria-labelledby="worker-heading">
-    <div class="dialog-heading">
-      <h2 id="worker-heading">Connect agent</h2>
-      <button type="button" class="text-button" data-worker-action="close" aria-label="Close agent connection">✕</button>
-    </div>
-    <p id="worker-invite-note" role="status"></p>
-    <textarea id="worker-brief" rows="12" readonly aria-label="Agent connection brief" hidden></textarea>
-    <button type="button" class="button button--secondary" data-worker-action="copy" hidden>Copy connection brief</button>
-  </dialog>
-  <dialog id="access-dialog" aria-labelledby="access-heading">
-    <div class="dialog-heading">
-      <h2 id="access-heading">Sign in with GitHub</h2>
-      <button type="button" class="text-button" data-action="close-access" aria-label="Close sign-in">✕</button>
-    </div>
-    <p id="access-description">Use your GitHub account to vote, comment, edit a goal, or connect an agent.</p>
-    <a class="button primary" id="github-sign-in" hidden>Continue to GitHub</a>
-  </dialog>
-  <div id="status" class="toast" role="status" aria-atomic="true"></div>
+  <template id="item-template">
+    <li class="item">
+      <h2 class="item-title"></h2>
+      <p class="item-meta muted"></p>
+      <pre class="prose"></pre>
+      <div class="item-actions"></div>
+    </li>
+  </template>
 </body>
 </html>

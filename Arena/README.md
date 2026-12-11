@@ -1,50 +1,44 @@
-## The front end code for the Arena.
-
-Imported with its existing API in `backend/`. Goals now centers on native physics questions, interest votes, and approach discussion. See [workflow design](WORKFLOW_DESIGN.md) for the diagram-driven direction and remaining review/execution work. See [source revisions and local setup](SOURCE_REVISIONS.md).
-
 # PhyslibArena
 
-The front end for the PhyslibArena
+PhyslibArena is where people suggest what PhyslibFrontier should work on. It does three things:
 
-Goals shows the Physlib task catalogue and Agent Queue. Activity shows the Physlib Globe, its timeline, and recent contributions. The page and all assets needed to render it live in `public/`. [Hosted beta](https://physcode.org/arena/)
+1. **Submit.** Anyone signed in with GitHub can submit a **question** (a physics result to establish) or a **direction** (general guidance for all the work).
+2. **Holding area.** Submissions wait there until a maintainer approves or rejects them.
+3. **Add to the repository.** Approving opens a change on the Core server, from the Arena's own Gerrit account:
+   - a question becomes `Goals/<id>/Goal.md`,
+   - a direction becomes `Directions/<id>.md`.
 
-**PhyslibARENA** returns to the splash page. The header links to Goals, Activity, and About. Existing Goal and Activity deep links still work. The former example link opens the real harmonic oscillator issue when it is on the board.
+   The reviewer servers check the change and merge it, and the Arena then lists it.
 
-## Run locally
+The writer and reviewer agents never talk to the Arena. They read `Goals/` and `Directions/` from the repository, so what the Arena shows is exactly what they work from. Writers add their evidence for a goal in `Goals/<id>/Evidence/`, which the Arena shows on the goal's page:
 
-From the `Arena/` folder, run the backend with Python 3.10 or later and the public assets alongside it:
+| File | Holds |
+| --- | --- |
+| `Basic.md` | The evidence for a physicist, and the work's status |
+| `Challenge.lean` | The question stated in Lean |
+| `Solution.lean` | Its proof |
+
+| Folder | What it is | Edit it to |
+| --- | --- | --- |
+| [`public/`](public) | The website: one page, styles and script. See the [design guide](DESIGN.md). | change how the Arena looks |
+| [`backend/`](backend) | The web server, the holding area, sign-in, and the link to the Core. See [`backend/README.md`](backend/README.md). | change what the Arena does |
+| [`server/`](server) | Runs the Arena on a server and keeps it updated. See [`server/README.md`](server/README.md). | change how it is installed |
+
+## Run it on your own machine
+
+With Python 3.10 or later, from the `Arena/` folder:
 
 ```sh
-python3 backend/server.py --frontend-dir public
+python3 backend/server.py --dev-login <your-github-login> --maintainers <your-github-login> \
+  --core-url http://localhost:8090/
 ```
 
-Open [http://127.0.0.1:8876/](http://127.0.0.1:8876/). The backend creates fresh local state under `backend/.local/`. Without `--public-origin` it runs in preview mode, where anyone who can reach it can write, so it only listens on this machine. Goals and Activity read public Physlib and GitHub data, so the initial feeds can take a few seconds. For read-only review, add `--public-read-only --public-origin https://arena.example.invalid`. [Backend setup](https://github.com/physlib-community/PhyslibArena_goals)
+Open http://127.0.0.1:8876/.
+- **`--dev-login`** signs you in as that GitHub user without GitHub. It only works on your own machine.
+- **`--core-url`** points at a local Core trial (`./Core/initial-setup --local`). Approving also needs the Arena's Gerrit account: add `--gerrit-user physlib-arena --gerrit-password-file <file>`, using the password printed by `./Core/initial-setup --local --create-account physlib-arena`.
 
-Filter Goals by goal type or physics subject. Open a real task to read its prompt and discussion. Queued tasks provide a copyable brief and a link to claims and progress. About describes the proposed workflow, diagrams, and pilot estimates. [Joseph Tooby-Smith's process sketch](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644183807)
-
-## Shared styles
-
-Add Arena views inside the existing header and footer in [`public/index.html`](public/index.html). Load [`styles.css`](public/styles.css), which imports [`physlib-theme.css`](public/physlib-theme.css). The theme is the common source for typography, color, buttons, filters, arrows, and page frames. See the [design guide](DESIGN.md) for markup examples and the review checklist.
-
-| Use | Reuse |
-| --- | --- |
-| Editorial pages | `page-editorial-layout`, `page-frame-editorial`, and `page-title-editorial` from About. [Physlib Project Priorities](https://physlib.io/sponsor) |
-| Navigation and actions | `site-nav-type` for navigation text, `button` for controls, and `button--secondary` for entry, proposal, and copy actions. [Physlib Get Involved](https://physlib.io/get-involved) |
-| Filter groups | `site-filter-bar`, wrapping `site-filter-row` groups, and `filter-chip` buttons with `aria-pressed`. [Physics & Prompts Newsfeed](https://physicsandprompts.com/news/) · [Why We Do Physics](https://whywedophysics.com/) |
-| Pagination | `site-arrow` with the shared `site-chevron-right` SVG symbol. Use `data-reverse` for the left direction and an accessible label on the button. [PaperView Feed](https://paperview.org/feed/) |
-
-Before editing a shared control, compare the reference site’s rendered CSS and source. Verify new views in both themes, at phone and desktop widths, and with keyboard navigation.
-
-## Hosting
-
-Everything for running the Arena on a server is in [`server/`](server): one setup script, automatic updates from `main`, HTTPS and the container image. [`server/README.md`](server/README.md) has the instructions. There it runs read-only (`ARENA_MODE=read-only`) or with GitHub sign-in (`ARENA_MODE=sign-in`), never in preview mode.
-
-For a different host: serve `public/` as static files and route `/api/*`, `/auth/github/*`, and `/briefs/*` to the goals backend on the same public origin. The browser uses these relative paths for session cookies and copied agent handoffs. If the site is mounted at `/arena/`, strip that prefix for the backend and configure its callback and cookies for `/arena/`.
-
-The goals backend owns persistent goal, vote, session, and claim state. The Arena frontend presents those records. The planned `PhyslibArena_agents` runner and `PhyslibArena_CLI` can use the backend's claim and reporting endpoints. PhyslibX library changes and their AI review are separate from Arena goal moderation.
+Local data goes in `backend/.local/`, which git ignores.
 
 ## Attribution
 
-The Goals board follows [Joseph Tooby-Smith's mockup](https://leanprover.zulipchat.com/#narrow/channel/479953-Physlib/topic/PhyslibOracle.3F/near/644046072). PolyMarkov supplied SQLite vote uniqueness, TheoryBench supplied idempotent voting semantics, AlphaBot supplied the goal handoff and activity reference, and [pequalnp](https://pequalnp.com/) supplied the one-click agent entry point.
-
-The Arena adapts the Physlib site's footer, theme, and Globe. See the [footer and theme provenance](vendor-navbar/UPSTREAM.md), [Globe provenance and build instructions](vendor-globe/UPSTREAM.md), and [Geist font license](public/fonts/OFL.txt).
+The header, footer and theme are adapted from the Physlib website. See [`vendor-navbar/UPSTREAM.md`](vendor-navbar/UPSTREAM.md) and the [Physlib website license](LICENSE.physlib-website). Fonts: [Geist, under the OFL](public/fonts/OFL.txt).

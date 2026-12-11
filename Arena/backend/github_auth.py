@@ -25,7 +25,7 @@ FLOW_SECONDS = 10 * 60
 SESSION_SECONDS = 7 * 24 * 60 * 60
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')
-RETURN_HASH = re.compile(r'#(?:goals|activity|globe|workers|goal-[a-zA-Z0-9_-]{1,128})')
+RETURN_HASH = re.compile(r'#(?:goals|directions|submit|mine|review|about|goal/[a-z0-9-]{1,64})')
 COOKIE_PATH = re.compile(r'/(?:[A-Za-z0-9_-]+/)*')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS oauth_flows (
@@ -41,11 +41,7 @@ CREATE TABLE IF NOT EXISTS github_sessions (
     login TEXT NOT NULL,
     expires_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS github_issue_tokens (
-    session_hash TEXT PRIMARY KEY REFERENCES github_sessions(token_hash) ON DELETE CASCADE,
-    provider_token TEXT NOT NULL,
-    expires_at INTEGER NOT NULL
-);
+DROP TABLE IF EXISTS github_issue_tokens;
 '''
 
 
@@ -61,10 +57,6 @@ class ProviderError(AuthError):
 class GithubUser:
     id: str
     login: str
-
-    @property
-    def voter(self) -> str:
-        return f'github:{self.id}'
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -102,7 +94,7 @@ def cookie_token(header: str | None, name: str) -> str | None:
 
 class GithubAuth:
     def __init__(self, database: Path, client_id: str, client_secret: str, origin: str,
-                 cookie_path: str, *, request=provider_json, clock=time.time, issue_writes=False):
+                 cookie_path: str, *, request=provider_json, clock=time.time):
         if not re.fullmatch(r'[A-Za-z0-9_]{5,128}', client_id) or not re.fullmatch(r'[A-Za-z0-9_-]{16,256}', client_secret):
             raise ValueError('Provide valid GitHub OAuth client credentials.')
         url = urlsplit(origin)
@@ -110,7 +102,6 @@ class GithubAuth:
             raise ValueError('GitHub sign-in requires an HTTPS public origin.')
         if not COOKIE_PATH.fullmatch(cookie_path):
             raise ValueError('GitHub sign-in requires a cookie path ending in /.')
-        self.can_write_issues = issue_writes
         fd = os.open(database, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             os.fchmod(fd, 0o600)
@@ -175,7 +166,8 @@ class GithubAuth:
             conn.execute('DELETE FROM oauth_flows WHERE state_hash = ?', (parameters[0],))
         return flow
 
-    def _github_user(self, code: str, verifier: str) -> tuple[GithubUser, str | None, int]:
+    def _github_user(self, code: str, verifier: str) -> GithubUser:
+        """Exchange the code for a token, read who signed in, and forget the token."""
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,256}', code):
             raise AuthError('GitHub sign-in did not complete. Please try again.')
         data = urlencode({'client_id': self._client_id, 'client_secret': self._client_secret,
@@ -192,18 +184,12 @@ class GithubAuth:
         github_id, login = profile.get('id'), profile.get('login')
         if type(github_id) is not int or not 0 < github_id < 10**20 or not isinstance(login, str) or not LOGIN.fullmatch(login):
             raise ProviderError('GitHub did not return a valid account. Please try again.')
-        user = GithubUser(str(github_id), login)
-        if not self.can_write_issues or not token.startswith('ghu_'):
-            return user, None, 0
-        lifetime = token_response.get('expires_in', SESSION_SECONDS)
-        if type(lifetime) is not int or lifetime <= 0:
-            return user, None, 0
-        return user, token, min(SESSION_SECONDS, lifetime)
+        return GithubUser(str(github_id), login)
 
     def complete(self, cookie_header: str | None, state: str, code: str) -> tuple[str, str]:
         flow = self._consume(cookie_header, state)
         now = int(self._clock())
-        user, provider_token, lifetime = self._github_user(code, flow['verifier'])
+        user = self._github_user(code, flow['verifier'])
         token = secrets.token_urlsafe(32)
         previous = cookie_token(cookie_header, SESSION_COOKIE)
         with closing(self._connect()) as conn, conn:
@@ -212,10 +198,6 @@ class GithubAuth:
                 conn.execute('DELETE FROM github_sessions WHERE token_hash = ?', (digest(previous),))
             conn.execute('INSERT INTO github_sessions VALUES (?, ?, ?, ?)',
                          (digest(token), user.id, user.login, now + SESSION_SECONDS))
-            conn.execute('DELETE FROM github_issue_tokens WHERE expires_at <= ?', (now,))
-            if provider_token:
-                conn.execute('INSERT INTO github_issue_tokens VALUES (?, ?, ?)',
-                             (digest(token), provider_token, now + lifetime))
         return self._cookie_path + flow['return_hash'], self._cookie(SESSION_COOKIE, token, SESSION_SECONDS)
 
     def user(self, cookie_header: str | None) -> GithubUser | None:
@@ -227,21 +209,6 @@ class GithubAuth:
                 SELECT github_id, login FROM github_sessions WHERE token_hash = ? AND expires_at > ?
             ''', (digest(token), int(self._clock()))).fetchone()
         return GithubUser(row['github_id'], row['login']) if row else None
-
-    def issue_token(self, cookie_header: str | None) -> str | None:
-        token = cookie_token(cookie_header, SESSION_COOKIE)
-        if not token or not self.can_write_issues:
-            return None
-        now = int(self._clock())
-        with closing(self._connect()) as conn, conn:
-            row = conn.execute("""
-                SELECT provider_token FROM github_issue_tokens JOIN github_sessions
-                  ON github_sessions.token_hash = github_issue_tokens.session_hash
-                WHERE session_hash = ? AND min(github_sessions.expires_at, github_issue_tokens.expires_at) > ?
-            """, (digest(token), now)).fetchone()
-            if not row:
-                conn.execute('DELETE FROM github_issue_tokens WHERE expires_at <= ?', (now,))
-        return row['provider_token'] if row else None
 
     def logout(self, cookie_header: str | None) -> str:
         token = cookie_token(cookie_header, SESSION_COOKIE)

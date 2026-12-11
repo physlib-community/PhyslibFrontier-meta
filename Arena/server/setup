@@ -50,7 +50,11 @@ case "$ARENA_MODE" in
       || die "ARENA_MODE=sign-in needs ARENA_GITHUB_CLIENT_ID and ARENA_GITHUB_CLIENT_SECRET in Arena/server/.env." ;;
   *) die "ARENA_MODE must be read-only or sign-in." ;;
 esac
-export ARENA_PUBLIC_ORIGIN ARENA_MODE
+if [ "$ARENA_MODE" = sign-in ] && [ -z "${ARENA_MAINTAINERS:-}" ]; then
+  echo "Warning: ARENA_MAINTAINERS is empty, so nobody can approve submissions." >&2
+fi
+CORE_URL="${CORE_URL:-https://frontier.physlib.io/}"
+export ARENA_PUBLIC_ORIGIN ARENA_MODE CORE_URL
 prepare_front_door "$ARENA_URL"
 
 # The Arena's secrets, as files for compose to mount read-only. The
@@ -61,7 +65,7 @@ prepare_front_door "$ARENA_URL"
 SECRETS_CHANGED=no
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
-for name in ARENA_GITHUB_CLIENT_ID ARENA_GITHUB_CLIENT_SECRET ARENA_GITHUB_TOKEN; do
+for name in ARENA_GITHUB_CLIENT_ID ARENA_GITHUB_CLIENT_SECRET ARENA_GERRIT_HTTP_PASSWORD; do
   value="${!name:-}"
   file="$SECRETS_DIR/$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
   if [ ! -f "$file" ] || [ "$(cat "$file")" != "$value" ]; then

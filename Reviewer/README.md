@@ -91,6 +91,10 @@ Every `poll_seconds`, the reviewer asks Gerrit for open changes on `main` that a
    Any −1, from any reviewer server, blocks the change until a new patch set is uploaded. The vote values are set in `reviewer.toml`. If the AI declines to review, or the change is too large for it, that label gets no vote, and the message says a person needs to look.
 5. **Submit.** If the votes now allow the change to merge, the reviewer submits it.
 
+**Goals.** A change for the `goal` task names its goal with a `Goal: <id>` line. The reviewer reads that goal from `Goals/<id>/Goal.md` in the repository, as it is on `main` where the change starts, never from the change itself, so a change can't rewrite the goal it is judged against. The reviewer never contacts PhyslibArena.
+
+**Changes from PhyslibArena.** When a maintainer approves a question or a direction on PhyslibArena, the Arena opens a change adding `Goals/<id>/Goal.md` or `Directions/<id>.md`, for the task `add-goal` or `add-direction`. The reviewer accepts those tasks only from the Arena's Gerrit account (`[arena] account` in `reviewer.toml`), only when they add exactly one Markdown file that starts with a `# Title` line, and only when the commit names the approving maintainer (`Approved-by:`). It runs the security check, then votes Verified +1 and Code-Review +1 without a build or code review: the maintainer's approval is the human review.
+
 If a review crashes, for example because the network fails, the reviewer tries again on the next pass. After `max_attempts` it gives up and says so on the change. It also stops starting AI reviews once it reaches `max_reviews_per_day`, so a flood of changes can't use up the API key.
 
 Everything the reviewer remembers is in the `physlib-reviewer_data` Docker volume: what it has reviewed, the full CI logs of each review in `logs/`, and the security review's reasons for blocking.
@@ -103,7 +107,7 @@ See [`CI-scripts/README.md`](CI-scripts/README.md) for what each script checks a
 
 You need a Linux host with Docker (including `docker compose`), [gVisor](https://gvisor.dev/docs/user_guide/install/) registered as the Docker runtime `runsc`, git and curl.
 
-1. **Create the reviewer's Gerrit account.** Sign in to the Core server with a GitHub account kept for this reviewer, not your personal one. Its password can vote and merge. Then go to Settings → HTTP Credentials and generate a password.
+1. **Get the reviewer's Gerrit account.** Ask a Core administrator to run `./Core/server/setup --create-reviewer-account <name>` on the Core's server. It creates the account, adds it to `Certified Reviewers`, and prints its HTTP password once. Its password can vote and merge, so keep it private.
 2. **Get an Anthropic API key** for the AI reviews. Put it in a workspace with a spend limit.
 3. **Clone this repository** on the host and run the script. It asks for the account's username, its HTTP password and the API key, and checks that each one works. Then it builds the sandbox and starts the reviewer:
    ```sh
@@ -111,7 +115,7 @@ You need a Linux host with Docker (including `docker compose`), [gVisor](https:/
    cd PhyslibFrontier-meta
    ./Reviewer/initial-setup
    ```
-4. **Ask a Core administrator** to add the account to the `Certified Reviewers` group. Until then its votes are refused. Re-run the script to confirm: it reports whether the account is in the group.
+4. **Check the account is certified.** The script reports whether the account is in `Certified Reviewers`. Until it is, its votes are refused.
 
 The reviewer won't start until both prompts (`Code-Review/Prompt.md` and `Security-Checks/Prompt.md`) have instructions in them. Watch it with `docker compose -p physlib-reviewer logs -f reviewer`.
 

@@ -9,14 +9,23 @@ services:
     environment:
       ARENA_PUBLIC_ORIGIN: ${ARENA_PUBLIC_ORIGIN:-}
       ARENA_MODE: ${ARENA_MODE:-read-only}
+      ARENA_MAINTAINERS: ${ARENA_MAINTAINERS:-}
+      CORE_URL: ${CORE_URL:-}
+      CORE_API_URL: ${CORE_API_URL:-}
+      ARENA_GERRIT_USER: ${ARENA_GERRIT_USER:-}
     # Files written from server/.env by setup into a directory only the
     # server's admin can open, mounted read-only. Never environment variables.
     secrets:
       - arena_github_client_id
       - arena_github_client_secret
-      - arena_github_token
+      - arena_gerrit_http_password
     volumes:
       - arena-data:/data
+    # The private physlib-front network reaches the Core's Gerrit directly
+    # when both run on one machine (CORE_API_URL=http://physlib-core-gerrit:8080/).
+    networks:
+      default:
+      front:
     read_only: true
     tmpfs:
       - /tmp
@@ -56,8 +65,8 @@ secrets:
     file: ./server/.secrets/arena_github_client_id
   arena_github_client_secret:
     file: ./server/.secrets/arena_github_client_secret
-  arena_github_token:
-    file: ./server/.secrets/arena_github_token
+  arena_gerrit_http_password:
+    file: ./server/.secrets/arena_gerrit_http_password
 
 networks:
   front:

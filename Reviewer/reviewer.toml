@@ -78,7 +78,6 @@ prompt = "Code-Review/Prompt.md"            # instructions every page's reviewer
 handbook_overrides = "Code-Review/handbook"
 effort = "high"
 max_parallel = 4                            # page reviewers running at once
-arena_url = "https://arena.physlib.io"     # where a goal's prompt and roadmap are read from; see server/arena.py
 tasks = "/writer/tasks.toml"    # Writer/tasks.toml; the commit names its task with a "Task: <id>" line
 handbook_repo = "https://github.com/leanprover-community/physlib.git"
 handbook_path = "docs/ContributionHandbook"
@@ -87,3 +86,9 @@ handbook_refresh_hours = 24
 [security_review]
 prompt = "Security-Checks/Prompt.md"
 effort = "high"
+
+# PhyslibArena opens a change when a maintainer approves a question or a
+# direction there. Changes for its tasks (`made_by = "arena"` in
+# Writer/tasks.toml) are accepted only from this Gerrit account.
+[arena]
+account = "physlib-arena"

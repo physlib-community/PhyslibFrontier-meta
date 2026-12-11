@@ -18,7 +18,7 @@ The commit message must name exactly one task that exists, with a line such as `
 
 ## 2. Make real progress on the task
 
-The change must do what its task describes, in a way a maintainer would be glad to merge. A change that only renames things, moves code around, or adds results nobody needs, without moving the task forward, doesn't pass. For a goal from PhyslibArena, the change must address that goal and follow any directions given on it.
+The change must do what its task describes, in a way a maintainer would be glad to merge. A change that only renames things, moves code around, or adds results nobody needs, without moving the task forward, doesn't pass. For the `goal` task, the change must address the goal named on its `Goal:` line, whose text is given in `<goal>`, and must not go against the project's general directions in `Directions/`.
 
 <a id="stay-on-task"></a>
 
