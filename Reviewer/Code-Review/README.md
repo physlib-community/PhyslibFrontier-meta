@@ -15,6 +15,8 @@ The pages are [Physlib's contribution handbook](https://github.com/leanprover-co
 | `Basic.md`, `CodeSafety.md`, `Documentation.md`, `Organization.md`, `Proofs.md`, `References.md`, `Scope.md` | Physlib |
 | [`CopyrightAndAuthors.md`](handbook/CopyrightAndAuthors.md) | PhyslibFrontier, replacing Physlib's: copyright and authors are always "Physlib Frontier Contributors" |
 | [`Task.md`](handbook/Task.md) | PhyslibFrontier only: the change names a task, makes real progress on it, and changes only what the task needs |
+| [`Statement.md`](handbook/Statement.md) | PhyslibFrontier only: for a goal, the Lean states what the goal asks, and `Basic.md` claims only what is proved |
+| [`Direction.md`](handbook/Direction.md) | PhyslibFrontier only: for a direction, the change does what the direction asks without changing what any result means |
 
 ## Prompt.md
 

@@ -86,6 +86,11 @@ def permission_problem(task: dict | None, task_id: str | None, commit_message: s
     if task is None:
         return f"The commit names task `{task_id[:80]}`, which isn't in Writer/tasks.toml."
     goal, direction = last(GOAL_LINE, commit_message), last(DIRECTION_LINE, commit_message)
+    works_on = task.get("works_on")
+    if works_on == "goal" and goal is None:
+        return "A change for the `goal` task must name its goal with a `Goal: <id>` line."
+    if works_on == "direction" and direction is None:
+        return "A change for the `direction` task must name its direction with a `Direction: <id>` line."
     if goal is not None and not ITEM_ID.fullmatch(goal):
         return "The commit's `Goal:` line isn't a valid goal id."
     if direction is not None and not ITEM_ID.fullmatch(direction):
@@ -263,7 +268,9 @@ class Reviewer:
         described = describe_change(task, task_id, commit_message, changed,
                                     self.repo.diff(rev, self.cfg["ai"]["diff_context_lines"]),
                                     goal=None if task and task.get("made_by") == "arena"
-                                    else self._goal_text(rev, commit_message))
+                                    else self._goal_text(rev, commit_message),
+                                    direction=None if task and task.get("made_by") == "arena"
+                                    else self._direction_text(rev, commit_message))
 
         # 1. Security check, before anything else.
         self.state.data["ai_count"] = self.state.ai_reviews_today() + 1
@@ -376,6 +383,22 @@ class Reviewer:
             text = None
         if text is None:
             return f"The commit names goal `{goal}`, but `Goals/{goal}/Goal.md` doesn't exist on the target branch."
+        return text
+
+    def _direction_text(self, rev: str, commit_message: str) -> str | None:
+        """The direction a change names, read from the target branch where the change starts."""
+        direction = last(DIRECTION_LINE, commit_message)
+        if direction is None:
+            return None
+        if not ITEM_ID.fullmatch(direction):
+            return f"The commit names direction `{direction[:80]}`, which isn't a valid direction id."
+        try:
+            text = self.repo.file(self.repo.base(rev), f"Directions/{direction}.md")
+        except DependencyError:
+            text = None
+        if text is None:
+            return (f"The commit names direction `{direction}`, but `Directions/{direction}.md` doesn't exist "
+                    "on the target branch.")
         return text
 
     def _arena_problem(self, change: dict, rev: str, commit_message: str, changed: list[str]) -> str | None:

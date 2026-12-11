@@ -1,9 +1,13 @@
 """Write a change to PhyslibFrontier with an AI agent, on your own computer.
 
     ./Writer/write list                    list the tasks
-    ./Writer/write goals                   list the goals (from the Core server)
+    ./Writer/write goals                   list the goals, open ones first (from the Core server)
+    ./Writer/write directions              list the directions
     ./Writer/write TASK                    work on a task, then upload the change for review
+    ./Writer/write goal                    work on an open goal, chosen at random
     ./Writer/write goal --goal ID          work on the goal in Goals/ID/Goal.md
+    ./Writer/write direction               apply a direction, chosen at random
+    ./Writer/write direction --direction ID  apply the direction in Directions/ID.md
 
 Options:
     --note TEXT     extra directions for the agent
@@ -15,8 +19,9 @@ reviewers' checks, and, if they pass and you agree, uploads the change with
 your Gerrit account. Run ./Writer/setup once first.
 
 Goals and directions come only from the repository: Goals/<id>/Goal.md and
-Directions/*.md. Every task gets the directions; the goal task also gets its
-goal. The writer never contacts PhyslibArena.
+Directions/*.md. A goal is open until it has Evidence/Solution.lean. Every
+task gets all the directions; the goal and direction tasks also get the one
+they work on. The writer never contacts PhyslibArena.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import random
 import re
 import sys
 import tempfile
@@ -51,7 +57,36 @@ def log(message: str) -> None:
     print(TERMINAL_CONTROL.sub("", message), flush=True)
 
 
-GOAL_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+ITEM_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+
+
+def goals_in(workspace: Workspace, rev: str) -> dict[str, tuple[str, bool]]:
+    """Every goal: its title, and whether it is solved (has Evidence/Solution.lean)."""
+    found = {}
+    for goal_id in workspace.committed_names(rev, "Goals"):
+        text = workspace.committed_file(rev, f"Goals/{goal_id}/Goal.md") if ITEM_ID.fullmatch(goal_id) else None
+        if text is not None:
+            solved = workspace.committed_file(rev, f"Goals/{goal_id}/Evidence/Solution.lean") is not None
+            found[goal_id] = (goal_title(text, goal_id), solved)
+    return found
+
+
+def directions_in(workspace: Workspace, rev: str) -> dict[str, str]:
+    """Every direction's text, by ID."""
+    found = {}
+    for name in workspace.committed_names(rev, "Directions"):
+        direction_id = name.removesuffix(".md")
+        if name.endswith(".md") and ITEM_ID.fullmatch(direction_id):
+            text = workspace.committed_file(rev, f"Directions/{name}")
+            if text is not None:
+                found[direction_id] = text
+    return found
+
+
+def choose(options: list[str], what: str) -> str:
+    if not options:
+        raise SystemExit(f"There is no {what} to work on.")
+    return random.choice(options)
 
 
 def goal_title(text: str, fallback: str) -> str:
@@ -93,7 +128,8 @@ def ci_report(results) -> tuple[bool, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("task")
-    parser.add_argument("--goal")
+    parser.add_argument("--goal", help="a goal's ID (default: an open goal at random)")
+    parser.add_argument("--direction", help="a direction's ID (default: one at random)")
     parser.add_argument("--note", default="")
     parser.add_argument("--no-upload", action="store_true")
     parser.add_argument("--yes", action="store_true")
@@ -110,24 +146,29 @@ def main() -> int:
             if task.get("made_by") != "arena":
                 log(f"{task_id:12} {task.get('name', '')}\n{'':12} {task.get('description', '')}\n")
         return 0
-    if args.task == "goals":
+    if args.task in ("goals", "directions"):
         with tempfile.TemporaryDirectory() as scratch:
             listing = Workspace(Path(scratch))
             rev = listing.reset(project_url, core["branch"])
-            for goal_id in listing.committed_names(rev, "Goals"):
-                text = listing.committed_file(rev, f"Goals/{goal_id}/Goal.md")
-                if text is not None:
-                    log(f"{goal_id}\n    {goal_title(text, goal_id)}")
+            if args.task == "goals":
+                found = goals_in(listing, rev)
+                for goal_id, (title, solved) in sorted(found.items(), key=lambda item: item[1][1]):
+                    log(f"{goal_id}{'  (solved)' if solved else ''}\n    {title}")
+                if not found:
+                    log("There are no goals yet.")
+            else:
+                for direction_id, text in directions_in(listing, rev).items():
+                    log(f"{direction_id}\n    {goal_title(text, direction_id)}")
         return 0
     if args.task not in tasks or tasks[args.task].get("made_by") == "arena":
         raise SystemExit(f"Unknown task `{args.task}`. See ./Writer/write list.")
     task = tasks[args.task]
-    needs_goal = any("<specific-goal>" in p for p in task.get("permissions", []))
-    if needs_goal and not args.goal:
-        raise SystemExit(f"Task `{args.task}` works on a goal: give --goal ID (see ./Writer/write goals).")
-    if args.goal and not GOAL_ID.fullmatch(args.goal):
-        raise SystemExit("A goal id is lowercase letters, digits and hyphens, as listed by ./Writer/write goals.")
-    may_change = lambda path: allowed(path, task.get("permissions", []), args.goal)  # noqa: E731
+    works_on = task.get("works_on")
+    for kind, value in (("goal", args.goal), ("direction", args.direction)):
+        if value and works_on != kind:
+            raise SystemExit(f"Task `{args.task}` doesn't work on a {kind}; leave out --{kind}.")
+        if value and not ITEM_ID.fullmatch(value):
+            raise SystemExit(f"A {kind} ID is lowercase letters, digits and hyphens, as listed by ./Writer/write {kind}s.")
 
     env = load_env()
     check_docker()
@@ -143,14 +184,24 @@ def main() -> int:
     workspace = Workspace(DATA)
     log(f"Fetching the latest {core['project']} from {core['url']}")
     base = workspace.reset(project_url, core["branch"])
-    goal = None
-    if needs_goal:
-        goal_text = workspace.committed_file(base, f"Goals/{args.goal}/Goal.md")
-        if goal_text is None:
-            raise SystemExit(f"There is no goal `{args.goal}` (no Goals/{args.goal}/Goal.md). See ./Writer/write goals.")
-        goal = (args.goal, goal_text)
-    directions = {name: text for name in workspace.committed_names(base, "Directions")
-                  if name.endswith(".md") and (text := workspace.committed_file(base, f"Directions/{name}")) is not None}
+    directions = directions_in(workspace, base)
+    goal = direction = None
+    if works_on == "goal":
+        found = goals_in(workspace, base)
+        goal_id = args.goal or choose([g for g, (_, solved) in found.items() if not solved], "open goal")
+        if goal_id not in found:
+            raise SystemExit(f"There is no goal `{goal_id}` (no Goals/{goal_id}/Goal.md). See ./Writer/write goals.")
+        goal = (goal_id, workspace.committed_file(base, f"Goals/{goal_id}/Goal.md"))
+        log(f"Working on goal `{goal_id}`: {found[goal_id][0]}")
+    elif works_on == "direction":
+        direction_id = args.direction or choose(list(directions), "direction")
+        if direction_id not in directions:
+            raise SystemExit(f"There is no direction `{direction_id}` (no Directions/{direction_id}.md). "
+                             "See ./Writer/write directions.")
+        direction = (direction_id, directions[direction_id])
+        log(f"Applying direction `{direction_id}`: {goal_title(direction[1], direction_id)}")
+    goal_id = goal[0] if goal else None
+    may_change = lambda path: allowed(path, task.get("permissions", []), goal_id)  # noqa: E731
 
     # 2. Dependencies, downloaded once per version, without the project's code present.
     sandbox = Sandbox(cfg, reviewer_cfg["dependencies"], workspace.root, DATA / "state")
@@ -171,7 +222,7 @@ def main() -> int:
     task_prompt = prompt_path.read_text() if prompt_path and prompt_path.is_file() else ""
     if task.get("prompt") and not task_prompt:
         log(f"Note: the task's prompt file {task['prompt']} doesn't exist; using its description only.")
-    system = system_prompt(args.task, task, task_prompt, goal, directions,
+    system = system_prompt(args.task, task, task_prompt, goal, direction, directions,
                            handbook.pages(reviewer_cfg["code_review"], DATA, log))
     ctx = Context(workspace=workspace, sandbox=sandbox, may_change=may_change, check=check,
                   can_update_dependencies=may_change("lake-manifest.json"),
@@ -202,8 +253,10 @@ def main() -> int:
         return 1
 
     message = f"{submission['title']}\n\n{submission['description']}\n\nTask: {args.task}"
-    if args.goal:
-        message += f"\nGoal: {args.goal}"
+    if goal:
+        message += f"\nGoal: {goal[0]}"
+    if direction:
+        message += f"\nDirection: {direction[0]}"
     log(f"\n{'=' * 72}\n{message}\n{'=' * 72}\nFiles:\n  " + "\n  ".join(files))
     if args.no_upload:
         log(f"\nNot uploaded (--no-upload). The change is in {workspace.root}.")

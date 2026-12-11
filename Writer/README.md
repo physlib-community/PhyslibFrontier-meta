@@ -27,12 +27,19 @@ The writer runs an AI agent on your own computer to make one change to PhyslibFr
 
 Options: `--note "..."` gives the agent extra directions, `--no-upload` stops before uploading, and `--yes` uploads without asking.
 
-To work on a goal, list the goals and pick one by its ID:
+To work on a goal or apply a direction, name one by its ID, or leave it out to have one chosen at random:
 
 ```sh
-./Writer/write goals
+./Writer/write goals                     # list the goals; open ones first
+./Writer/write goal                      # an open goal, chosen at random
 ./Writer/write goal --goal energy-levels-of-the-quantum-harmonic-oscillator
+
+./Writer/write directions                # list the directions
+./Writer/write direction                 # a direction, chosen at random
+./Writer/write direction --direction prefer-si-units
 ```
+
+A goal is open until it has `Evidence/Solution.lean`. The commit names what was worked on (`Goal: <id>` or `Direction: <id>`), and the reviewers check the change against it.
 
 Goals and directions come only from the repository on the Core server: `Goals/<id>/Goal.md` and `Directions/*.md`, added there when a maintainer approves them on PhyslibArena. The writer never contacts the Arena. For a goal, the agent may only change the library and the goal's evidence: `Goals/<id>/Evidence/Basic.md`, `Challenge.lean` and `Solution.lean`. It can never change the goal's `Goal.md`.
 

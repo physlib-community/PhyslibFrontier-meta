@@ -4,6 +4,9 @@
 # task allows. "<specific-goal>" is the id on the commit's "Goal: <id>" line,
 # and "<specific-direction>" the id on its "Direction: <id>" line.
 #
+# Tasks with `works_on` take one goal or one direction: the writer picks it
+# (--goal ID, --direction ID, or one at random) and the commit names it.
+#
 # Tasks with `made_by = "arena"` are made only by PhyslibArena's own Gerrit
 # account, when a maintainer approves a question or a direction there. The
 # writer can't run them, and the reviewers refuse them from anyone else.
@@ -25,6 +28,14 @@ name = "Make progress towards one goal"
 description = "Takes a goal from ./Goals/<id>/Goal.md and makes one step of progress on it: adding results to the library, stating the goal in Lean, proving it, or writing the evidence for physicists in ./Goals/<id>/Evidence/. The goal's own Goal.md is never changed."
 permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/Basic.md", "./Goals/<specific-goal>/Evidence/Challenge.lean", "./Goals/<specific-goal>/Evidence/Solution.lean"]
 prompt = "Tasks/Goal/Prompt.md"
+works_on = "goal"
+
+[writer-task.direction]
+name = "Apply one direction"
+description = "Takes a direction from ./Directions/<id>.md and brings the library in line with it: one coherent step that makes ./PhyslibFrontier follow that direction more closely. The direction itself is never changed."
+permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "docs/references.bib"]
+prompt = "Tasks/Direction/Prompt.md"
+works_on = "direction"
 
 [writer-task.attribution]
 name = "To help ensure that work done is properly attributed."
