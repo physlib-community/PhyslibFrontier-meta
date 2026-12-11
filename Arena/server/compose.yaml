@@ -38,6 +38,7 @@ services:
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-}
+      DEFAULT_SNI: ${DEFAULT_SNI:-}
     volumes:
       # The directory, not the file: git replaces files on update, and a
       # mounted single file would keep showing the old version.
