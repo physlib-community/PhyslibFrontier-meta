@@ -276,7 +276,7 @@ class Sandbox:
         try:
             run("docker", "image", "inspect", self.image)
         except subprocess.CalledProcessError:
-            raise SystemExit(f"The sandbox image {self.image} is missing. Run ./Reviewer/initial-setup.") from None
+            raise SystemExit(f"The sandbox image {self.image} is missing. Run ./Reviewer/server/setup.") from None
         run("docker", "volume", "create", self.elan)
         self._give_volume_to_runner(self.elan)
 

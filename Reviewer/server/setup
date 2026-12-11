@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Set up a PhyslibFrontier reviewer server.
+# Set up a PhyslibFrontier reviewer server, or re-apply it.
 #
-#   ./Reviewer/initial-setup                   production, against the Core server at frontier.physlib.io
-#   ./Reviewer/initial-setup --local           trial against a local Core server at http://localhost:8090
-#   ./Reviewer/initial-setup --replace SECRET  enter a new value for one secret:
-#                                              gerrit-http-password or anthropic-api-key
+#   ./Reviewer/server/setup                   production, against the Core server at frontier.physlib.io
+#   ./Reviewer/server/setup --local           trial against a local Core server at http://localhost:8090
+#   ./Reviewer/server/setup --replace SECRET  enter a new value for one secret:
+#                                             gerrit-http-password or anthropic-api-key
+#   ./Reviewer/server/setup --no-auto-update  don't install the automatic-update timer
 #
 # Asks for any setting or secret it doesn't have yet, then checks that each
-# one works. Secrets are kept one per file in Reviewer/secrets/
-# (Reviewer/secrets-local/ with --local), readable only by this user.
-# Then builds the sandbox and starts the reviewer, which runs until stopped.
-# Re-run it at any time to check the setup again, or after editing
-# reviewer.toml or the prompts.
+# one works. Secrets are kept one per file in Reviewer/server/.secrets/
+# (.secrets-local/ with --local), readable only by this user. Then builds
+# the sandbox and starts the reviewer, and installs a timer that applies new
+# commits on main every 5 minutes (see ./update). Safe to re-run at any time.
 # Needs Docker (with the compose plugin and gVisor), git and curl on the host.
 set -euo pipefail
 umask 077   # every file this script creates is readable only by this user
+# shellcheck source=lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
 
-REVIEWER_DIR="$(cd "$(dirname "$0")" && pwd)"
+REVIEWER_DIR="$PART_DIR"
 MODE=production
 REPLACE=""
+AUTO_UPDATE=yes
+FROM_UPDATE=no
 ANTHROPIC_VERSION=2026-10-21
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -27,15 +31,21 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --local) MODE=local ;;
     --replace) shift; REPLACE="${1:?--replace needs a secret name}" ;;
+    --no-auto-update) AUTO_UPDATE=no ;;
+    --from-update) FROM_UPDATE=yes; AUTO_UPDATE=no ;;   # used by ./update
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
   shift
 done
 
-say() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+if [ "$FROM_UPDATE" = yes ]; then
+  # Make it visible if applying this commit fails.
+  # shellcheck disable=SC2154  # rc is set inside the trap
+  trap 'rc=$?; [ $rc -eq 0 ] || record_update failed "applying $(git -C "$REPO_DIR" rev-parse --short HEAD) failed; see: journalctl -u $UNIT"' EXIT
+fi
 
 case "$REPLACE" in
   ""|gerrit-http-password|anthropic-api-key) ;;
@@ -52,7 +62,7 @@ command -v git >/dev/null || die "git is not installed."
 command -v curl >/dev/null || die "curl is not installed."
 
 # The sandbox runs untrusted code under gVisor (runtime: runsc in sandbox/compose.yaml).
-if docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+if grep -q '"runsc"' <<<"$(docker info --format '{{json .Runtimes}}')"; then
   echo "gVisor (runsc) is available."
 elif [ "$MODE" = production ]; then
   die "gVisor is not installed in Docker. The sandbox needs it to run untrusted code.
@@ -62,27 +72,31 @@ else
 fi
 
 if [ "$MODE" = production ]; then
-  ENV_FILE="$REVIEWER_DIR/.env"
-  SECRETS_DIR="$REVIEWER_DIR/secrets"
+  ENV_FILE="$SERVER_DIR/.env"
+  SECRETS_DIR="$SERVER_DIR/.secrets"
   DEFAULT_GERRIT_URL="https://frontier.physlib.io/"
 else
-  ENV_FILE="$REVIEWER_DIR/.env.local"
-  SECRETS_DIR="$REVIEWER_DIR/secrets-local"
+  ENV_FILE="$SERVER_DIR/.env.local"
+  SECRETS_DIR="$SERVER_DIR/.secrets-local"
   DEFAULT_GERRIT_URL="http://localhost:${LOCAL_HTTP_PORT:-8090}/"
 fi
+SETUP="./Reviewer/server/setup"
+[ "$MODE" = production ] || SETUP="$SETUP --local"
 
-# Refuse to store anything git would pick up, in case Reviewer/.gitignore was changed.
+# Refuse to store anything git would pick up, in case a .gitignore was changed.
 if git -C "$REVIEWER_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   for path in "$ENV_FILE" "$SECRETS_DIR/check"; do
     git -C "$REVIEWER_DIR" check-ignore -q "$path" \
-      || die "${path#"$REVIEWER_DIR"/} is not gitignored. Restore Reviewer/.gitignore before storing secrets."
+      || die "${path#"$REVIEWER_DIR"/} is not gitignored. Restore Reviewer/server/.gitignore before storing secrets."
   done
 fi
+mkdir -p "$STATE_DIR"
+take_lock
 
 # ---------------------------------------------------------------- settings
 
 ask() {  # ask PROMPT: read one line from the terminal
-  [ -t 0 ] || die "No terminal to ask for $1. Run this script interactively."
+  [ -t 0 ] || die "No terminal to ask for $1. Run $SETUP interactively."
   local value
   read -r -p "$1: " value
   printf '%s' "$value"
@@ -103,7 +117,7 @@ if [ -z "${GERRIT_USER:-}" ]; then
   GERRIT_USER="$(ask "Gerrit username of this reviewer's account")"
   [[ "$GERRIT_USER" =~ ^[A-Za-z0-9._@-]+$ ]] || die "'$GERRIT_USER' doesn't look like a Gerrit username."
   cat > "$ENV_FILE" <<EOF
-# Settings for ./Reviewer/initial-setup. Nothing here is secret: the
+# Settings for ./Reviewer/server/setup. Nothing here is secret: the
 # secrets are in $(basename "$SECRETS_DIR")/. This file is gitignored.
 GERRIT_URL=$GERRIT_URL
 GERRIT_USER=$GERRIT_USER
@@ -132,7 +146,7 @@ describe_secret() {
 store_secret() {  # store_secret NAME: read a value without echoing it, and write it to its file
   local name="$1" file value
   file="$(secret_file "$name")"
-  [ -t 0 ] || die "No terminal to ask for $name. Run this script interactively."
+  [ -t 0 ] || die "No terminal to ask for $name. Run $SETUP interactively."
   describe_secret "$name"
   read -r -s -p "  Paste it (it won't be shown): " value
   echo
@@ -175,7 +189,7 @@ case "$status" in
   200) echo "Signed in to $GERRIT_URL as $GERRIT_USER." ;;
   401|403) die "Gerrit rejected the username or HTTP password.
 Generate a new password at ${GERRIT_URL}settings/#HTTPCredentials, then run:
-  ./Reviewer/initial-setup$([ "$MODE" = local ] && echo " --local") --replace gerrit-http-password" ;;
+  $SETUP --replace gerrit-http-password" ;;
   *) die "Gerrit answered with HTTP $status." ;;
 esac
 
@@ -197,7 +211,7 @@ status="$( { printf 'header = %s\n' "$(curl_quote "x-api-key: $(cat "$(secret_fi
 case "$status" in
   200) echo "The API key works." ;;
   401|403) die "Anthropic rejected the API key. Run:
-  ./Reviewer/initial-setup$([ "$MODE" = local ] && echo " --local") --replace anthropic-api-key" ;;
+  $SETUP --replace anthropic-api-key" ;;
   *) warn "api.anthropic.com answered with HTTP $status. The key may still be fine; run this again later to check." ;;
 esac
 
@@ -207,7 +221,7 @@ if [ "$MODE" = production ]; then
   export COMPOSE_PROJECT_NAME=physlib-reviewer SANDBOX_RUNTIME=runsc
 else
   export COMPOSE_PROJECT_NAME=physlib-reviewer-local
-  if docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+  if grep -q '"runsc"' <<<"$(docker info --format '{{json .Runtimes}}')"; then
     export SANDBOX_RUNTIME=runsc
   else
     export SANDBOX_RUNTIME=runc
@@ -217,8 +231,24 @@ export GERRIT_USER SECRETS_DIR
 export SANDBOX_IMAGE="$COMPOSE_PROJECT_NAME-sandbox:latest"
 export HOST_CI_SCRIPTS="$REVIEWER_DIR/CI-scripts"
 # Inside the container, "localhost" is the container itself.
-export GERRIT_URL_FROM_CONTAINER="$(printf '%s' "$GERRIT_URL" | sed -E 's#://(localhost|127\.0\.0\.1)([:/])#://host.docker.internal\2#')"
+GERRIT_URL_FROM_CONTAINER="$(printf '%s' "$GERRIT_URL" | sed -E 's#://(localhost|127\.0\.0\.1)([:/])#://host.docker.internal\2#')"
+export GERRIT_URL_FROM_CONTAINER
 COMPOSE=(docker compose --project-directory "$REVIEWER_DIR" -f "$REVIEWER_DIR/compose.yaml")
+
+# An automatic update restarts the reviewer only when the new commit changed
+# something it uses, so a commit elsewhere doesn't interrupt a long build.
+DEPLOYED_FILE="$STATE_DIR/deployed-commit"
+NOW="$(git -C "$REPO_DIR" rev-parse HEAD)"
+PREVIOUS="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
+RUNNING="$("${COMPOSE[@]}" ps -q reviewer 2>/dev/null || true)"
+if [ "$FROM_UPDATE" = yes ] && [ -n "$PREVIOUS" ] && [ -n "$RUNNING" ] \
+   && git -C "$REPO_DIR" cat-file -e "$PREVIOUS^{commit}" 2>/dev/null \
+   && git -C "$REPO_DIR" diff --quiet "$PREVIOUS" "$NOW" -- Reviewer Writer/tasks.toml; then
+  say "Nothing the reviewer uses changed; it keeps running"
+  printf '%s\n' "$NOW" > "$DEPLOYED_FILE"
+  record_update ok "deployed (no reviewer changes)" deployed
+  exit 0
+fi
 
 say "Building the sandbox and the reviewer"
 "${COMPOSE[@]}" --profile build-only build sandbox
@@ -226,12 +256,19 @@ say "Building the sandbox and the reviewer"
 
 say "Starting the reviewer"
 "${COMPOSE[@]}" up -d --force-recreate reviewer
+printf '%s\n' "$NOW" > "$DEPLOYED_FILE"
+record_update ok "deployed" deployed
+if [ "$AUTO_UPDATE" = yes ] && [ "$MODE" = production ]; then
+  install_update_timer
+fi
 
-say "Reviewer is running ($MODE)"
-echo "Settings: ${ENV_FILE#"$REVIEWER_DIR"/} and reviewer.toml"
-echo "Secrets:  ${SECRETS_DIR#"$REVIEWER_DIR"/}/ (only this user can read them)"
-echo "Watch it: docker compose -p $COMPOSE_PROJECT_NAME logs -f reviewer"
-echo "Stop it:  docker compose -p $COMPOSE_PROJECT_NAME down"
-if [ "$IN_GROUP" = no ]; then
-  echo "Still to do: add $GERRIT_USER to Certified Reviewers on the Core server. Until then its votes are refused."
+if [ "$FROM_UPDATE" = no ]; then
+  say "Reviewer is running ($MODE)"
+  echo "Settings: ${ENV_FILE#"$REVIEWER_DIR"/} and reviewer.toml"
+  echo "Secrets:  ${SECRETS_DIR#"$REVIEWER_DIR"/}/ (only this user can read them)"
+  echo "Watch it: docker compose -p $COMPOSE_PROJECT_NAME logs -f reviewer"
+  echo "Stop it:  docker compose -p $COMPOSE_PROJECT_NAME down"
+  if [ "$IN_GROUP" = no ]; then
+    echo "Still to do: add $GERRIT_USER to Certified Reviewers on the Core server. Until then its votes are refused."
+  fi
 fi

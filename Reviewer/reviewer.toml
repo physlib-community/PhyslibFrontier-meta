@@ -3,7 +3,7 @@
 #
 # A server's own settings (the Gerrit address and account it uses) are in
 # Reviewer/.env, and its secrets are in Reviewer/secrets/. Both are written
-# by ./Reviewer/initial-setup. Re-run that script after editing this file
+# by ./Reviewer/server/setup. Re-run that script after editing this file
 # or the prompts, to restart the reviewer with them.
 
 [gerrit]
