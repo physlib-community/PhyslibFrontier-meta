@@ -1,8 +1,2 @@
-# Written by ./initial-setup. Never commit these.
-/.env
-/.env.local
-/secrets
-/secrets-local
-
 # Python bytecode.
 __pycache__/

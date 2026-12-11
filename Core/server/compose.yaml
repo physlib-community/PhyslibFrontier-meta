@@ -5,6 +5,12 @@ services:
   gerrit:
     ports:
       - "${SSH_PORT:-29418}:29418"   # git over SSH
+    # The Arena, when it runs on this machine, reaches Gerrit on the private
+    # physlib-front network as physlib-core-gerrit.
+    networks:
+      default:
+      front:
+        aliases: [physlib-core-gerrit]
 
   status:
     environment:

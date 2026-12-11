@@ -1,4 +1,15 @@
-
+# The tasks a change can be made for. A change names its task with a
+# "Task: <id>" line in its commit message. The writer runs these tasks, and
+# the reviewers enforce `permissions`: a change may only touch the files its
+# task allows. "<specific-goal>" is the id on the commit's "Goal: <id>" line,
+# and "<specific-direction>" the id on its "Direction: <id>" line.
+#
+# Tasks with `works_on` take one goal or one direction: the writer picks it
+# (--goal ID, --direction ID, or one at random) and the commit names it.
+#
+# Tasks with `made_by = "arena"` are made only by PhyslibArena's own Gerrit
+# account, when a maintainer approves a question or a direction there. The
+# writer can't run them, and the reviewers refuse them from anyone else.
 
 [writer-task.clean-up]
 name = "Clean up"
@@ -8,18 +19,38 @@ prompt = "Tasks/CleanUp/Prompt.md"
 
 [writer-task.bump]
 name = "Bump Physlib, Mathlib and Lean versions."
-description = "Bumps the code within ./PhyslibFrontier to run on more recent versions of Physlib, Mathlib and Lean; updating any formalizations that have been upstreamed." 
+description = "Bumps the code within ./PhyslibFrontier to run on more recent versions of Physlib, Mathlib and Lean; updating any formalizations that have been upstreamed."
 permissions = ["lakefile.toml", "lake-manifest.json", "lean-toolchain", "PhyslibFrontier.lean", "./PhyslibFrontier/*.lean"]
 prompt = "Tasks/Bump/Prompt.md"
 
 [writer-task.goal]
-name = "Make progress towards completing one goal from PhyslibArena"
-description = "Takes a goal from the PhyslibArena and makes progress towards completing that goal. Progress might be adding new results, cleaning up existing results, or helping write evidence in a human-freindly way. This reacts to goals and specific directions put on the goals."
-permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/*.md", "./Goals/<specific-goal>/Evidence/*.lean", "./Goals/<specific-goal>/ScratchPad/*.md"]
+name = "Make progress towards one goal"
+description = "Takes a goal from ./Goals/<id>/Goal.md and makes one step of progress on it: adding results to the library, stating the goal in Lean, proving it, or writing the evidence for physicists in ./Goals/<id>/Evidence/. The goal's own Goal.md is never changed."
+permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "./Goals/<specific-goal>/Evidence/Basic.md", "./Goals/<specific-goal>/Evidence/Challenge.lean", "./Goals/<specific-goal>/Evidence/Solution.lean"]
 prompt = "Tasks/Goal/Prompt.md"
+works_on = "goal"
+
+[writer-task.direction]
+name = "Apply one direction"
+description = "Takes a direction from ./Directions/<id>.md and brings the library in line with it: one coherent step that makes ./PhyslibFrontier follow that direction more closely. The direction itself is never changed."
+permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "docs/references.bib"]
+prompt = "Tasks/Direction/Prompt.md"
+works_on = "direction"
 
 [writer-task.attribution]
 name = "To help ensure that work done is properly attributed."
 description = "Helps find places within the project where attribution to the existing literature is bad, and could be improved."
 permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "docs/references.bib"]
 prompt = "Tasks/Attribution/Prompt.md"
+
+[writer-task.add-goal]
+name = "Add a goal approved on PhyslibArena"
+description = "Adds ./Goals/<id>/Goal.md: a physics question a maintainer approved on PhyslibArena."
+permissions = ["./Goals/<specific-goal>/Goal.md"]
+made_by = "arena"
+
+[writer-task.add-direction]
+name = "Add a direction approved on PhyslibArena"
+description = "Adds ./Directions/<id>.md: general guidance a maintainer approved on PhyslibArena."
+permissions = ["./Directions/<specific-direction>.md"]
+made_by = "arena"

@@ -1,6 +1,9 @@
 # The Arena website and API, as run on a server. Built by
 # Arena/server/compose.yaml with Arena/ as the build context.
 FROM python:3.12-slim
+# git reads the PhyslibFrontier repository from the Core server.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/ ./backend/
 COPY public/ ./public/

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Apply new commits from GitHub to this part's server. Run every 5 minutes by
+# the timer that ./setup installs; safe to run by hand too.
+#
+# This file is identical in Core/server/ and Arena/server/. Change both
+# copies together; a GitHub check fails if they differ.
+#
+# What it does:
+#   1. Fetches UPDATE_BRANCH (main) from origin.
+#   2. Stops, and records why, if the branch was rewritten (not a
+#      fast-forward) or this checkout has local edits. A person has to look
+#      at those; nothing is overwritten.
+#   3. Fast-forwards this checkout and runs ./setup with the new files.
+#      Setup only rebuilds and restarts what changed, and never touches the
+#      data volumes.
+set -euo pipefail
+# shellcheck source=lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
+
+check_tools
+load_env_file || die "$SERVER_DIR/.env is missing; run $SERVER_DIR/setup first."
+take_lock
+cd "$REPO_DIR"
+
+if ! git fetch --quiet origin "$UPDATE_BRANCH"; then
+  record_update failed "could not fetch $UPDATE_BRANCH from GitHub"
+  exit 1
+fi
+current="$(git rev-parse HEAD)"
+target="$(git rev-parse FETCH_HEAD)"
+
+if [ "$current" = "$target" ]; then
+  if [ "$(last_update_result)" = ok ]; then
+    record_update ok "up to date"
+    exit 0
+  fi
+  echo "No new commits, but the last update failed; applying again."
+else
+  if ! git merge-base --is-ancestor "$current" "$target"; then
+    record_update failed "$UPDATE_BRANCH was rewritten (not a fast-forward); not applied, a person needs to check"
+    echo "Refusing: $UPDATE_BRANCH at $target does not contain this server's $current." >&2
+    exit 1
+  fi
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    record_update failed "this server's checkout has local edits; not applied"
+    echo "Refusing: tracked files were edited on this server (git status)." >&2
+    exit 1
+  fi
+  echo "Updating $(git rev-parse --short "$current") -> $(git rev-parse --short "$target")"
+  git merge --quiet --ff-only "$target"
+fi
+
+# Run the new version of setup. It records success or failure itself.
+"$SERVER_DIR/setup" --from-update

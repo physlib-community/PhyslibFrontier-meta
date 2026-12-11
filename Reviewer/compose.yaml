@@ -1,9 +1,9 @@
-# The reviewer server. Don't run this file directly; use ./Reviewer/initial-setup,
+# The reviewer server. Don't run this file directly; use ./Reviewer/server/setup,
 # which sets the variables below.
 
 services:
   reviewer:
-    build: server
+    build: app
     restart: unless-stopped
     init: true
     environment:

@@ -1,5 +1,5 @@
-# Core/server and Arena/server each carry their own copy of the shared
-# server plumbing, so each part's folder works on its own. This check makes
+# Core/server, Arena/server and Reviewer/server each carry their own copy
+# of the shared server plumbing, so each part's folder works on its own. This check makes
 # sure the copies stay identical and every script is valid shell.
 name: Server scripts
 
@@ -13,11 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Shared files are identical in Core/server and Arena/server
+      - name: Shared files are identical in every part's server folder
         run: |
-          for file in lib/common.sh update compose.ports.yaml; do
-            if ! cmp -s "Core/server/$file" "Arena/server/$file"; then
-              echo "::error file=Arena/server/$file::Core/server/$file and Arena/server/$file differ. Change both copies together."
+          for copy in Arena/server/lib/common.sh Arena/server/update Arena/server/compose.ports.yaml \
+                      Reviewer/server/lib/common.sh Reviewer/server/update; do
+            original="Core/server/${copy#*/server/}"
+            if ! cmp -s "$original" "$copy"; then
+              echo "::error file=$copy::$original and $copy differ. Change every copy together."
               exit 1
             fi
           done
@@ -25,4 +27,4 @@ jobs:
         run: |
           shellcheck -x -S warning Core/server/setup Core/server/update Core/server/lib/common.sh \
             Arena/server/setup Arena/server/update Arena/server/lib/common.sh Arena/server/entrypoint.sh \
-            Core/initial-setup
+            Reviewer/server/setup Reviewer/server/update Reviewer/server/lib/common.sh Core/initial-setup

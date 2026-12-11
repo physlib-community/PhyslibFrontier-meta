@@ -64,6 +64,18 @@ class Workspace:
         self.git("clean", "-q", "-ffd")
         return self.git("rev-parse", "HEAD").strip()
 
+    def committed_file(self, rev: str, path: str) -> str | None:
+        """A regular file's text as committed at rev, or None. Read through git, so no link is followed."""
+        entry = self.git("ls-tree", rev, "--", path).split()
+        if len(entry) < 2 or entry[1] != "blob" or entry[0] not in ("100644", "100755"):
+            return None
+        return self.git("show", f"{rev}:{path}")
+
+    def committed_names(self, rev: str, folder: str) -> list[str]:
+        """The names directly inside a committed folder, sorted."""
+        listing = self.git("ls-tree", "--name-only", rev, "--", folder.rstrip("/") + "/")
+        return sorted(line.rsplit("/", 1)[-1] for line in listing.splitlines() if line)
+
     # ------------------------------------------------------------ paths
 
     def path(self, relative: str) -> Path:

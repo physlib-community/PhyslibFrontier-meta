@@ -35,13 +35,20 @@ The Arena's own code is in [`../backend`](../backend) and [`../public`](../publi
    cd physlib-arena
    ./Arena/server/setup
    ```
-2. **Fill in `Arena/server/.env`.** Every setting is explained in the file:
-   - `ARENA_URL`: the Arena's address.
-   - `ARENA_MODE=read-only` (anyone can browse, nobody can change anything) or `sign-in` (people sign in with GitHub to suggest, vote and discuss). For `sign-in`, also set the OAuth app's ID and secret.
+2. **Create the Arena's Gerrit account** on the Core server. Approved submissions are added to the repository as changes from this account. On the Core's machine, run:
+   ```sh
+   ./Core/server/setup --create-account physlib-arena
+   ```
+   It prints an HTTP password once. You'll put it in the settings file next.
+3. **Fill in `Arena/server/.env`.** Every setting is explained in the file:
+   - `ARENA_URL`: the Arena's address. `CORE_URL`: the Core's address.
+   - `ARENA_MODE`: `read-only` (anyone can browse the goals and directions, nobody can submit) or `sign-in` (people sign in with GitHub to submit). For `sign-in`, also set the OAuth app's ID and secret.
+   - `ARENA_MAINTAINERS`: the GitHub logins who approve or reject submissions.
+   - `ARENA_GERRIT_HTTP_PASSWORD`: the password from step 2.
 
    Only your user can read the file, and git ignores it.
-3. **Run setup again:** `./Arena/server/setup`. It finishes by installing the `physlib-arena-update` timer, and asks for your password (sudo) to do that.
-4. **Point an uptime monitor**, such as UptimeRobot, at `https://arena.physlib.io/healthz`. The Core's status page also shows the Arena when the Core's `ARENA_URL` is set.
+4. **Run setup again:** `./Arena/server/setup`. It finishes by installing the `physlib-arena-update` timer, and asks for your password (sudo) to do that.
+5. **Point an uptime monitor**, such as UptimeRobot, at `https://arena.physlib.io/healthz`. The Core's status page also shows the Arena when the Core's `ARENA_URL` is set.
 
 ## Sharing a machine with the Core
 
@@ -52,7 +59,7 @@ Clone the repository a second time, in its own folder, and set up the Core from 
 | `.env` | `HTTPS_FRONT=this` and `OTHER_PART_URL=<the other part's address>` | `HTTPS_FRONT=other` |
 | Its Caddy | gets certificates for both addresses | serves plain HTTP on the private `physlib-front` Docker network |
 
-The two can be set up in either order. Each part still updates itself from its own clone.
+The two can be set up in either order. Each part still updates itself from its own clone. Also set `CORE_API_URL=http://physlib-core-gerrit:8080/` in the Arena's `.env`, so the Arena reaches Gerrit directly over the private network.
 
 ## Automatic updates
 
@@ -60,7 +67,7 @@ Every 5 minutes, `update` looks for new commits on `main` (`UPDATE_BRANCH` in `.
 
 1. **Fast-forward only.** If `main` was rewritten (force-pushed) or someone edited files on the server, it stops and changes nothing. Fix the cause, then run `./Arena/server/update` or wait for the next run.
 2. **Applies the commit** by running `setup`. That rebuilds the Arena only if its code changed, and reloads Caddy without dropping connections.
-3. **Never deletes data.** Goals, votes, sign-ins and the certificates live in Docker volumes named `physlib-arena_*`. Nothing here removes a volume. If applying a commit fails, the old containers keep running.
+3. **Never deletes data.** Submissions, sign-ins and the certificates live in Docker volumes named `physlib-arena_*`. Nothing here removes a volume. If applying a commit fails, the old containers keep running.
 
 Each run's result is published at `https://arena.physlib.io/server/update.json`, which the Core's status page reads.
 
@@ -83,7 +90,7 @@ Things to know:
 ## How it's kept safe
 
 - **Public mode only.** The Arena runs read-only or with GitHub sign-in, never in its local preview mode, which lets anyone write. It refuses to listen beyond the machine without one of those two modes.
-- **Secrets as files.** The OAuth ID and secret and the GitHub token go from `Arena/server/.env` into `Arena/server/.secrets/` (a directory only your user can open), and are mounted read-only into the container. They are never environment variables, so `docker inspect` doesn't show them.
+- **Secrets as files.** The OAuth ID and secret and the Arena's Gerrit password go from `Arena/server/.env` into `Arena/server/.secrets/` (a directory only your user can open), and are mounted read-only into the container. They are never environment variables, so `docker inspect` doesn't show them.
 - **A locked-down container.** It runs as an unprivileged user, on a read-only filesystem, with no Linux capabilities.
 - **Browser protections.** Caddy adds a Content Security Policy (scripts only from the Arena itself), HSTS and frame blocking, and drops clients that send requests too slowly.
 
@@ -91,4 +98,4 @@ Anyone in the `docker` group can read every volume, so they effectively have roo
 
 ## Back up
 
-All of the Arena's data is in the `physlib-arena_arena-data` volume. Back it up off the machine. With sign-in, it holds people's short-lived GitHub tokens, so keep any copy private.
+All of the Arena's own data is in the `physlib-arena_arena-data` volume: the holding area (submissions and decisions) and sign-in sessions. Back it up off the machine, and keep any copy private. Approved goals and directions are in the repository on the Core, not here.

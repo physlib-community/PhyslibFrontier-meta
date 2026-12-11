@@ -1,0 +1,57 @@
+# Running a reviewer server
+
+This folder runs a reviewer server: the reviewer program in [`../app`](../app) and its sandbox, with automatic updates from this repository's `main` branch. How a review works is described in [`Reviewer/README.md`](../README.md).
+
+| File | What it is | Edit it to |
+| --- | --- | --- |
+| [`setup`](setup) | Sets up the reviewer, checks its account and API key, starts it, and installs the update timer. | change how a reviewer is installed |
+| [`update`](update), [`lib/common.sh`](lib/common.sh) | Applies new commits; run by the timer. Identical copies live in [`Core/server`](../../Core/server) and [`Arena/server`](../../Arena/server); a GitHub check fails if they differ. | change every copy together |
+
+## Set it up
+
+You need a Linux host with Docker (including `docker compose`), [gVisor](https://gvisor.dev/docs/user_guide/install/) registered as the Docker runtime `runsc`, git and curl.
+
+1. **Get the reviewer's Gerrit account.** Ask a Core administrator to run `./Core/server/setup --create-reviewer-account <name>` on the Core's server. It creates the account, adds it to `Certified Reviewers`, and prints its HTTP password once. Its password can vote and merge, so keep it private.
+2. **Get an Anthropic API key** for the AI reviews. Put it in a workspace with a spend limit.
+3. **Clone this repository** on the host and run the script. It asks for the account's username, its HTTP password and the API key, and checks that each one works. Then it builds the sandbox and starts the reviewer:
+   ```sh
+   git clone https://github.com/physlib-community/PhyslibFrontier-meta.git
+   cd PhyslibFrontier-meta
+   ./Reviewer/server/setup
+   ```
+4. **Check the account is certified.** The script reports whether the account is in `Certified Reviewers`. Until it is, its votes are refused.
+
+The script finishes by installing the `physlib-reviewer-update` timer, and asks for your password (sudo) to do that.
+
+The reviewer won't start until both prompts (`Code-Review/Prompt.md` and `Security-Checks/Prompt.md`) have instructions in them. Watch it with `docker compose -p physlib-reviewer logs -f reviewer`.
+
+Re-run the script at any time to check the setup again, or to restart the reviewer after editing `reviewer.toml` or the prompts. To change a secret, run `./Reviewer/server/setup --replace gerrit-http-password` or `--replace anthropic-api-key`.
+
+To try it against a local Core server (`./Core/initial-setup --local`), run `./Reviewer/server/setup --local`. It keeps its settings and secrets separate from production, and doesn't install the update timer. It works without gVisor, but then the sandbox is an ordinary container.
+
+## Automatic updates
+
+Every 5 minutes, `update` looks for new commits on `main` (`UPDATE_BRANCH` in `.env`), the same way the Core and the Arena do:
+
+1. **Fast-forward only.** If `main` was rewritten (force-pushed) or someone edited files on the server, it stops and changes nothing. Fix the cause, then run `./Reviewer/server/update` or wait for the next run.
+2. **Restarts only when needed.** It rebuilds and restarts the reviewer only when the new commit changed something the reviewer uses: anything in `Reviewer/` (its code, settings, prompts, handbook pages and CI scripts) or `Writer/tasks.toml`. Other commits don't interrupt a review in progress.
+3. **Picks up where it stopped.** A restart can interrupt a review. That patch set isn't marked as reviewed, so the new version reviews it again from the start.
+4. **Keeps what it knows.** What it has reviewed, its logs and its downloads live in Docker volumes named `physlib-reviewer_*`, which nothing here removes.
+
+Things to know:
+
+- **Updates run with full control of this server**, including its API key. Anyone who can merge to `main` on GitHub can change what runs here. Protect `main`: require pull requests and reviews, and block force pushes.
+- **Updates never ask for anything.** If a commit needs a new setting or secret, the update fails, says why in the logs, and the old version keeps running until you run `./Reviewer/server/setup` by hand.
+- **Logs:** `journalctl -u physlib-reviewer-update`.
+- **Pause updates:** `sudo systemctl stop physlib-reviewer-update.timer`. Use `start` to resume.
+
+## How the secrets are kept
+
+- **One file per secret** in `Reviewer/server/.secrets/`. The folder can only be opened by the user who ran the script, and each file can only be read by that user. Settings that aren't secret, such as the Gerrit username, go in `Reviewer/server/.env`.
+- **Never committed.** Both are gitignored, and the script refuses to store anything if that ever stops being true.
+- **Never typed where they're kept.** The script reads each secret without showing it, so it isn't left in the shell history or on screen.
+- **Never on a command line or in an environment variable.** The script hands secrets to curl on its standard input, so they don't show up in `ps`. The reviewer gets them as files in `/run/secrets`, mounted into its container only.
+- **Never in the sandbox.** The sandbox gets no secrets, no network and only the change's code. The AI reviewers get the change as text and no tools, so a change that tries to talk the AI into revealing a key has nothing to reach.
+- **Never read through the change's files.** The reviewer reads the change only through git, never from the unpacked files, so a change can't use a symlink to make the reviewer read a secret. It refuses to unpack a change with a link that points outside the project.
+
+The reviewer container can start containers, which makes it as powerful as root on the host. That's why it never runs a change's code itself.

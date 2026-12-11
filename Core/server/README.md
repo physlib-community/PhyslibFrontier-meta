@@ -46,7 +46,12 @@ What the Core does once it's running is described in [`Core/README.md`](../READM
    ```sh
    ./Core/server/setup --grant-admin <your-gerrit-username>
    ```
-6. **Add the reviewer servers' accounts** to the `Certified Reviewers` group in Gerrit (Browse → Groups).
+6. **Create the accounts programs use.** Each command prints the account's HTTP password once; give it to whoever runs that program, privately:
+   ```sh
+   ./Core/server/setup --create-account physlib-arena          # the Arena, to add approved goals and directions
+   ./Core/server/setup --create-reviewer-account reviewer-1    # a reviewer server; added to Certified Reviewers
+   ```
+   Running a command again for the same account gives it a new password, and the old one stops working.
 7. **Point an uptime monitor**, such as UptimeRobot, at `https://frontier.physlib.io/status/health`. It returns 200 when everything is fine and 503 when something needs attention.
 
 ## Sharing a machine with the Arena
@@ -85,6 +90,7 @@ Things to know:
 | Apply a change to `Core/server/.env` | `./Core/server/setup` |
 | See what's running | `docker compose -p physlib-core ps` |
 | Read a service's logs | `docker compose -p physlib-core logs gerrit` (or `status`, `caddy`) |
+| Create an account for a program, or replace its password | `./Core/server/setup --create-account NAME` (or `--create-reviewer-account NAME`) |
 
 `docker compose -p physlib-core down` stops the Core and keeps all data. Never add `-v`: that deletes the data volumes.
 

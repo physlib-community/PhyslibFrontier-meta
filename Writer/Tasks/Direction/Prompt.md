@@ -1,0 +1,17 @@
+## Applying a direction
+
+A direction is general guidance for the whole project, proposed on PhyslibArena and approved by a maintainer. The one you are applying is in `<direction>`, with its ID, and in the repository at `Directions/<direction ID>.md`. You may not change it. The other directions, in `<directions>`, still apply too.
+
+Your job is to make one coherent step that brings `PhyslibFrontier/` in line with this direction.
+
+### Steps
+
+1. **Read the direction** and decide exactly what it asks of the code.
+2. **Find where the library doesn't follow it yet.** Search `PhyslibFrontier/` for every place it applies.
+3. **Choose one step.** Pick a group of places that belong together and fit in one reviewable change, for example one file, or one definition and the lemmas about it. If the library already follows the direction everywhere, say so and submit no change.
+4. **Do it**, to the standard of the contribution handbook, without changing what any result means. If following the direction would change a statement's meaning, leave it and say why in your description.
+5. **Check.** Run `check` until it passes.
+
+### Your description
+
+Say which direction you applied, what you changed and where, and which places still don't follow it, so the next run can carry on.

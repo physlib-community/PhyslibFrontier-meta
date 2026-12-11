@@ -3,6 +3,8 @@
     configure.py setup               bootstrap or update the server
     configure.py install-plugins     only install the pinned OAuth plugin (before a Gerrit upgrade)
     configure.py grant-admin NAME    add a signed-in user to Administrators
+    configure.py create-account NAME           a service account (e.g. the Arena's), with an HTTP password
+    configure.py create-reviewer-account NAME  the same, in Certified Reviewers (a reviewer server's)
 
 `setup` exits with code 3 instead of 0 when it changed files Gerrit only
 reads at startup, so the caller knows to restart Gerrit.
@@ -475,6 +477,32 @@ def grant_admin(username: str) -> None:
     log(f"added {account.get('name', username)} (account {account['_account_id']}) to Administrators")
 
 
+def create_account(username: str, groups: list[str]) -> None:
+    """A service account for a program (the Arena, a reviewer server), with a new HTTP password.
+
+    The password is printed once. Running this again for the same account
+    replaces the password, so the old one stops working.
+    """
+    if not re.fullmatch(r"[a-z][a-z0-9-]{2,39}", username):
+        fail("an account name is 3-40 lowercase letters, digits or hyphens, starting with a letter")
+    wait_for_gerrit()
+    api = admin_login()
+    quoted = urllib.parse.quote(username, safe="")
+    password = secrets.token_urlsafe(32)
+    account = api.call("GET", f"/accounts/{quoted}", missing_ok=True)
+    if account is None:
+        account = api.call("PUT", f"/accounts/{quoted}", {"name": username, "http_password": password,
+                                                           "groups": ["Service Users"]})
+        log(f"created the service account {username}")
+    else:
+        api.call("PUT", f"/accounts/{quoted}/password.http", {"http_password": password})
+        log(f"gave {username} a new HTTP password; the old one no longer works")
+    for group in groups:
+        api.call("PUT", f"/groups/{urllib.parse.quote(group, safe='')}/members/{account['_account_id']}", {})
+        log(f"added {username} to {group}")
+    print(f"\nHTTP password for {username} (shown only once; keep it private):\n\n    {password}\n", flush=True)
+
+
 def main() -> None:
     command = sys.argv[1:] or ["setup"]
     if command == ["setup"]:
@@ -484,6 +512,10 @@ def main() -> None:
             install_oauth_plugin()
     elif len(command) == 2 and command[0] == "grant-admin":
         grant_admin(command[1])
+    elif len(command) == 2 and command[0] == "create-account":
+        create_account(command[1], [])
+    elif len(command) == 2 and command[0] == "create-reviewer-account":
+        create_account(command[1], ["Certified Reviewers"])
     else:
         fail(f"unknown command: {' '.join(command)}")
 

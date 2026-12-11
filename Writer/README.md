@@ -20,18 +20,28 @@ The writer runs an AI agent on your own computer to make one change to PhyslibFr
 
 1. **Fetches the latest code** from the Core server into `Writer/.data/workspace`, replacing whatever the last run left there.
 2. **Downloads the toolchain and dependencies**, and builds Physlib, once for each version. This step has network access, so it only ever sees `lean-toolchain`, `lakefile.toml` and `lake-manifest.json`, and only when they name sources the reviewers allow.
-3. **Runs the agent.** It gets the task, the contribution handbook pages the code review will check it against, and, for a goal, the goal's description. It reads and edits files, runs commands such as `lake build`, and runs the reviewers' CI with its `check` tool until everything passes. Then it submits a title and description.
+3. **Runs the agent.** It gets the task, the contribution handbook pages the code review will check it against, the project's general directions from `Directions/`, and, for a goal, the goal from `Goals/<id>/Goal.md`. It reads and edits files, runs commands such as `lake build`, and runs the reviewers' CI with its `check` tool until everything passes. Then it submits a title and description.
 4. **Keeps only the files the task may change.** Anything else the agent changed is left out, and the writer tells you.
 5. **Runs the reviewers' CI one last time**: the build, with no warnings allowed, and every script in [`Reviewer/CI-scripts`](../Reviewer/CI-scripts). If anything fails, nothing is uploaded.
 6. **Shows you the commit and asks before uploading.** The commit message ends with `Task: <id>` (and `Goal: <id>` for a goal), which the reviewers use to find the task, and a `Change-Id` for Gerrit. It's uploaded to `refs/for/main`, and the writer prints the link to the change.
 
 Options: `--note "..."` gives the agent extra directions, `--no-upload` stops before uploading, and `--yes` uploads without asking.
 
-For a PhyslibArena goal, give its ID and a file with its description:
+To work on a goal or apply a direction, name one by its ID, or leave it out to have one chosen at random:
 
 ```sh
-./Writer/write goal --goal g42 --goal-file goal-42.md
+./Writer/write goals                     # list the goals; open ones first
+./Writer/write goal                      # an open goal, chosen at random
+./Writer/write goal --goal energy-levels-of-the-quantum-harmonic-oscillator
+
+./Writer/write directions                # list the directions
+./Writer/write direction                 # a direction, chosen at random
+./Writer/write direction --direction prefer-si-units
 ```
+
+A goal is open until it has `Evidence/Solution.lean`. The commit names what was worked on (`Goal: <id>` or `Direction: <id>`), and the reviewers check the change against it.
+
+Goals and directions come only from the repository on the Core server: `Goals/<id>/Goal.md` and `Directions/*.md`, added there when a maintainer approves them on PhyslibArena. The writer never contacts the Arena. For a goal, the agent may only change the library and the goal's evidence: `Goals/<id>/Evidence/Basic.md`, `Challenge.lean` and `Solution.lean`. It can never change the goal's `Goal.md`.
 
 ## How your computer is protected
 

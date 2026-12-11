@@ -5,8 +5,8 @@ A reviewer server watches the Core server for changes, reviews each new patch se
 | File | What it is |
 | --- | --- |
 | [`reviewer.toml`](reviewer.toml) | Settings shared by every reviewer server: votes, sandbox limits, allowed dependency sources, the AI model. |
-| [`initial-setup`](initial-setup) | Sets up a reviewer server, checks its secrets, and starts it. |
-| [`server/`](server) | The reviewer program: finds changes, runs CI, asks the AI, votes. |
+| [`app/`](app) | The reviewer program: finds changes, runs CI, asks the AI, votes. |
+| [`server/`](server) | Runs a reviewer server and keeps it updated from `main`. See [`server/README.md`](server/README.md). |
 | [`sandbox/`](sandbox) | The image that builds and tests changes. |
 | [`CI-scripts/`](CI-scripts) | Extra CI checks. Every executable file here runs after the build. |
 | [`Code-Review/Prompt.md`](Code-Review/Prompt.md) | Instructions for the AI code review. |
@@ -91,6 +91,10 @@ Every `poll_seconds`, the reviewer asks Gerrit for open changes on `main` that a
    Any −1, from any reviewer server, blocks the change until a new patch set is uploaded. The vote values are set in `reviewer.toml`. If the AI declines to review, or the change is too large for it, that label gets no vote, and the message says a person needs to look.
 5. **Submit.** If the votes now allow the change to merge, the reviewer submits it.
 
+**Goals and directions.** A change for the `goal` task must name its goal with a `Goal: <id>` line, and a change for the `direction` task its direction with a `Direction: <id>` line; otherwise it gets Verified −1. The reviewer reads that goal or direction from `Goals/<id>/Goal.md` or `Directions/<id>.md` in the repository, as it is on `main` where the change starts, never from the change itself, so a change can't rewrite what it is judged against. The code review checks the change against it, with the handbook pages [`Statement.md`](Code-Review/handbook/Statement.md) for goals and [`Direction.md`](Code-Review/handbook/Direction.md) for directions. The reviewer never contacts PhyslibArena.
+
+**Changes from PhyslibArena.** When a maintainer approves a question or a direction on PhyslibArena, the Arena opens a change adding `Goals/<id>/Goal.md` or `Directions/<id>.md`, for the task `add-goal` or `add-direction`. The reviewer accepts those tasks only from the Arena's Gerrit account (`[arena] account` in `reviewer.toml`), only when they add exactly one Markdown file that starts with a `# Title` line, and only when the commit names the approving maintainer (`Approved-by:`). It runs the security check, then votes Verified +1 and Code-Review +1 without a build or code review: the maintainer's approval is the human review.
+
 If a review crashes, for example because the network fails, the reviewer tries again on the next pass. After `max_attempts` it gives up and says so on the change. It also stops starting AI reviews once it reaches `max_reviews_per_day`, so a flood of changes can't use up the API key.
 
 Everything the reviewer remembers is in the `physlib-reviewer_data` Docker volume: what it has reviewed, the full CI logs of each review in `logs/`, and the security review's reasons for blocking.
@@ -99,33 +103,6 @@ Everything the reviewer remembers is in the `physlib-reviewer_data` Docker volum
 
 See [`CI-scripts/README.md`](CI-scripts/README.md) for what each script checks and how to write a new one.
 
-## Set up a reviewer server
+## Run a reviewer server
 
-You need a Linux host with Docker (including `docker compose`), [gVisor](https://gvisor.dev/docs/user_guide/install/) registered as the Docker runtime `runsc`, git and curl.
-
-1. **Create the reviewer's Gerrit account.** Sign in to the Core server with a GitHub account kept for this reviewer, not your personal one. Its password can vote and merge. Then go to Settings → HTTP Credentials and generate a password.
-2. **Get an Anthropic API key** for the AI reviews. Put it in a workspace with a spend limit.
-3. **Clone this repository** on the host and run the script. It asks for the account's username, its HTTP password and the API key, and checks that each one works. Then it builds the sandbox and starts the reviewer:
-   ```sh
-   git clone https://github.com/physlib-community/PhyslibFrontier-meta.git
-   cd PhyslibFrontier-meta
-   ./Reviewer/initial-setup
-   ```
-4. **Ask a Core administrator** to add the account to the `Certified Reviewers` group. Until then its votes are refused. Re-run the script to confirm: it reports whether the account is in the group.
-
-The reviewer won't start until both prompts (`Code-Review/Prompt.md` and `Security-Checks/Prompt.md`) have instructions in them. Watch it with `docker compose -p physlib-reviewer logs -f reviewer`.
-
-Re-run the script at any time to check the setup again, or to restart the reviewer after editing `reviewer.toml` or the prompts. To change a secret, run `./Reviewer/initial-setup --replace gerrit-http-password` or `--replace anthropic-api-key`.
-
-To try it against a local Core server (`./Core/initial-setup --local`), run `./Reviewer/initial-setup --local`. It keeps its settings and secrets separate from production. It works without gVisor, but then the sandbox is an ordinary container.
-
-## How the secrets are kept
-
-- **One file per secret** in `Reviewer/secrets/`. The folder can only be opened by the user who ran the script, and each file can only be read by that user. Settings that aren't secret, such as the Gerrit username, go in `Reviewer/.env`.
-- **Never committed.** Both are gitignored, and the script refuses to store anything if that ever stops being true.
-- **Never typed where they're kept.** The script reads each secret without showing it, so it isn't left in the shell history or on screen.
-- **Never on a command line or in an environment variable.** The script hands secrets to curl on its standard input, so they don't show up in `ps`. The reviewer gets them as files in `/run/secrets`, mounted into its container only.
-- **Never in the sandbox.** The sandbox gets no secrets, no network and only the change's code. The AI reviewers get the change as text and no tools, so a change that tries to talk the AI into revealing a key has nothing to reach.
-- **Never read through the change's files.** The reviewer reads the change only through git, never from the unpacked files, so a change can't use a symlink to make the reviewer read a secret. It refuses to unpack a change with a link that points outside the project.
-
-The reviewer container can start containers, which makes it as powerful as root on the host. That's why it never runs a change's code itself.
+[`server/README.md`](server/README.md) explains how to set one up. Once it's running, it updates itself from this repository's `main` branch, so every reviewer server runs the same code with the same settings.

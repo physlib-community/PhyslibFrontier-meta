@@ -6,7 +6,6 @@
 **/*.db*
 **/.env*
 **/node_modules
-vendor-globe
 vendor-navbar
 *.md
 # Never send server secrets or state to the image build.

@@ -27,12 +27,13 @@ The project has four parts. Each has its own README with more detail. The table 
 | | [`Code-Review/handbook/`](Reviewer/Code-Review/handbook) | If you have a softer rule, one that needs judgement rather than a script, that applies to PhyslibFrontier. A page here with the same name as a Physlib handbook page replaces it. If the rule applies to Physlib more generally, add it to [Physlib's contribution handbook](https://github.com/leanprover-community/physlib/tree/master/docs/ContributionHandbook) instead, which the code review also uses. |
 | | [`Security-Checks/Prompt.md`](Reviewer/Security-Checks/Prompt.md) | If you've spotted a way a change could harm a machine that builds it, mislead the reviewers, or make an unproved result look proved, which the security check should block. |
 | | [`reviewer.toml`](Reviewer/reviewer.toml) | If you want to change settings every reviewer server shares: vote values, sandbox limits, allowed dependency sources, the AI model, or review limits. |
-| | [`server/`](Reviewer/server), [`sandbox/`](Reviewer/sandbox) | If you want to change how the reviewer itself works: finding changes, running CI, calling the AI, voting, or the sandbox that builds changes. |
+| | [`app/`](Reviewer/app), [`sandbox/`](Reviewer/sandbox) | If you want to change how the reviewer itself works: finding changes, running CI, calling the AI, voting, or the sandbox that builds changes. |
+| | [`server/`](Reviewer/server) | If you want to change how a reviewer server is installed, updated or secured. [`Reviewer/server/README.md`](Reviewer/server/README.md) has the instructions for running one. |
 | **[Writer](Writer)**: the AI agent you run on your own computer to make a change | [`tasks.toml`](Writer/tasks.toml) | If you want to propose a new kind of task for the writer, or change which files a task may edit. |
-| | [`Tasks/<task>/Prompt.md`](Writer/Tasks) | If you want to improve the instructions the agent gets for one task, for example [`Goal`](Writer/Tasks/Goal/Prompt.md) for working on PhyslibArena goals. |
+| | [`Tasks/<task>/Prompt.md`](Writer/Tasks) | If you want to improve the instructions the agent gets for one task, for example [`Goal`](Writer/Tasks/Goal/Prompt.md) for working on a goal. |
 | | [`writer/`](Writer/writer), [`writer.toml`](Writer/writer.toml) | If you want to change the agent itself: its tools, model, sandbox, or how it checks and uploads a change. |
-| **[Arena](Arena)**: the PhyslibArena website, where physics questions are suggested, approved and voted on | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
-| | [`backend/`](Arena/backend) | If you want to change how goals, votes, sign-ins and claims are stored, or what the Arena's API offers. |
+| **[Arena](Arena)**: the PhyslibArena website, where people submit questions and directions for a maintainer to approve | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
+| | [`backend/`](Arena/backend) | If you want to change how submissions are handled, approved and added to the repository, or how sign-in works. |
 | | [`server/`](Arena/server) | If you want to change how the Arena is installed on a server, updated or secured. [`Arena/server/README.md`](Arena/server/README.md) has the instructions for running it. |
 
 
@@ -41,22 +42,20 @@ The project has four parts. Each has its own README with more detail. The table 
 
 ```mermaid
 flowchart TB
-  askers([People with physics questions])
-  voters([Voters])
+  askers([People with questions or directions])
   donors([Donors])
   providers([AI providers])
 
   subgraph arena["PhyslibArena server"]
-    question["Suggested question<br/>is it valid physics?"]
-    arenaReviewer["Arena reviewer<br/>approves questions"]
-    goals["PhyslibArena database<br/>approved goals and votes"]
+    question["Holding area<br/>submitted questions and directions"]
+    arenaReviewer["Maintainer<br/>approves or rejects"]
   end
 
   author["Author servers × N<br/>anyone can add one, personal AI keys"]
 
   subgraph core["Core server: hosts code, runs none"]
     changes["Pending changes<br/>refs/changes"]
-    main["Main branch"]
+    main["Main branch<br/>Goals/ and Directions/ live here"]
   end
 
   subgraph reviewer["Trusted reviewer servers × N: identical, each run by a trusted person"]
@@ -66,11 +65,10 @@ flowchart TB
     account["Certified reviewer account<br/>the only account that can vote"]
   end
 
-  askers -- "A. suggest question" --> question
+  askers -- "A. submit" --> question
   question -- "B. review" --> arenaReviewer
-  arenaReviewer -- "C. approve, add" --> goals
-  voters -- "D. vote on interesting questions" --> goals
-  goals -- "E. goals to work on" --> author
+  arenaReviewer -- "C. approved: the Arena opens a change" --> changes
+  main -- "D. read goals and directions" --> author
 
   donors -- "1. donate keys" --> vault
   author -- "2. personal keys" --> providers
@@ -85,14 +83,14 @@ flowchart TB
   account -- "8b. Security-Check (AI)" --> changes
   account -- "8c. Code-Review (AI)" --> changes
   changes -- "9. merge when all three pass" --> main
-  main -. "10. evidence a goal is solved" .-> goals
+  main -. "10. the Arena shows goals, directions and evidence" .-> arena
 
   classDef untrusted fill:#FAECE7,stroke:#993C1D,color:#712B13
   classDef trusted fill:#E1F5EE,stroke:#0F6E56,color:#085041
   classDef neutral fill:#F1EFE8,stroke:#5F5E5A,color:#444441
   class author,changes,sandbox,question untrusted
   class ai,vault,account,arenaReviewer trusted
-  class donors,providers,main,askers,voters,goals neutral
+  class donors,providers,main,askers neutral
   style core fill:none,stroke:#0F6E56
   style reviewer fill:none,stroke:#5F5E5A,stroke-dasharray:4 4
   style arena fill:none,stroke:#5F5E5A,stroke-dasharray:4 4
