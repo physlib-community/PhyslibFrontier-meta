@@ -99,11 +99,14 @@ class Gerrit:
         self.auth = f"Basic {token}"
 
     def call(self, method: str, path: str, body: object | None = None, missing_ok: bool = False):
+        headers = {"Authorization": self.auth}
+        if body is not None:
+            headers["Content-Type"] = "application/json"   # Gerrit refuses it on a request with no body
         request = urllib.request.Request(
             f"{GERRIT}/a{path}",
             data=None if body is None else json.dumps(body).encode(),
             method=method,
-            headers={"Authorization": self.auth, "Content-Type": "application/json"},
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
@@ -201,9 +204,27 @@ def group_uuids(api: Gerrit, names: list[str]) -> dict[str, str]:
                 "owner": "Administrators",
                 "visible_to_all": True,
             })
-            log(f"created group '{name}' (no members yet)")
+            log(f"created group '{name}'")
         uuids[name] = urllib.parse.unquote(group["id"])
+        keep_admin_out(api, name)
     return uuids
+
+
+def keep_admin_out(api: Gerrit, group: str) -> None:
+    """Take the built-in admin out of a group that project.config grants rights to.
+
+    Gerrit makes whoever creates a group its first member (even when asked
+    for no members), so setup's admin would end up in Certified Reviewers,
+    able to vote and merge. Only reviewer servers should. Runs on every
+    setup, so it also fixes sites set up before this check existed.
+    """
+    if group == "Administrators":
+        return
+    quoted = urllib.parse.quote(group, safe="")
+    admin = api.call("GET", "/accounts/self")["_account_id"]
+    if any(member["_account_id"] == admin for member in api.call("GET", f"/groups/{quoted}/members/")):
+        api.call("DELETE", f"/groups/{quoted}/members/{admin}")
+        log(f"removed the built-in admin from '{group}'")
 
 
 def grant_temporary_admin_push(api: Gerrit) -> None:
