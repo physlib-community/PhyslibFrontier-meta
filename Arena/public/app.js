@@ -316,6 +316,7 @@ function paperDetails(meta) {
 }
 
 const VIEWS = {
+  home: () => {},
   goals: showGoals,
   goal: showGoal,
   directions: showDirections,
@@ -328,8 +329,8 @@ const VIEWS = {
 };
 
 async function route() {
-  const [name, argument] = (location.hash.slice(1) || "goals").split("/");
-  const view = VIEWS[name] ? name : "goals";
+  const [name, argument] = (location.hash.slice(1) || "home").split("/");
+  const view = VIEWS[name] ? name : "home";
   notice("");
   for (const section of document.querySelectorAll("main > section")) {
     section.hidden = section.dataset.view !== view;
