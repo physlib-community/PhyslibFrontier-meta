@@ -277,6 +277,11 @@ class Sandbox:
             run("docker", "image", "inspect", self.image)
         except subprocess.CalledProcessError:
             raise SystemExit(f"The sandbox image {self.image} is missing. Run ./Reviewer/server/setup.") from None
+        # A restart (such as an update) kills the docker client of a step that was running, but not its
+        # container, which would carry on writing to the volumes the next review uses. Stop any such leftovers.
+        leftovers = run("docker", "ps", "-aq", "--filter", f"name=^{self.prefix}-step-").split()
+        if leftovers:
+            subprocess.run(["docker", "rm", "-f", *leftovers], capture_output=True)
         run("docker", "volume", "create", self.elan)
         self._give_volume_to_runner(self.elan)
 
@@ -292,6 +297,8 @@ class Sandbox:
                 "--user", f"{RUNNER}:{RUNNER}", "--read-only", "--tmpfs", "/tmp:size=1g",
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
                 "--cpus", str(ci["cpus"]), "--memory", ci["memory"], "--pids-limit", str(ci["pids"]),
+                # Unpacking Mathlib's and Physlib's caches opens thousands of files at once.
+                "--ulimit", "nofile=65536:65536",
                 "--network", network, "-e", "HOME=/tmp", "-e", "ELAN_HOME=/elan", "-w", workdir]
         for mount in mounts:
             args += ["--mount", mount]

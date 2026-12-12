@@ -30,9 +30,21 @@ security_block = -1
 # source they name is allowed below. The result is reused by every change
 # with the same three files.
 [dependencies]
-# Download Mathlib's prebuilt files, then build Physlib once here, so that
-# each review only builds PhyslibFrontier itself.
-command = ["sh", "-c", "lake exe cache get && lake build Physlib"]
+# Download Mathlib's prebuilt files, then Physlib's (what Physlib's own
+# `lake exe get_cache` does, from lake-cache.physlib.io, under the scope
+# Physlib's CI publishes for its toolchain), then `lake build Physlib`, which
+# only unpacks them. So each review only builds PhyslibFrontier itself. If
+# Physlib's cache is missing for this version, Physlib is built from source
+# instead, which takes far longer but still works.
+command = ["sh", "-c", '''
+set -e
+lake exe cache get
+physlib=.lake/packages/Physlib
+scope="physlib-master/$(tr '/:' '--' < "$physlib/lean-toolchain" | tr -d '[:space:]')/physlib"
+LAKE_CONFIG="$PWD/$physlib/lake-cache.toml" lake cache get --package=Physlib --scope="$scope" \
+  || echo "Physlib's prebuilt files aren't available for this version; building Physlib from source."
+lake build Physlib
+''']
 timeout_minutes = 180
 toolchains = ["leanprover/lean4:"]
 package_urls = [

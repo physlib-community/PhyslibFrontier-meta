@@ -10,7 +10,7 @@ PhyslibFrontier depends on Physlib directly, in `lakefile.toml`. Mathlib and the
 2. **Find the latest Physlib.** Set Physlib's `rev` in `lakefile.toml` to `"master"`, then call `update_dependencies` with `Physlib`. Its result lists the toolchain each package asks for. Read the new Physlib commit from `lake-manifest.json`.
 3. **Pin it.** Set Physlib's `rev` in `lakefile.toml` to that commit hash, then call `update_dependencies` with `Physlib` again, so the manifest records the pinned commit.
 4. **Match the toolchain.** Set `lean-toolchain` to exactly the toolchain Physlib asks for.
-5. **Build.** Run `lake build` (the first one downloads the new dependencies and builds Physlib, which can take a long time) and fix every error and warning.
+5. **Build.** Run `lake build` (the first one downloads the new dependencies, with Mathlib's and Physlib's prebuilt files, which takes a few minutes) and fix every error and warning.
    - For a renamed or removed lemma, look for `@[deprecated` in `.lake/packages/` to find what replaced it.
    - Deprecation warnings count: the build must have no warnings at all.
    - Fix things properly. Don't weaken a statement, and never use `sorry`, to make something compile.

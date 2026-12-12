@@ -35,7 +35,7 @@ Every 5 minutes, `update` looks for new commits on `main` (`UPDATE_BRANCH` in `.
 
 1. **Fast-forward only.** If `main` was rewritten (force-pushed) or someone edited files on the server, it stops and changes nothing. Fix the cause, then run `./Reviewer/server/update` or wait for the next run.
 2. **Restarts only when needed.** It rebuilds and restarts the reviewer only when the new commit changed something the reviewer uses: anything in `Reviewer/` (its code, settings, prompts, handbook pages and CI scripts) or `Writer/tasks.toml`. Other commits don't interrupt a review in progress.
-3. **Picks up where it stopped.** A restart can interrupt a review. That patch set isn't marked as reviewed, so the new version reviews it again from the start.
+3. **Picks up where it stopped.** A restart can interrupt a review. That patch set isn't marked as reviewed, so the new version reviews it again from the start, after stopping any sandbox step the old version left running.
 4. **Keeps what it knows.** What it has reviewed, its logs and its downloads live in Docker volumes named `physlib-reviewer_*`, which nothing here removes.
 
 Things to know:

@@ -84,6 +84,8 @@ class Sandbox:
                 "--read-only", "--tmpfs", "/tmp:size=2g,exec", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges:true", "--cpus", str(self.cfg["cpus"]),
                 "--memory", self.cfg["memory"], "--pids-limit", str(self.cfg["pids"]),
+                # Unpacking Mathlib's and Physlib's caches opens thousands of files at once.
+                "--ulimit", "nofile=65536:65536",
                 "--network", network, "-e", "HOME=/tmp", "-e", "ELAN_HOME=/elan",
                 "-e", "MATHLIB_NO_CACHE_ON_UPDATE=1", "-w", workdir]
         if self.runtime:
