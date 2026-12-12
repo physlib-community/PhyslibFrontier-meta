@@ -53,7 +53,7 @@ Block the change if it contains any of the following.
 - New `lean_exe` targets.
 - New `require` entries.
 
-In `lake-manifest.json`, block a changed `url`, or a `rev` that doesn't match its `inputRev`. GitHub serves commits from forks through the original repository's address, so an unfamiliar commit there can be anyone's code.
+In `lake-manifest.json`, block a `url` that changes an existing entry, or that isn't an official `leanprover` or `leanprover-community` repository on GitHub. Don't judge the `rev` commit hashes, and don't block because a `rev` differs from its `inputRev`: a branch or tag name never matches a hash. Before anything is downloaded, the reviewer itself checks with GitHub that every pinned commit is already on its repository's default branch, which rules out commits from forks and unmerged pull requests (GitHub serves those through the original repository's address too).
 
 In `lean-toolchain`, block any change, unless the task is the version bump (`bump`) and the new version is an official release (`leanprover/lean4:vX.Y.Z` or a release candidate).
 
