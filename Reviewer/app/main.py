@@ -7,14 +7,16 @@ For each new patch set of an open change it:
    doesn't pass, it stops there, so none of a blocked change's code ever runs,
 2. checks that the toolchain and dependencies come from allowed sources,
 3. runs CI in the sandbox: the build, then every script in CI-scripts,
-4. if CI passes, runs the AI code review, one reviewer per handbook page,
+4. if CI passes, runs the AI code review: one reviewer per page of the
+   review handbooks the change's task needs, each scoring it out of 5,
 5. posts one review with its votes, and submits the change if they now allow it.
 
-A goal's text comes from the repository, Goals/<goal>/Goal.md, as it is on
-the target branch where the change starts; the reviewer never contacts
-PhyslibArena. Changes PhyslibArena itself opens (adding a goal or a
-direction a maintainer approved there) take a shorter path: the security
-check, then a format check, with no build and no code review.
+A goal, direction or paper comes from the repository (Goals/<id>/Goal.md,
+Directions/<id>.md, Papers/<arXiv id>/_defaults.json), as it is on the
+target branch where the change starts; the reviewer never contacts
+PhyslibArena. Changes PhyslibArena itself opens (adding a goal, direction or
+paper a maintainer approved there) take a shorter path: the security check,
+then a format check, with no build and no code review.
 
 Settings come from Reviewer/reviewer.toml, mounted at /reviewer.
 """
@@ -34,6 +36,7 @@ import tomllib
 import traceback
 from pathlib import Path
 
+import handbooks
 from ai import AIReviewer, ReviewUnavailable, describe_change
 from gerrit import Gerrit, GerritError
 from sandbox import (CHECKOUT, DependencyError, Repo, Sandbox, check_revisions_upstream, dependency_files,
@@ -48,8 +51,13 @@ MESSAGE_LIMIT = 12000
 TASK_LINE = re.compile(r"^Task:\s*(\S+)\s*$", re.MULTILINE)
 GOAL_LINE = re.compile(r"^Goal:\s*(\S+)\s*$", re.MULTILINE)
 DIRECTION_LINE = re.compile(r"^Direction:\s*(\S+)\s*$", re.MULTILINE)
+PAPER_LINE = re.compile(r"^Paper:\s*(\S+)\s*$", re.MULTILINE)
+# A paper's folder: its arXiv ID, with "/" in an old-style ID written as "_".
+PAPER_ID = re.compile(r"\d{4}\.\d{4,5}|[a-z][a-z-]*(?:\.[A-Z]{2})?_\d{7}")
+LINKS_FILE_LIMIT = 2_000_000
 APPROVED_LINE = re.compile(r"^Approved-by:\s*([A-Za-z0-9-]{1,39})\s*$", re.MULTILINE)
 # Ids of goals and directions: lowercase words joined by hyphens, as PhyslibArena makes them.
+# (Papers are named by their arXiv ID instead: PAPER_ID.)
 ITEM_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
 ARENA_FILE_LIMIT = 20_000
 
@@ -59,11 +67,13 @@ def last(pattern: re.Pattern, text: str) -> str | None:
     return found[-1] if found else None
 
 
-def task_allows(path: str, permissions: list[str], goal: str | None, direction: str | None = None) -> bool:
+def task_allows(path: str, permissions: list[str], goal: str | None, direction: str | None = None,
+                paper: str | None = None) -> bool:
     """Whether a task's permissions let it change `path`. Same rule as Writer/writer/workspace.py."""
     for pattern in permissions:
         pattern = pattern.removeprefix("./")
-        for placeholder, value in (("<specific-goal>", goal), ("<specific-direction>", direction)):
+        for placeholder, value in (("<specific-goal>", goal), ("<specific-direction>", direction),
+                                   ("<specific-paper>", paper)):
             if placeholder in pattern:
                 if not value:
                     break
@@ -86,7 +96,12 @@ def permission_problem(task: dict | None, task_id: str | None, commit_message: s
     if task is None:
         return f"The commit names task `{task_id[:80]}`, which isn't in Writer/tasks.toml."
     goal, direction = last(GOAL_LINE, commit_message), last(DIRECTION_LINE, commit_message)
+    paper = last(PAPER_LINE, commit_message)
     works_on = task.get("works_on")
+    if works_on == "paper" and paper is None:
+        return "A change for the `paper` task must name its paper with a `Paper: <arXiv id>` line."
+    if paper is not None and not PAPER_ID.fullmatch(paper):
+        return "The commit's `Paper:` line isn't a valid arXiv ID (write \"/\" in an old-style ID as \"_\")."
     if works_on == "goal" and goal is None:
         return "A change for the `goal` task must name its goal with a `Goal: <id>` line."
     if works_on == "direction" and direction is None:
@@ -95,7 +110,8 @@ def permission_problem(task: dict | None, task_id: str | None, commit_message: s
         return "The commit's `Goal:` line isn't a valid goal id."
     if direction is not None and not ITEM_ID.fullmatch(direction):
         return "The commit's `Direction:` line isn't a valid direction id."
-    outside = [path for path in changed if not task_allows(path, task.get("permissions", []), goal, direction)]
+    outside = [path for path in changed
+               if not task_allows(path, task.get("permissions", []), goal, direction, paper)]
     if not outside:
         return None
     listed = "\n".join(f"- `{path}`" for path in outside[:20])
@@ -143,52 +159,6 @@ class State:
         return self.data["ai_count"]
 
 
-class Handbook:
-    """The pages the code review checks a change against.
-
-    These are the pages of Physlib's contribution handbook, refreshed from
-    GitHub now and then, with PhyslibFrontier's own pages from
-    Reviewer/Code-Review/handbook laid over them. A local page with the same
-    file name as a Physlib page replaces it, an empty local page removes it,
-    and any other local page is added.
-    """
-
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
-        self.upstream: dict[str, str] = {}
-        self.loaded_at = 0.0
-
-    def pages(self) -> dict[str, str]:
-        if time.time() - self.loaded_at > self.cfg["handbook_refresh_hours"] * 3600:
-            try:
-                self._refresh()
-            except subprocess.CalledProcessError as error:
-                log(f"Couldn't refresh the handbook, keeping the old copy: {error.stderr.strip()}")
-        pages = dict(self.upstream)
-        local = CONFIG.parent / self.cfg["handbook_overrides"]
-        for path in sorted(local.glob("*.md")) if local.is_dir() else []:
-            text = path.read_text()
-            if text.strip():
-                pages[path.name] = text
-            else:
-                pages.pop(path.name, None)
-        return pages
-
-    def _refresh(self) -> None:
-        git = ["git", "-C", str(HANDBOOK)]
-        if not (HANDBOOK / ".git").exists():
-            subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse",
-                            self.cfg["handbook_repo"], str(HANDBOOK)], check=True, capture_output=True, text=True)
-        else:
-            subprocess.run([*git, "pull", "-q", "--depth", "1"], check=True, capture_output=True, text=True)
-        subprocess.run([*git, "sparse-checkout", "set", self.cfg["handbook_path"]],
-                       check=True, capture_output=True, text=True)
-        folder = HANDBOOK / self.cfg["handbook_path"]
-        self.upstream = {p.name: p.read_text() for p in sorted(folder.glob("*.md")) if p.name != "README.md"}
-        self.loaded_at = time.time()
-        log(f"Loaded Physlib's contribution handbook: {', '.join(self.upstream)}.")
-
-
 class Reviewer:
     def __init__(self):
         with CONFIG.open("rb") as f:
@@ -198,7 +168,6 @@ class Reviewer:
         self.repo = Repo(self.gerrit.project_url(self.cfg["gerrit"]["project"]), self.cfg["gerrit"]["branch"])
         self.sandbox = Sandbox(self.cfg, os.environ["SANDBOX_IMAGE"], os.environ["SANDBOX_RUNTIME"],
                                os.environ["VOLUME_PREFIX"], os.environ["HOST_CI_SCRIPTS"])
-        self.handbook = Handbook(self.cfg["code_review"])
         self.code_review_prompt = read_config_file(self.cfg["code_review"]["prompt"])
         self.security_prompt = read_config_file(self.cfg["security_review"]["prompt"])
         with open(self.cfg["code_review"]["tasks"], "rb") as f:
@@ -211,7 +180,7 @@ class Reviewer:
         account = self.gerrit.get("accounts/self")
         log(f"Signed in to {self.gerrit.url} as {account.get('username')}.")
         self.sandbox.ensure_ready()
-        self.handbook.pages()
+        handbooks.refresh_physlib(self.cfg["code_review"], HANDBOOK, log)
         gerrit_cfg = self.cfg["gerrit"]
         while True:
             try:
@@ -261,6 +230,8 @@ class Reviewer:
         problem = permission_problem(task, task_id, commit_message, changed)
         if problem is None and task and task.get("made_by") == "arena":
             problem = self._arena_problem(change, rev, commit_message, changed)
+        if problem is None:
+            problem = self._links_problem(rev, changed)
         if problem:
             self._finish(change, rev, {"Verified": votes["verified_fail"]},
                          f"CI: failed. {problem}\n\nThe change hasn't been built or reviewed further.", {})
@@ -270,7 +241,9 @@ class Reviewer:
                                     goal=None if task and task.get("made_by") == "arena"
                                     else self._goal_text(rev, commit_message),
                                     direction=None if task and task.get("made_by") == "arena"
-                                    else self._direction_text(rev, commit_message))
+                                    else self._direction_text(rev, commit_message),
+                                    paper=None if task and task.get("made_by") == "arena"
+                                    else self._paper_text(rev, commit_message))
 
         # 1. Security check, before anything else.
         self.state.data["ai_count"] = self.state.ai_reviews_today() + 1
@@ -291,12 +264,12 @@ class Reviewer:
         parts = ["Security check: passed."]
 
         if task and task.get("made_by") == "arena":
-            # A goal or direction a maintainer approved on PhyslibArena: one
-            # Markdown file, no code, so nothing to build or code-review.
+            # A goal, direction or paper a maintainer approved on PhyslibArena:
+            # one Markdown or JSON file, no code, so nothing to build or code-review.
             maintainer = last(APPROVED_LINE, commit_message)
             labels["Verified"] = votes["verified_pass"]
             labels["Code-Review"] = votes["code_review_approve"]
-            parts += ["CI: passed (only a Markdown file from PhyslibArena; nothing to build).",
+            parts += ["CI: passed (only a Markdown or JSON file from PhyslibArena; nothing to build).",
                       f"Code review: approved on PhyslibArena by @{maintainer}."]
             self._finish(change, rev, labels, "\n\n".join(parts), {})
             self._submit(change)
@@ -347,7 +320,7 @@ class Reviewer:
         parts.append(f"CI: passed ({', '.join(step.name for step in steps)}).")
 
         # 4. Code review.
-        code_review, message, comments = self._code_review(described, changed)
+        code_review, message, comments = self._code_review(described, changed, task)
         if code_review is not None:
             labels["Code-Review"] = votes["code_review_approve"] if code_review else votes["code_review_changes"]
         parts.append(message)
@@ -401,11 +374,24 @@ class Reviewer:
                     "on the target branch.")
         return text
 
+    def _paper_text(self, rev: str, commit_message: str) -> str | None:
+        """The paper a change names: its _defaults.json on the target branch, where the change starts."""
+        paper = last(PAPER_LINE, commit_message)
+        if paper is None or not PAPER_ID.fullmatch(paper):
+            return None
+        try:
+            text = self.repo.file(self.repo.base(rev), f"Papers/{paper}/_defaults.json")
+        except DependencyError:
+            text = None
+        if text is None:
+            return f"The commit names paper `{paper}`, but `Papers/{paper}/_defaults.json` doesn't exist on the target branch."
+        return text
+
     def _arena_problem(self, change: dict, rev: str, commit_message: str, changed: list[str]) -> str | None:
         """Why a change for a PhyslibArena task isn't one PhyslibArena made correctly, or None."""
         account = self.cfg["arena"]["account"]
         if change.get("owner", {}).get("username") != account:
-            return (f"Goals and directions are added through PhyslibArena, where a maintainer approves them; "
+            return (f"Goals, directions and papers are added through PhyslibArena, where a maintainer approves them; "
                     f"only its account `{account}` uploads these changes.")
         if not last(APPROVED_LINE, commit_message):
             return "The commit has no `Approved-by:` line naming the maintainer who approved it."
@@ -420,44 +406,110 @@ class Reviewer:
             return f"`{path}` must be a regular file."
         if len(text) > ARENA_FILE_LIMIT:
             return f"`{path}` is longer than {ARENA_FILE_LIMIT:,} characters."
-        if not text.startswith("# "):
+        if path.endswith(".json"):
+            try:
+                if not isinstance(json.loads(text), dict):
+                    return f"`{path}` must hold one JSON object."
+            except json.JSONDecodeError:
+                return f"`{path}` isn't valid JSON."
+        elif not text.startswith("# "):
             return f"`{path}` must start with a `# Title` line."
         return None
 
-    def _code_review(self, described: str, changed: list[str]) -> tuple[bool | None, str, dict]:
-        """Check the change against every handbook page, one AI reviewer per page.
+    def _links_problem(self, rev: str, changed: list[str]) -> str | None:
+        """Why a paper's links.jsonl in the change isn't well-formed Literature Links, or None.
 
-        Returns the verdict (True if every page passes, False if any fails,
-        None if no page failed but some couldn't be reviewed), the message to
-        post, and the line comments.
+        Checks the shape only: one JSON object per line, whose sides are lists
+        of ends with a type and a uri. Whether the links are right is for the
+        code review (the Paper handbook).
         """
-        pages = self.handbook.pages()
-        if not pages:
-            return None, "Code review: no vote, because the handbook couldn't be loaded.", {}
-        results = self.ai.review_pages(self.code_review_prompt, pages, described)
-        failed = {name: r for name, r in results.items() if isinstance(r, dict) and r["verdict"] == "fail"}
-        unavailable = {name: r for name, r in results.items() if isinstance(r, ReviewUnavailable)}
+        for path in changed:
+            if not re.fullmatch(r"Papers/[^/]+/links\.jsonl", path):
+                continue
+            try:
+                text = self.repo.file(rev, path)
+            except DependencyError:
+                return f"`{path}` must be a regular file."
+            if text is None:
+                continue  # deleted
+            if len(text) > LINKS_FILE_LIMIT:
+                return f"`{path}` is larger than {LINKS_FILE_LIMIT:,} characters."
+            for number, line in enumerate(text.splitlines(), 1):
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError as error:
+                    return f"`{path}` line {number} isn't valid JSON: {error.msg}."
+                if not isinstance(item, dict):
+                    return f"`{path}` line {number} must be one JSON object (one annotation)."
+                for side in ("subject", "object"):
+                    ends = item.get(side)
+                    if ends is None:
+                        continue  # may come from the paper's _defaults.json
+                    if not isinstance(ends, list) or (side == "subject" and not ends):
+                        return f"`{path}` line {number}: `{side}` must be a list of ends."
+                    for end in ends:
+                        if not isinstance(end, dict):
+                            return f"`{path}` line {number}: each end in `{side}` must be a JSON object."
+                        if "uri" in end and "type" not in end:
+                            return f"`{path}` line {number}: an end in `{side}` with its own `uri` needs a `type`."
+                for field in ("relation", "status", "kind", "id", "note"):
+                    if field in item and not (isinstance(item[field], str) and item[field].strip()):
+                        return f"`{path}` line {number}: `{field}` must be a non-empty string."
+        return None
 
+    def _code_review(self, described: str, changed: list[str], task: dict | None) -> tuple[bool | None, str, dict]:
+        """Score the change against every page of the handbooks its task needs, one AI reviewer per page.
+
+        Every change gets the handbooks without a `works_on`, such as the Code
+        handbook; a goal, direction or paper change also gets that task's
+        handbook. Returns the verdict (True if every page scores 5, False if
+        any scores less, None if none scored less but some couldn't be
+        scored), the message to post, and the line comments.
+        """
+        cfg = self.cfg["code_review"]
+        handbooks.refresh_physlib(cfg, HANDBOOK, log)
+        physlib = handbooks.physlib_pages(cfg, HANDBOOK, log)
+        if not physlib and any(h.get("with_physlib") for h in cfg.get("handbook", [])):
+            return None, "Code review: no vote, because Physlib's contribution handbook couldn't be loaded.", {}
+        chosen = handbooks.for_task(cfg, CONFIG.parent, physlib, (task or {}).get("works_on"))
+        total = sum(len(pages) for pages in chosen.values())
+        if not total:
+            return None, "Code review: no vote, because no handbook pages were found.", {}
+        results = self.ai.review_pages(self.code_review_prompt, chosen, described)
+        low = {key: r for key, r in results.items() if isinstance(r, dict) and r["score"] < 5}
+        unavailable = {key: r for key, r in results.items() if isinstance(r, ReviewUnavailable)}
+
+        def score(key: tuple[str, str]) -> str:
+            result = results[key]
+            if isinstance(result, ReviewUnavailable):
+                return "no score"
+            return "n/a" if not result["applies"] else f"{result['score']}/5"
+
+        scores = [f"- {handbook} handbook: " + ", ".join(f"{page} {score((handbook, page))}" for page in sorted(pages))
+                  for handbook, pages in chosen.items()]
         comments: dict = {}
-        if failed:
-            lines = [f"Code review: failed {len(failed)} of {len(pages)} handbook pages. "
-                     f"Every page must pass. To pass, the change needs:"]
-            for name, result in sorted(failed.items()):
-                lines.append(f"\n**{name}**")
+        if low:
+            lines = [f"Code review: {len(low)} of {total} handbook pages scored below 5. Every page must score 5.",
+                     "", *scores, "", "To reach 5, the change needs:"]
+            for (handbook, page), result in sorted(low.items()):
+                lines.append(f"\n**{handbook} / {page}** ({result['score']}/5)")
                 for point in result["points"]:
                     where = f"`{point['path']}` line {point['line']}: " if point["path"] else ""
                     lines.append(f"- {where}{point['point']}")
                     if point["path"] in changed and point["line"] >= 1:
                         comments.setdefault(point["path"], []).append(
-                            {"line": point["line"], "message": f"{name}: {point['point']}", "unresolved": True})
+                            {"line": point["line"], "message": f"{handbook} / {page} ({result['score']}/5): "
+                                                               f"{point['point']}", "unresolved": True})
             if unavailable:
-                lines.append(f"\nThese pages couldn't be reviewed: {', '.join(unavailable)}.")
+                lines.append(f"\nThese pages couldn't be scored: {', '.join(f'{h} / {p}' for h, p in unavailable)}.")
             return False, "\n".join(lines), comments
         if unavailable:
-            reasons = "; ".join(f"{name}: {error}" for name, error in unavailable.items())
-            return None, (f"Code review: no vote. These handbook pages couldn't be reviewed "
-                          f"({reasons}), so a person needs to review the change against them."), {}
-        return True, f"Code review: passed all {len(pages)} handbook pages ({', '.join(sorted(pages))}).", {}
+            reasons = "; ".join(f"{h} / {p}: {error}" for (h, p), error in unavailable.items())
+            return None, "\n".join([f"Code review: no vote. These handbook pages couldn't be scored ({reasons}), "
+                                    f"so a person needs to review the change against them.", "", *scores]), {}
+        return True, "\n".join([f"Code review: all {total} handbook pages scored 5.", "", *scores]), {}
 
     # ------------------------------------------------------------ helpers
 

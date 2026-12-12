@@ -24,7 +24,7 @@ The files in `Goals/` aren't part of the library, so `lake build` doesn't compil
    - add the definitions, or prove the lemmas, the solution will need, in `PhyslibFrontier/`;
    - complete `Solution.lean`, if the library now has what it needs;
    - write or improve `Basic.md`, so a physicist can judge the result.
-3. **Do it**, to the standard of the contribution handbook.
+3. **Do it**, to the standard of the Code handbook, and of the Evidence handbook for the goal's files.
 4. **Update the Status section of `Basic.md`**: what you did, what you learned, and the next steps. Always do this, even when the step didn't work out.
 5. **Check.** Run `check`, and compile the goal's Lean files as above.
 

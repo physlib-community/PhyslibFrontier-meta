@@ -27,7 +27,7 @@ from pathlib import Path
 WRITER = Path(__file__).resolve().parent.parent
 
 # The reviewer's dependency check, so the writer allows exactly what the reviewers allow.
-_spec = importlib.util.spec_from_file_location("reviewer_sandbox", WRITER.parent / "Reviewer" / "server" / "sandbox.py")
+_spec = importlib.util.spec_from_file_location("reviewer_sandbox", WRITER.parent / "Reviewer" / "app" / "sandbox.py")
 reviewer_sandbox = importlib.util.module_from_spec(_spec)
 sys.modules["reviewer_sandbox"] = reviewer_sandbox
 _spec.loader.exec_module(reviewer_sandbox)

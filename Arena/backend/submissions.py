@@ -1,13 +1,14 @@
-"""The holding area: questions and directions waiting for a maintainer.
+"""The holding area: questions, directions and papers waiting for a maintainer.
 
 A submission is pending until a maintainer approves or rejects it. Approving
 one opens a change on the Core server (see core.py); the submission then
 records the change's link. Only approved, merged files in the repository are
-shown as goals and directions, and only those reach the agents.
+shown as goals, directions and papers, and only those reach the agents.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import sqlite3
@@ -16,7 +17,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-KINDS = ("question", "direction")
+KINDS = ("question", "direction", "paper")
 TITLE_LIMIT = 150
 TEXT_LIMIT = 10_000
 NOTE_LIMIT = 2_000
@@ -26,7 +27,7 @@ PENDING_TOTAL = 500
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('question', 'direction')),
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'direction', 'paper')),
     title TEXT NOT NULL,
     text TEXT NOT NULL,
     author TEXT NOT NULL,
@@ -36,7 +37,8 @@ CREATE TABLE IF NOT EXISTS submissions (
     decided_at INTEGER,
     note TEXT,
     item_id TEXT,
-    change_url TEXT
+    change_url TEXT,
+    meta TEXT
 );
 CREATE INDEX IF NOT EXISTS submissions_by_status ON submissions (status, created_at);
 CREATE INDEX IF NOT EXISTS submissions_by_author ON submissions (author, created_at);
@@ -57,9 +59,12 @@ class Submission:
     note: str | None
     item_id: str | None
     change_url: str | None
+    meta: str | None = None   # JSON: for a paper, what arXiv says about it
 
     def public(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        data["meta"] = json.loads(self.meta) if self.meta else None
+        return data
 
 
 def clean_text(value: object, limit: int, what: str, *, required: bool = True) -> str:
@@ -79,7 +84,21 @@ class Submissions:
         self.database = database
         self.clock = clock
         with closing(self._connect()) as conn, conn:
+            self._upgrade(conn)
             conn.executescript(SCHEMA)
+
+    @staticmethod
+    def _upgrade(conn: sqlite3.Connection) -> None:
+        """Bring a database from an earlier version up to date, keeping its submissions."""
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'submissions'").fetchone()
+        if row is None or "'paper'" in row[0]:
+            return
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(submissions)")]
+        conn.execute("ALTER TABLE submissions RENAME TO submissions_old")
+        conn.executescript(SCHEMA)
+        kept = ", ".join(c for c in columns if c != "meta")
+        conn.execute(f"INSERT INTO submissions ({kept}) SELECT {kept} FROM submissions_old")
+        conn.execute("DROP TABLE submissions_old")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.database, timeout=10)
@@ -90,11 +109,11 @@ class Submissions:
         with closing(self._connect()) as conn:
             return [Submission(**dict(row)) for row in conn.execute(sql, args)]
 
-    def submit(self, author: str, kind: object, title: object, text: object) -> Submission:
+    def submit(self, author: str, kind: object, title: object, text: object, meta: dict | None = None) -> Submission:
         if kind not in KINDS:
-            raise ValueError("Choose a question or a direction.")
-        title = " ".join(clean_text(title, TITLE_LIMIT, "title").split())
-        text = clean_text(text, TEXT_LIMIT, "description")
+            raise ValueError("Choose a question, a direction or a paper.")
+        title = " ".join(clean_text(title, TITLE_LIMIT if kind != "paper" else 300, "title").split())
+        text = clean_text(text, TEXT_LIMIT, "description", required=kind != "paper")
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             mine = conn.execute("SELECT count(*) FROM submissions WHERE status = 'pending' AND author = ?",
@@ -105,9 +124,14 @@ class Submissions:
             total = conn.execute("SELECT count(*) FROM submissions WHERE status = 'pending'").fetchone()[0]
             if total >= PENDING_TOTAL:
                 raise ValueError("The holding area is full. Please try again later.")
+            if kind == "paper" and meta:
+                waiting = conn.execute("SELECT count(*) FROM submissions WHERE kind = 'paper' AND status = 'pending' "
+                                       "AND json_extract(meta, '$.arxiv') = ?", (meta["arxiv"],)).fetchone()[0]
+                if waiting:
+                    raise ValueError("This paper has already been submitted and is waiting for a maintainer.")
             submission = Submission(secrets.token_hex(8), kind, title, text, author, int(self.clock()),
-                                    "pending", None, None, None, None, None)
-            conn.execute("INSERT INTO submissions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    "pending", None, None, None, None, None, json.dumps(meta) if meta else None)
+            conn.execute("INSERT INTO submissions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          tuple(asdict(submission).values()))
         return submission
 

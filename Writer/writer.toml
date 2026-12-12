@@ -2,9 +2,9 @@
 #
 # The writer also reads, so that it works to the same rules the reviewers check:
 # - Reviewer/reviewer.toml: the build command, the allowed dependency sources,
-#   and where the contribution handbook comes from;
+#   and the review handbooks your change is scored against;
 # - Reviewer/CI-scripts: the checks the change must pass;
-# - Reviewer/Code-Review/handbook: PhyslibFrontier's own handbook pages;
+# - Reviewer/Code-Review/*-Handbook: PhyslibFrontier's own handbook pages;
 # - Writer/tasks.toml: the tasks.
 # Your account and secrets are in Writer/.env and Writer/secrets/, written by ./Writer/setup.
 

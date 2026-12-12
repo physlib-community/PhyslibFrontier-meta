@@ -1,5 +1,5 @@
-// PhyslibArena: goals and directions from the repository, a form to submit
-// a question or a direction, and the maintainers' holding area.
+// PhyslibArena: goals, directions and papers from the repository, a form to
+// submit a question, a direction or a paper, and the maintainers' holding area.
 // User text is only ever set with textContent, never as HTML.
 
 const $ = (selector) => document.querySelector(selector);
@@ -111,13 +111,118 @@ async function showDirections() {
   if (error) notice(error);
 }
 
+const RELATION_CLASS = {
+  exactMatch: "rel-exact", closeMatch: "rel-close", broadMatch: "rel-broad", narrowMatch: "rel-narrow",
+  relatedMatch: "rel-related", hasPart: "rel-part", isCitedBy: "rel-related", noMatch: "rel-none",
+};
+
+function link(text, href) {
+  const node = element("a", text);
+  node.href = href;
+  node.target = "_blank";
+  node.rel = "noopener";
+  return node;
+}
+
+function paperByline(paper) {
+  const authors = paper.authors.length > 4 ? `${paper.authors.slice(0, 3).join(", ")} and others` : paper.authors.join(", ");
+  return [authors, paper.year, `arXiv:${paper.arxiv}${paper.version || ""}`].filter(Boolean).join(" · ");
+}
+
+function relationCounts(relations) {
+  const names = { exactMatch: "exact", closeMatch: "close", broadMatch: "more general", narrowMatch: "less general",
+                  relatedMatch: "related", hasPart: "in part", isCitedBy: "cited", noMatch: "not formalized",
+                  unlinked: "not yet linked" };
+  return Object.entries(relations).map(([key, count]) => `${count} ${names[key] || key}`).join(", ");
+}
+
+async function showPapers() {
+  const list = $("#paper-list");
+  const { papers, error } = await api("/api/papers");
+  list.replaceChildren(...papers.map((paper) => itemNode({
+    title: paper.title,
+    href: `#paper/${paper.id}`,
+    meta: `${paperByline(paper)} · ${paper.links ? `${paper.links} result${paper.links === 1 ? "" : "s"}: ${relationCounts(paper.relations)}` : "no results linked yet"}`,
+  })));
+  if (!papers.length) list.append(emptyNode("No papers yet. Submit one by its arXiv ID."));
+  if (error) notice(error);
+}
+
+function leanEnd(end) {
+  const box = element("div", undefined, "lean-end");
+  const name = end.declaration || end.module || end.title || "PhyslibFrontier";
+  const code = element("code", name);
+  if (end.link) {
+    const anchor = link("", end.link);
+    anchor.append(code);
+    box.append(anchor);
+  } else {
+    box.append(code);
+  }
+  if (end.declaration && end.module) box.append(element("span", ` in ${end.module}`, "muted"));
+  for (const junk of end.junk) box.append(element("p", `Junk value: ${junk}`, "muted small"));
+  return box;
+}
+
+async function showPaper(id) {
+  const paper = await api(`/api/papers/${encodeURIComponent(id)}`);
+  $("#paper-title").textContent = paper.title;
+  $("#paper-meta").textContent = paperByline(paper);
+  $("#paper-abs").href = paper.abs_url;
+  $("#paper-pdf").href = paper.pdf_url;
+  $("#paper-source").href = paper.url;
+  $("#paper-abstract").textContent = paper.abstract || "";
+  $("#paper-abstract-box").hidden = !paper.abstract;
+  const problems = $("#paper-problems");
+  problems.textContent = paper.problems.length ? `Some link files couldn't be read: ${paper.problems.join("; ")}` : "";
+  problems.hidden = !paper.problems.length;
+  const counts = {};
+  for (const item of paper.links) {
+    const key = item.object.length ? item.relation || "linked" : "unlinked";
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  $("#paper-summary").textContent = paper.links.length
+    ? `${paper.links.length} result${paper.links.length === 1 ? "" : "s"}: ${relationCounts(counts)}.`
+    : "No results have been linked yet.";
+  $("#paper-results").replaceChildren(...paper.links.map((item) => {
+    const node = $("#link-template").content.firstElementChild.cloneNode(true);
+    const subject = item.subject[0] || {};
+    const heading = [subject.title || (item.kind ? item.kind[0].toUpperCase() + item.kind.slice(1) : "Result"),
+                     subject.page ? `page ${subject.page}` : null].filter(Boolean).join(" · ");
+    node.querySelector(".link-heading").textContent = heading;
+    const statement = item.subject.map((end) => end.transcription).filter(Boolean).join("\n\n");
+    node.querySelector(".link-statement").textContent = statement;
+    node.querySelector(".link-statement").hidden = !statement;
+    const relation = node.querySelector(".relation");
+    if (!item.object.length) {
+      relation.textContent = "Not yet linked";
+      relation.classList.add("rel-unlinked");
+    } else {
+      relation.textContent = item.relation_text || "Linked";
+      relation.classList.add(RELATION_CLASS[item.relation] || "rel-related");
+    }
+    if (item.status) relation.after(element("span", item.status.replace(/_/g, " "), "status"));
+    const lean = node.querySelector(".link-lean");
+    if (item.relation === "noMatch") {
+      // A checked absence: the object is the library that was searched, not a result in it.
+      lean.replaceChildren(...item.object.map((end) => element("p", `Searched ${end.declaration || end.module
+        || "PhyslibFrontier"}; no counterpart found.`, "searched")));
+    } else {
+      lean.replaceChildren(...item.object.map(leanEnd));
+    }
+    node.querySelector(".link-note").textContent = item.note || "";
+    node.querySelector(".link-note").hidden = !item.note;
+    return node;
+  }));
+}
+
 function showSubmit() {
   const closed = $("#submit-closed");
   const form = $("#submit-form");
   if (!state.submissions_open) {
     closed.textContent = "Submissions are closed on this Arena for now.";
   } else if (!state.user) {
-    closed.textContent = "Sign in with GitHub to submit a question or a direction.";
+    closed.textContent = "Sign in with GitHub to submit a question, a direction or a paper.";
   }
   closed.hidden = Boolean(state.submissions_open && state.user);
   form.hidden = !closed.hidden;
@@ -125,6 +230,7 @@ function showSubmit() {
 
 function statusText(submission) {
   if (submission.status === "pending") return "Waiting for a maintainer";
+  if (submission.status === "approved" && submission.kind === "paper") return `Approved by @${submission.decided_by}`;
   if (submission.status === "rejected") return `Rejected by @${submission.decided_by}`;
   return `Approved by @${submission.decided_by}`;
 }
@@ -135,7 +241,7 @@ async function showMine() {
   list.replaceChildren(...submissions.map((submission) => {
     const node = itemNode({
       title: submission.title,
-      meta: `${submission.kind === "question" ? "Question" : "Direction"} · ${date(submission.created_at)} · ${statusText(submission)}`,
+      meta: `${kindName(submission)} · ${date(submission.created_at)} · ${statusText(submission)}`,
       text: submission.text,
     });
     const actions = node.querySelector(".item-actions");
@@ -161,15 +267,20 @@ async function showReview() {
   list.replaceChildren(...submissions.map((submission) => {
     const node = itemNode({
       title: submission.title,
-      meta: `${submission.kind === "question" ? "Question" : "Direction"} from @${submission.author} · ${date(submission.created_at)}`,
-      text: submission.text,
+      meta: `${kindName(submission)} from @${submission.author} · ${date(submission.created_at)}`,
+      text: submission.kind === "paper" ? [paperDetails(submission.meta), submission.text].filter(Boolean).join("\n\n")
+        : submission.text,
     });
     const actions = node.querySelector(".item-actions");
+    if (submission.kind === "paper" && submission.meta) {
+      actions.append(link("arXiv page ↗", `https://arxiv.org/abs/${submission.meta.arxiv}`));
+    }
     const note = element("input");
     note.placeholder = "Optional note to the author";
     note.maxLength = 2000;
     note.className = "note";
-    const approve = element("button", submission.kind === "question" ? "Approve as a goal" : "Approve as a direction", "button primary");
+    const approve = element("button", { question: "Approve as a goal", direction: "Approve as a direction",
+                                        paper: "Approve the paper" }[submission.kind], "button primary");
     const reject = element("button", "Reject", "button");
     approve.disabled = !canApprove;
     for (const [button, decision] of [[approve, "approve"], [reject, "reject"]]) {
@@ -193,10 +304,23 @@ async function showReview() {
   if (!submissions.length) list.append(emptyNode("Nothing is waiting."));
 }
 
+function kindName(submission) {
+  return { question: "Question", direction: "Direction", paper: "Paper" }[submission.kind] || submission.kind;
+}
+
+function paperDetails(meta) {
+  if (!meta) return "";
+  const byline = [meta.authors.length > 4 ? `${meta.authors.slice(0, 3).join(", ")} and others` : meta.authors.join(", "),
+                  meta.year, `arXiv:${meta.arxiv}`].filter(Boolean).join(" · ");
+  return [byline, meta.abstract].filter(Boolean).join("\n\n");
+}
+
 const VIEWS = {
   goals: showGoals,
   goal: showGoal,
   directions: showDirections,
+  papers: showPapers,
+  paper: showPaper,
   submit: showSubmit,
   mine: showMine,
   review: showReview,
@@ -212,7 +336,7 @@ async function route() {
   }
   for (const link of document.querySelectorAll(".arena-header-links a")) {
     const target = link.getAttribute("href").slice(1);
-    if (target === view || (view === "goal" && target === "goals")) link.setAttribute("aria-current", "page");
+    if (target === view || `${view}s` === target) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   try {
@@ -224,6 +348,20 @@ async function route() {
 
 // ------------------------------------------------------------ start
 
+// The form asks for an arXiv ID for a paper, and a title otherwise.
+function showKindFields() {
+  const kind = $("#submit-form").elements.kind.value;
+  for (const field of document.querySelectorAll("[data-for-kind]")) {
+    const shown = field.dataset.forKind.split(" ").includes(kind);
+    field.hidden = !shown;
+    field.querySelector("input").disabled = !shown;
+  }
+  const text = $("#submit-form").elements.text;
+  text.required = kind !== "paper";
+  $("#text-label").textContent = kind === "paper" ? "Why this paper? (optional)" : "Description";
+}
+for (const radio of $("#submit-form").elements.kind) radio.addEventListener("change", showKindFields);
+
 $("#submit-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -233,6 +371,7 @@ $("#submit-form").addEventListener("submit", async (event) => {
   try {
     await api("/api/submissions", data);
     form.reset();
+    showKindFields();
     location.hash = "#mine";
     notice("Thank you. Your submission is waiting for a maintainer.");
   } catch (error) {

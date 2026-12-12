@@ -67,21 +67,48 @@ max_diff_characters = 300000    # larger changes get no AI vote; a person must r
 diff_context_lines = 20
 max_reviews_per_day = 100       # stops a flood of changes from using up the API key
 
-# The code review checks the change against each handbook page separately,
-# with one AI reviewer per page, and fails if any page fails. The pages are
-# Physlib's contribution handbook (a sparse checkout of handbook_path),
-# with the pages in handbook_overrides laid over them: a local page with the
-# same file name replaces Physlib's, an empty one removes it, and any other
-# is added.
+# The code review scores the change out of 5 against each page of the
+# review handbooks below, with one AI reviewer per page. The change passes
+# only if every page scores 5. See Code-Review/README.md.
 [code_review]
 prompt = "Code-Review/Prompt.md"            # instructions every page's reviewer gets
-handbook_overrides = "Code-Review/handbook"
 effort = "high"
 max_parallel = 4                            # page reviewers running at once
 tasks = "/writer/tasks.toml"    # Writer/tasks.toml; the commit names its task with a "Task: <id>" line
+# Physlib's contribution handbook, used by the Code handbook (a sparse checkout).
 handbook_repo = "https://github.com/leanprover-community/physlib.git"
 handbook_path = "docs/ContributionHandbook"
 handbook_refresh_hours = 24
+# Physlib pages the Code handbook leaves out, by file name, such as "Scope.md".
+physlib_exclude = [
+  "PhyslibAlpha.md",   # about what PhyslibAlpha, a different project, accepts
+  "Linters.md",       # the linters it describes already run in CI (CI-scripts)
+]
+
+# The handbooks. Each is the .md files in its folder. The Code handbook also
+# has Physlib's pages (minus physlib_exclude); a page in its folder with the
+# same name as a Physlib page replaces it. A handbook with `works_on` is used
+# only for changes whose task has that `works_on` in Writer/tasks.toml; one
+# without is used for every change that gets a code review.
+[[code_review.handbook]]
+name = "Code"
+folder = "Code-Review/Code-Handbook"
+with_physlib = true
+
+[[code_review.handbook]]
+name = "Evidence"
+folder = "Code-Review/Evidence-Handbook"
+works_on = "goal"
+
+[[code_review.handbook]]
+name = "Direction"
+folder = "Code-Review/Direction-Handbook"
+works_on = "direction"
+
+[[code_review.handbook]]
+name = "Paper"
+folder = "Code-Review/Paper-Handbook"
+works_on = "paper"
 
 [security_review]
 prompt = "Security-Checks/Prompt.md"

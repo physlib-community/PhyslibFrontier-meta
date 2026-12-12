@@ -2,13 +2,17 @@
 # "Task: <id>" line in its commit message. The writer runs these tasks, and
 # the reviewers enforce `permissions`: a change may only touch the files its
 # task allows. "<specific-goal>" is the id on the commit's "Goal: <id>" line,
-# and "<specific-direction>" the id on its "Direction: <id>" line.
+# "<specific-direction>" the id on its "Direction: <id>" line, and
+# "<specific-paper>" the arXiv ID on its "Paper: <id>" line ("/" in an
+# old-style ID written as "_").
 #
-# Tasks with `works_on` take one goal or one direction: the writer picks it
-# (--goal ID, --direction ID, or one at random) and the commit names it.
+# Tasks with `works_on` take one goal, direction or paper: the writer picks
+# it (--goal ID, --direction ID, --paper ID, or one at random) and the commit
+# names it. The reviewers then also score the change against that task's
+# handbook (Evidence, Direction or Paper; see Reviewer/reviewer.toml).
 #
 # Tasks with `made_by = "arena"` are made only by PhyslibArena's own Gerrit
-# account, when a maintainer approves a question or a direction there. The
+# account, when a maintainer approves a question, a direction or a paper there. The
 # writer can't run them, and the reviewers refuse them from anyone else.
 
 [writer-task.clean-up]
@@ -37,6 +41,13 @@ permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "docs/referen
 prompt = "Tasks/Direction/Prompt.md"
 works_on = "direction"
 
+[writer-task.paper]
+name = "Link a paper's results to the library"
+prompt = "Tasks/Paper/Prompt.md"
+description = "Takes a paper from ./Papers/<arXiv id>/ and links its results to declarations in ./PhyslibFrontier, in ./Papers/<arXiv id>/links.jsonl (Literature Links format, one annotation per line), adding to the library where a result isn't there yet. The paper's _defaults.json is never changed."
+permissions = ["PhyslibFrontier.lean", "./PhyslibFrontier/*.lean", "docs/references.bib", "./Papers/<specific-paper>/links.jsonl"]
+works_on = "paper"
+
 [writer-task.attribution]
 name = "To help ensure that work done is properly attributed."
 description = "Helps find places within the project where attribution to the existing literature is bad, and could be improved."
@@ -47,6 +58,12 @@ prompt = "Tasks/Attribution/Prompt.md"
 name = "Add a goal approved on PhyslibArena"
 description = "Adds ./Goals/<id>/Goal.md: a physics question a maintainer approved on PhyslibArena."
 permissions = ["./Goals/<specific-goal>/Goal.md"]
+made_by = "arena"
+
+[writer-task.add-paper]
+name = "Add a paper approved on PhyslibArena"
+description = "Adds ./Papers/<arXiv id>/_defaults.json: the details of an arXiv paper a maintainer approved on PhyslibArena, shared by every link to it."
+permissions = ["./Papers/<specific-paper>/_defaults.json"]
 made_by = "arena"
 
 [writer-task.add-direction]

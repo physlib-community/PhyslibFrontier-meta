@@ -1,10 +1,12 @@
-"""PhyslibArena: suggest questions and directions for PhyslibFrontier.
+"""PhyslibArena: suggest questions, directions and papers for PhyslibFrontier.
 
-Signed-in people submit a question or a direction. It waits in a holding
-area until a maintainer approves or rejects it. Approving it opens a change
-on the Core server that adds Goals/<id>/Goal.md or Directions/<id>.md; once
-the reviewers merge it, the Arena lists it, and the writer and reviewer
-agents read it from the repository. The agents never talk to the Arena.
+Signed-in people submit a question, a direction or a paper (by its arXiv
+ID). It waits in a holding area until a maintainer approves or rejects it.
+Approving it opens a change on the Core server that adds Goals/<id>/Goal.md,
+Directions/<id>.md or Papers/<arXiv id>/_defaults.json; once the reviewers
+merge it, the Arena lists it, and the writer and reviewer agents read it
+from the repository. The agents never talk to the Arena. A paper's page
+shows how its results link to the library (Papers/<arXiv id>/links.jsonl).
 
     python3 backend/server.py                   local trial, read-only
     python3 backend/server.py --dev-login NAME  local trial, signed in as NAME
@@ -24,8 +26,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import arxiv
 from core import ITEM_ID, Core, CoreError, slug
 from github_auth import AuthError, GithubAuth, GithubUser
+from papers import PAPER_ID, folder_name
 from submissions import NOTE_LIMIT, Submissions, clean_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -158,6 +162,14 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
             if path == "/api/directions":
                 return self.json(HTTPStatus.OK, {"directions": [d.public() for d in core.directions()],
                                                  "error": core.error})
+            if path == "/api/papers":
+                return self.json(HTTPStatus.OK, {"papers": core.papers(), "error": core.error})
+            match = re.fullmatch(r"/api/papers/([A-Za-z0-9._-]{1,64})", path)
+            if match:
+                paper = core.paper(match[1])
+                if paper is None:
+                    return self.json(HTTPStatus.NOT_FOUND, {"error": "No such paper."})
+                return self.json(HTTPStatus.OK, paper)
             match = re.fullmatch(r"/api/goals/([a-z0-9-]{1,64})", path)
             if match:
                 goal = next((g for g in core.goals() if g.id == match[1]), None)
@@ -189,8 +201,11 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
             try:
                 payload = self.read_json()
                 if path == "/api/submissions":
-                    created = submissions.submit(user.login, payload.get("kind"), payload.get("title"),
-                                                 payload.get("text"))
+                    if payload.get("kind") == "paper":
+                        created = self.submit_paper(user.login, payload)
+                    else:
+                        created = submissions.submit(user.login, payload.get("kind"), payload.get("title"),
+                                                     payload.get("text"))
                     return self.json(HTTPStatus.OK, {"submission": created.public()})
                 if path == "/api/submissions/decide":
                     if user.login not in maintainers:
@@ -200,9 +215,16 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
                 return self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             except KeyError:
                 return self.json(HTTPStatus.NOT_FOUND, {"error": "No such submission."})
-            except CoreError as error:
+            except (CoreError, arxiv.ArxivError) as error:
                 return self.json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
             return self.json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
+
+        def submit_paper(self, author: str, payload: dict):
+            paper = arxiv.normalize(payload.get("arxiv"))
+            if core.has_paper(paper):
+                raise ValueError(f"arXiv:{paper} is already in PhyslibFrontier.")
+            meta = arxiv.lookup(paper)
+            return submissions.submit(author, "paper", meta["title"], payload.get("text", ""), meta)
 
         def decide(self, maintainer: str, payload: dict):
             submission = submissions.get(payload.get("id"))
@@ -214,6 +236,8 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
             if payload.get("decision") != "approve":
                 raise ValueError("Approve or reject.")
             core.refresh(force=True)
+            if submission.kind == "paper":
+                return self.approve_paper(submission, maintainer, note)
             taken = core.taken_ids() | submissions.item_ids()
             base = slug(submission.title)
             item_id, n = base, 2
@@ -229,6 +253,22 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
                                           f"Add {kind}: {submission.title}"[:120], footer)
             return submissions.decide(submission.id, maintainer, "approved", note, item_id, change_url)
 
+        def approve_paper(self, submission, maintainer: str, note: str | None):
+            meta = json.loads(submission.meta or "{}")
+            paper = meta.get("arxiv", "")
+            item_id = folder_name(paper)
+            if not PAPER_ID.fullmatch(item_id):
+                raise ValueError("This submission has no valid arXiv ID.")
+            if core.has_paper(paper) or item_id in submissions.item_ids():
+                raise ValueError(f"arXiv:{paper} has already been added.")
+            content = json.dumps(arxiv.defaults_file(meta), indent=2, ensure_ascii=False) + "\n"
+            footer = (f"Proposed by @{submission.author} on PhyslibArena and approved by @{maintainer}.\n\n"
+                      f"Task: add-paper\nPaper: {item_id}\n"
+                      f"Arena-Submission: {submission.id}\nApproved-by: {maintainer}")
+            change_url = core.open_change(f"Papers/{item_id}/_defaults.json", content,
+                                          f"Add paper arXiv:{paper}: {submission.title}"[:120], footer)
+            return submissions.decide(submission.id, maintainer, "approved", note, item_id, change_url)
+
     return Handler
 
 
@@ -240,7 +280,7 @@ def main():
     parser.add_argument("--frontend-dir", type=Path, default=ROOT / "public")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "backend" / ".local")
     parser.add_argument("--public-origin", help="The Arena's public address, e.g. https://arena.physlib.io")
-    parser.add_argument("--public-read-only", action="store_true", help="Show goals and directions; no sign-in.")
+    parser.add_argument("--public-read-only", action="store_true", help="Show goals, directions and papers; no sign-in.")
     parser.add_argument("--github-client-id-file", type=Path)
     parser.add_argument("--github-client-secret-file", type=Path)
     parser.add_argument("--dev-login", help="Local trial only: act as this GitHub user, without signing in.")

@@ -20,14 +20,14 @@ The writer runs an AI agent on your own computer to make one change to PhyslibFr
 
 1. **Fetches the latest code** from the Core server into `Writer/.data/workspace`, replacing whatever the last run left there.
 2. **Downloads the toolchain and dependencies**, and builds Physlib, once for each version. This step has network access, so it only ever sees `lean-toolchain`, `lakefile.toml` and `lake-manifest.json`, and only when they name sources the reviewers allow.
-3. **Runs the agent.** It gets the task, the contribution handbook pages the code review will check it against, the project's general directions from `Directions/`, and, for a goal, the goal from `Goals/<id>/Goal.md`. It reads and edits files, runs commands such as `lake build`, and runs the reviewers' CI with its `check` tool until everything passes. Then it submits a title and description.
+3. **Runs the agent.** It gets the task, the review handbooks its change will be scored against (the Code handbook, plus the task's own handbook for a goal, direction or paper), the project's general directions from `Directions/`, and the goal, direction or paper it works on (for a paper, also the paper's PDF). It reads and edits files, runs commands such as `lake build`, and runs the reviewers' CI with its `check` tool until everything passes. Then it submits a title and description.
 4. **Keeps only the files the task may change.** Anything else the agent changed is left out, and the writer tells you.
 5. **Runs the reviewers' CI one last time**: the build, with no warnings allowed, and every script in [`Reviewer/CI-scripts`](../Reviewer/CI-scripts). If anything fails, nothing is uploaded.
-6. **Shows you the commit and asks before uploading.** The commit message ends with `Task: <id>` (and `Goal: <id>` for a goal), which the reviewers use to find the task, and a `Change-Id` for Gerrit. It's uploaded to `refs/for/main`, and the writer prints the link to the change.
+6. **Shows you the commit and asks before uploading.** The commit message ends with `Task: <id>` (and `Goal: <id>`, `Direction: <id>` or `Paper: <id>` for those tasks), which the reviewers use to find the task, and a `Change-Id` for Gerrit. It's uploaded to `refs/for/main`, and the writer prints the link to the change.
 
 Options: `--note "..."` gives the agent extra directions, `--no-upload` stops before uploading, and `--yes` uploads without asking.
 
-To work on a goal or apply a direction, name one by its ID, or leave it out to have one chosen at random:
+To work on a goal, apply a direction or link a paper, name one by its ID, or leave it out to have one chosen at random:
 
 ```sh
 ./Writer/write goals                     # list the goals; open ones first
@@ -37,11 +37,15 @@ To work on a goal or apply a direction, name one by its ID, or leave it out to h
 ./Writer/write directions                # list the directions
 ./Writer/write direction                 # a direction, chosen at random
 ./Writer/write direction --direction prefer-si-units
+
+./Writer/write papers                    # list the papers; least linked first
+./Writer/write paper                     # a paper, chosen at random
+./Writer/write paper --paper quant-ph_0302092
 ```
 
-A goal is open until it has `Evidence/Solution.lean`. The commit names what was worked on (`Goal: <id>` or `Direction: <id>`), and the reviewers check the change against it.
+A goal is open until it has `Evidence/Solution.lean`. A paper is named by its arXiv ID, with `/` in an old-style ID written as `_`. The commit names what was worked on (`Goal: <id>`, `Direction: <id>` or `Paper: <id>`), and the reviewers score the change against that task's handbook as well as the Code handbook.
 
-Goals and directions come only from the repository on the Core server: `Goals/<id>/Goal.md` and `Directions/*.md`, added there when a maintainer approves them on PhyslibArena. The writer never contacts the Arena. For a goal, the agent may only change the library and the goal's evidence: `Goals/<id>/Evidence/Basic.md`, `Challenge.lean` and `Solution.lean`. It can never change the goal's `Goal.md`.
+Goals, directions and papers come only from the repository on the Core server: `Goals/<id>/Goal.md`, `Directions/*.md` and `Papers/<arXiv id>/_defaults.json`, added there when a maintainer approves them on PhyslibArena. The writer never contacts the Arena. For a goal, the agent may only change the library and the goal's evidence: `Goals/<id>/Evidence/Basic.md`, `Challenge.lean` and `Solution.lean`. It can never change the goal's `Goal.md`. For a paper, it may only change the library and the paper's `links.jsonl`, never its `_defaults.json`. The writer downloads the paper's PDF from arxiv.org (the version in `_defaults.json`) and gives it to the agent, since the agent's sandbox has no network.
 
 ## How your computer is protected
 

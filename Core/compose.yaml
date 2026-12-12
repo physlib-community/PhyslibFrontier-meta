@@ -19,6 +19,7 @@ services:
       - etc:/var/gerrit/etc
       - data:/var/gerrit/data
       - plugins:/var/gerrit/plugins
+      - static:/var/gerrit/static
       - logs:/var/gerrit/logs
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/config/server/version"]
@@ -63,6 +64,7 @@ services:
     volumes:
       - etc:/site/etc
       - plugins:/site/plugins
+      - static:/site/static
       - setup-state:/state
       - ./gerrit.config:/config/gerrit.config:ro
       - ./project.config:/config/project.config:ro
@@ -75,6 +77,7 @@ volumes:
   etc:
   data:
   plugins:
+  static:
   logs:
   setup-state:
   status-disk:

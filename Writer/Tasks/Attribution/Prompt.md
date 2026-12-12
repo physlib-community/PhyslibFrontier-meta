@@ -1,6 +1,6 @@
 ## Improving attribution
 
-Your job is to find places in `PhyslibFrontier/` where results that come from the literature aren't properly credited, and credit them, following the `References.md` page of the contribution handbook. You change documentation and `docs/references.bib` only, never what the Lean code says.
+Your job is to find places in `PhyslibFrontier/` where results that come from the literature aren't properly credited, and credit them, following the `References.md` page of the Code handbook. You change documentation and `docs/references.bib` only, never what the Lean code says.
 
 ### What to look for
 

@@ -23,8 +23,9 @@ The project has four parts. Each has its own README with more detail. The table 
 | | [`server/`](Core/server) | If you want to change how the Core is installed on a server, updated or secured. [`Core/server/README.md`](Core/server/README.md) has the instructions for running it. |
 | | [`status/`](Core/status) | If you want the public status page to check or show something new. |
 | **[Reviewer](Reviewer)**: the trusted servers that check each change and vote on it | [`CI-scripts/`](Reviewer/CI-scripts) | If you have an automated, deterministic check that you think every change should pass, such as a linter or a style rule a script can decide. |
-| | [`Code-Review/Prompt.md`](Reviewer/Code-Review/Prompt.md) | If you want to change *how* the AI code reviewer judges a change, such as how strict it is or what it may count against a change. The rules themselves belong in the handbook pages (next row). |
-| | [`Code-Review/handbook/`](Reviewer/Code-Review/handbook) | If you have a softer rule, one that needs judgement rather than a script, that applies to PhyslibFrontier. A page here with the same name as a Physlib handbook page replaces it. If the rule applies to Physlib more generally, add it to [Physlib's contribution handbook](https://github.com/leanprover-community/physlib/tree/master/docs/ContributionHandbook) instead, which the code review also uses. |
+| | [`Code-Review/Prompt.md`](Reviewer/Code-Review/Prompt.md) | If you want to change *how* the AI code reviewer judges a change, such as how strict it is or what it may count against a change. The rules themselves belong in the handbook pages (next rows). |
+| | [`Code-Review/Code-Handbook/`](Reviewer/Code-Review/Code-Handbook) | If you have a softer rule about code, one that needs judgement rather than a script, that applies to PhyslibFrontier. A page here with the same name as a Physlib handbook page replaces it, and `physlib_exclude` in `reviewer.toml` leaves Physlib pages out. If the rule applies to Physlib more generally, add it to [Physlib's contribution handbook](https://github.com/leanprover-community/physlib/tree/master/docs/ContributionHandbook) instead, which the Code handbook includes. |
+| | [`Code-Review/Evidence-Handbook/`](Reviewer/Code-Review/Evidence-Handbook), [`Direction-Handbook/`](Reviewer/Code-Review/Direction-Handbook), [`Paper-Handbook/`](Reviewer/Code-Review/Paper-Handbook) | If you want to change what counts as good evidence for a goal, a faithful application of a direction, or a correct link from a paper. Each is used only for its own task. |
 | | [`Security-Checks/Prompt.md`](Reviewer/Security-Checks/Prompt.md) | If you've spotted a way a change could harm a machine that builds it, mislead the reviewers, or make an unproved result look proved, which the security check should block. |
 | | [`reviewer.toml`](Reviewer/reviewer.toml) | If you want to change settings every reviewer server shares: vote values, sandbox limits, allowed dependency sources, the AI model, or review limits. |
 | | [`app/`](Reviewer/app), [`sandbox/`](Reviewer/sandbox) | If you want to change how the reviewer itself works: finding changes, running CI, calling the AI, voting, or the sandbox that builds changes. |
@@ -32,7 +33,7 @@ The project has four parts. Each has its own README with more detail. The table 
 | **[Writer](Writer)**: the AI agent you run on your own computer to make a change | [`tasks.toml`](Writer/tasks.toml) | If you want to propose a new kind of task for the writer, or change which files a task may edit. |
 | | [`Tasks/<task>/Prompt.md`](Writer/Tasks) | If you want to improve the instructions the agent gets for one task, for example [`Goal`](Writer/Tasks/Goal/Prompt.md) for working on a goal. |
 | | [`writer/`](Writer/writer), [`writer.toml`](Writer/writer.toml) | If you want to change the agent itself: its tools, model, sandbox, or how it checks and uploads a change. |
-| **[Arena](Arena)**: the PhyslibArena website, where people submit questions and directions for a maintainer to approve | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
+| **[Arena](Arena)**: the PhyslibArena website, where people submit questions, directions and papers for a maintainer to approve | [`public/`](Arena/public) | If you want to improve the website's pages, layout or styles. See the [design guide](Arena/DESIGN.md) first. |
 | | [`backend/`](Arena/backend) | If you want to change how submissions are handled, approved and added to the repository, or how sign-in works. |
 | | [`server/`](Arena/server) | If you want to change how the Arena is installed on a server, updated or secured. [`Arena/server/README.md`](Arena/server/README.md) has the instructions for running it. |
 
@@ -47,7 +48,7 @@ flowchart TB
   providers([AI providers])
 
   subgraph arena["PhyslibArena server"]
-    question["Holding area<br/>submitted questions and directions"]
+    question["Holding area<br/>submitted questions, directions and papers"]
     arenaReviewer["Maintainer<br/>approves or rejects"]
   end
 
@@ -55,7 +56,7 @@ flowchart TB
 
   subgraph core["Core server: hosts code, runs none"]
     changes["Pending changes<br/>refs/changes"]
-    main["Main branch<br/>Goals/ and Directions/ live here"]
+    main["Main branch<br/>Goals/, Directions/ and Papers/ live here"]
   end
 
   subgraph reviewer["Trusted reviewer servers × N: identical, each run by a trusted person"]
@@ -68,7 +69,7 @@ flowchart TB
   askers -- "A. submit" --> question
   question -- "B. review" --> arenaReviewer
   arenaReviewer -- "C. approved: the Arena opens a change" --> changes
-  main -- "D. read goals and directions" --> author
+  main -- "D. read goals, directions and papers" --> author
 
   donors -- "1. donate keys" --> vault
   author -- "2. personal keys" --> providers
