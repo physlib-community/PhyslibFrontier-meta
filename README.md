@@ -12,6 +12,15 @@ More details to come shortly.
 1. A community effort to set up the best workflow for autoformalizing physics, with the intent of answering physics-related questions (this repo).
 2. To use the the outcome to answer physics-related questions (the Physlib arena). 
 
+## Contribute with your Claude subscription
+
+```sh
+uv tool install git+https://github.com/physlib-community/PhyslibFrontier-meta#subdirectory=Writer
+physlib-frontier work --loop
+```
+
+This runs the writer on your computer: it picks a useful task, makes a change, checks it and uploads it for review, again and again until you press Ctrl-C, and keeps itself up to date. You need uv, git, Docker, [Claude Code](https://claude.com/claude-code) signed in to your subscription, and an account on [frontier.physlib.io](https://frontier.physlib.io/). See [`Writer/README.md`](Writer/README.md).
+
 ## Parts to this project 
 
 The project has four parts. Each has its own README with more detail. The table lists the files you're most likely to want to change, and when you might want to.

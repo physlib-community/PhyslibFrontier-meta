@@ -3,10 +3,15 @@
 # whenever you want to change your settings or check they still work.
 #
 #   ./Writer/setup                   ask for anything missing, then check everything
+#   ./Writer/setup --api             also store an Anthropic API key, to run the agent
+#                                    with it instead of your Claude subscription
 #   ./Writer/setup --replace SECRET  enter a new value for one secret:
-#                                    anthropic-api-key or gerrit-http-password
+#                                    gerrit-http-password or anthropic-api-key
+#   ./Writer/setup --refresh         only update the Python packages and the sandbox
+#                                    (run by physlib-frontier after an update)
 #
-# Needs Docker (Docker Desktop on macOS and Windows), git, curl and Python 3.11 or later.
+# Needs Docker (Docker Desktop on macOS and Windows), git, curl and Python 3.11 or
+# later, and Claude Code signed in to your Claude subscription (or an API key).
 # Secrets are kept one per file in Writer/secrets/, readable only by you.
 set -euo pipefail
 umask 077
@@ -17,11 +22,15 @@ ENV_FILE="$WRITER_DIR/.env"
 SECRETS_DIR="$WRITER_DIR/secrets"
 ANTHROPIC_VERSION=2026-10-21
 REPLACE=""
+API=no
+REFRESH=no
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --replace) shift; REPLACE="${1:?--replace needs a secret name}" ;;
+    --api) API=yes ;;
+    --refresh) REFRESH=yes ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -40,10 +49,12 @@ command -v docker >/dev/null || die "Docker is not installed. Install Docker Des
 docker info >/dev/null 2>&1 || die "Docker is not running, or this user can't use it."
 command -v git >/dev/null || die "git is not installed."
 command -v curl >/dev/null || die "curl is not installed."
-PYTHON="$(command -v python3 || true)"
+# physlib-frontier passes the Python uv installed it with, which is new enough
+# even where the system's python3 isn't (older macOS).
+PYTHON="${WRITER_PYTHON:-$(command -v python3 || true)}"
 [ -n "$PYTHON" ] || die "Python 3 is not installed."
 "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "The writer needs Python 3.11 or later."
-if docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+if grep -q '"runsc"' <<<"$(docker info --format '{{json .Runtimes}}')"; then
   echo "gVisor is available: commands will run under it."
 else
   echo "gVisor isn't available, so commands run in an ordinary Docker container (on macOS and Windows,"
@@ -63,10 +74,29 @@ ask() {
   printf '%s' "${value:-${2:-}}"
 }
 
+install_packages() {
+  say "Installing the writer's Python packages"
+  [ -x "$WRITER_DIR/.venv/bin/python" ] || "$PYTHON" -m venv "$WRITER_DIR/.venv"
+  "$WRITER_DIR/.venv/bin/pip" install -q --disable-pip-version-check --upgrade -r "$WRITER_DIR/requirements.txt"
+}
+build_sandbox() {
+  say "Building the sandbox"
+  IMAGE="$(sed -n '/^\[sandbox\]/,/^\[/{s/^image *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
+  docker build -q -t "$IMAGE" "$META_DIR/Reviewer/sandbox" >/dev/null
+  echo "Built $IMAGE, the same sandbox the reviewers use."
+}
+if [ "$REFRESH" = yes ]; then
+  install_packages
+  build_sandbox
+  exit 0
+fi
+
 say "Your settings"
 if [ -f "$ENV_FILE" ]; then
+  set -a
   # shellcheck disable=SC1090
-  set -a; . "$ENV_FILE"; set +a
+  . "$ENV_FILE"
+  set +a
 fi
 CORE_URL="$(sed -n '/^\[core\]/,/^\[/{s/^url *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
 CORE_URL="${CORE_URL%/}/"
@@ -99,7 +129,9 @@ store_secret() {
   [ -n "$value" ] || die "$name can't be empty."
   printf '%s' "$value" > "$file.new"; mv -f "$file.new" "$file"
 }
-for name in anthropic-api-key gerrit-http-password; do
+if [ "$REPLACE" = anthropic-api-key ]; then API=yes; fi
+for name in gerrit-http-password anthropic-api-key; do
+  if [ "$name" = anthropic-api-key ] && [ "$API" = no ] && [ ! -s "$SECRETS_DIR/$name" ]; then continue; fi
   if [ "$name" = "$REPLACE" ] || [ ! -s "$SECRETS_DIR/$name" ]; then store_secret "$name"; fi
   chmod 600 "$SECRETS_DIR/$name"
 done
@@ -115,6 +147,19 @@ case "$status" in
   *) die "Gerrit answered with HTTP $status." ;;
 esac
 
+say "Checking Claude Code"
+if command -v claude >/dev/null; then
+  if grep -q '"loggedIn": *true' <<<"$(claude auth status 2>/dev/null)"; then
+    echo "Claude Code is signed in: the agent runs on your Claude subscription."
+  else
+    echo "Claude Code isn't signed in. Run: claude auth login"
+  fi
+else
+  echo "Claude Code isn't installed. To use your Claude subscription, install it from"
+  echo "https://claude.com/claude-code and run: claude auth login"
+fi
+
+if [ -s "$SECRETS_DIR/anthropic-api-key" ]; then
 say "Checking your Anthropic API key"
 status="$( { printf 'header = %s\n' "$(quote "x-api-key: $(cat "$SECRETS_DIR/anthropic-api-key")")"
              printf 'header = "anthropic-version: %s"\n' "$ANTHROPIC_VERSION"; } \
@@ -125,16 +170,12 @@ case "$status" in
   401|403) die "Anthropic rejected the API key. Fix it with: ./Writer/setup --replace anthropic-api-key" ;;
   *) echo "api.anthropic.com answered with HTTP $status; the key may still be fine." ;;
 esac
+fi
 
-say "Installing the writer's Python packages"
-[ -x "$WRITER_DIR/.venv/bin/python" ] || "$PYTHON" -m venv "$WRITER_DIR/.venv"
-"$WRITER_DIR/.venv/bin/pip" install -q --upgrade -r "$WRITER_DIR/requirements.txt"
-
-say "Building the sandbox"
-IMAGE="$(sed -n '/^\[sandbox\]/,/^\[/{s/^image *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
-docker build -q -t "$IMAGE" "$META_DIR/Reviewer/sandbox" >/dev/null
-echo "Built $IMAGE, the same sandbox the reviewers use."
+install_packages
+build_sandbox
 
 say "The writer is ready"
-echo "List the tasks:  ./Writer/write list"
-echo "Run one:         ./Writer/write clean-up"
+echo "Do a useful change:       ./Writer/write work"
+echo "Keep going until Ctrl-C:  ./Writer/write work --loop"
+echo "(or physlib-frontier work --loop, if you installed it with uv)"

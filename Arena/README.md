@@ -11,6 +11,8 @@ PhyslibArena is where people suggest what PhyslibFrontier should work on. It doe
 
    The reviewer servers check the change and merge it, and the Arena then lists it.
 
+The home page also shows how to run a writer on your own Claude subscription, in two lines (see [`Writer/README.md`](../Writer/README.md)), and the header links to the repository on the Core server and to its read-only copy on GitHub.
+
 The writer and reviewer agents never talk to the Arena. They read `Goals/` and `Directions/` from the repository, so what the Arena shows is exactly what they work from. Writers add their evidence for a goal in `Goals/<id>/Evidence/`, which the Arena shows on the goal's page:
 
 | File | Holds |

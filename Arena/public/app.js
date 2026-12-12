@@ -348,6 +348,20 @@ async function route() {
 
 // ------------------------------------------------------------ start
 
+// Copy buttons next to commands.
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const text = button.parentElement.querySelector("code").textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select and copy";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
+
 // The form asks for an arXiv ID for a paper, and a title otherwise.
 function showKindFields() {
   const kind = $("#submit-form").elements.kind.value;
@@ -388,6 +402,11 @@ async function start() {
     notice(error.message);
   }
   const user = state.user;
+  // Links to the Core and the mirror, as this Arena's server knows them.
+  for (const node of document.querySelectorAll("[data-link]")) {
+    const href = node.dataset.link === "core" ? state.core_url : state.mirror_url;
+    if (typeof href === "string" && /^https?:\/\//.test(href)) node.href = href;
+  }
   $("#sign-in").hidden = Boolean(user) || !state.sign_in;
   $("#sign-in").href = `/auth/github/start?return=${encodeURIComponent(location.hash || "#goals")}`;
   $("#account").hidden = !user;

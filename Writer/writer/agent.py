@@ -1,9 +1,11 @@
 """The writing agent: Claude with tools to read, edit, build and check the project.
 
-The agent's loop runs here, on your computer, and holds the API key. Its
-tools that only read or edit files run here too, confined to the project
-folder, and edits are refused for files the task may not change. Every
-command it runs goes to the sandbox, with no network and no secrets.
+The agent's loop runs here, on your computer: with your API key (run_agent
+below), or with Claude Code on your Claude subscription (claude_code.py),
+which gets these same tools over MCP and none of its own. The tools that
+only read or edit files run here, confined to the project folder, and edits
+are refused for files the task may not change. Every command the agent runs
+goes to the sandbox, with no network and no secrets.
 """
 
 from __future__ import annotations

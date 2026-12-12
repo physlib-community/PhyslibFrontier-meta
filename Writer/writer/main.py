@@ -1,5 +1,8 @@
 """Write a change to PhyslibFrontier with an AI agent, on your own computer.
 
+    ./Writer/write work                    choose a useful task, do it, check it and upload it
+    ./Writer/write work --loop             keep doing that, one change after another, until Ctrl-C
+    ./Writer/write doctor                  check that everything the writer needs is in place
     ./Writer/write list                    list the tasks
     ./Writer/write goals                   list the goals, open ones first (from the Core server)
     ./Writer/write directions              list the directions
@@ -13,9 +16,13 @@
     ./Writer/write paper --paper ID        link results of the paper in Papers/ID/
 
 Options:
+    --agent claude  run the agent with Claude Code on your Claude subscription (the default
+                    when Claude Code is installed and signed in)
+    --agent api     run it with your Anthropic API key (./Writer/setup --api)
+    --task TASK     with work: the task to do, instead of one chosen for you
     --note TEXT     extra directions for the agent
     --no-upload     stop before uploading, leaving the change in Writer/.data/workspace
-    --yes           upload without asking first
+    --yes           upload without asking first (work always does: the reviewers check it)
 
 Each run starts from the Core server's latest code, runs the agent, runs the
 reviewers' checks, and, if they pass and you agree, uploads the change with
@@ -34,6 +41,7 @@ from __future__ import annotations
 import argparse
 import base64
 import fcntl
+import time
 import json
 import os
 import random
@@ -45,8 +53,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import claude_code
 import handbook
-from agent import Context, run_agent, system_prompt
+from agent import Context, make_tools, run_agent, system_prompt
 from sandbox import DependencyError, Sandbox, check_docker
 from workspace import Workspace, allowed
 
@@ -146,7 +155,7 @@ def load_toml(path: Path) -> dict:
         return tomllib.load(f)
 
 
-def load_env() -> dict[str, str]:
+def load_env(agent: str) -> dict[str, str]:
     env = {}
     path = WRITER / ".env"
     if path.exists():
@@ -155,10 +164,66 @@ def load_env() -> dict[str, str]:
                 key, value = line.split("=", 1)
                 env[key.strip()] = value.strip()
     missing = [key for key in ("GERRIT_USER", "GIT_NAME", "GIT_EMAIL") if not env.get(key)]
-    secrets = [name for name in ("anthropic-api-key", "gerrit-http-password") if not (SECRETS / name).is_file()]
+    needed = ["gerrit-http-password"] + (["anthropic-api-key"] if agent == "api" else [])
+    secrets = [name for name in needed if not (SECRETS / name).is_file()]
     if missing or secrets:
-        raise SystemExit("The writer isn't set up yet. Run ./Writer/setup first.")
+        raise SystemExit("The writer isn't set up yet. Run ./Writer/setup first"
+                         + (" (with --api, to store an API key)." if "anthropic-api-key" in secrets else "."))
     return env
+
+
+def choose_agent(asked: str | None, cfg: dict) -> str:
+    """claude (Claude Code, your subscription) or api (your API key)."""
+    agent = asked or cfg["agent"].get("backend", "auto")
+    if agent == "auto":
+        status = claude_code.login_status()
+        if status and status.get("loggedIn"):
+            return "claude"
+        if (SECRETS / "anthropic-api-key").is_file():
+            return "api"
+        if status is None:
+            raise SystemExit("Install Claude Code (https://claude.com/claude-code) and sign in with "
+                             "`claude auth login` to use your Claude subscription, or store an API key "
+                             "with ./Writer/setup --api.")
+        raise SystemExit("Claude Code isn't signed in. Run `claude auth login`, or store an API key with "
+                         "./Writer/setup --api.")
+    if agent not in ("claude", "api"):
+        raise SystemExit(f"Unknown agent `{agent}`: use claude or api.")
+    return agent
+
+
+def resolve_task(tasks: dict, task_id: str, args) -> tuple[dict, str | None]:
+    """The task and what it works on, after checking the ID and the --goal/--direction/--paper options."""
+    if task_id not in tasks or tasks[task_id].get("made_by") == "arena":
+        raise SystemExit(f"Unknown task `{task_id}`. See ./Writer/write list.")
+    task = tasks[task_id]
+    works_on = task.get("works_on")
+    if works_on not in (None, "goal", "direction", "paper"):
+        raise SystemExit(f"Task `{task_id}` works on `{works_on}`, which the writer doesn't know.")
+    for kind, value in (("goal", args.goal), ("direction", args.direction), ("paper", args.paper)):
+        if value and works_on != kind:
+            raise SystemExit(f"Task `{task_id}` doesn't work on a {kind}; leave out --{kind}.")
+        if value and not (PAPER_ID if kind == "paper" else ITEM_ID).fullmatch(value):
+            raise SystemExit(f"That isn't a {kind} ID. See ./Writer/write {kind}s.")
+    return task, works_on
+
+
+# The tasks `work` chooses from, and how often: goals first, then papers and
+# directions, with the occasional tidy-up. A task is left out when there is
+# nothing for it to work on. (Bumping versions is left to people.)
+AUTO_TASKS = {"goal": 4, "paper": 2, "direction": 2, "clean-up": 1, "attribution": 1}
+
+
+def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict) -> str:
+    weights = dict(AUTO_TASKS)
+    if not any(not solved for _, solved in goals_in(workspace, rev).values()):
+        weights.pop("goal")
+    if not papers_in(workspace, rev):
+        weights.pop("paper")
+    if not directions:
+        weights.pop("direction")
+    names = [name for name in weights if name in tasks]
+    return random.choices(names, weights=[weights[name] for name in names])[0]
 
 
 def ci_report(results) -> tuple[bool, str]:
@@ -175,6 +240,9 @@ def ci_report(results) -> tuple[bool, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("task")
+    parser.add_argument("--task", dest="work_task", help="with work: the task to do (default: chosen for you)")
+    parser.add_argument("--loop", action="store_true", help="with work: keep going until Ctrl-C")
+    parser.add_argument("--agent", choices=["claude", "api"], help="claude (your subscription) or api (API key)")
     parser.add_argument("--goal", help="a goal's ID (default: an open goal at random)")
     parser.add_argument("--direction", help="a direction's ID (default: one at random)")
     parser.add_argument("--paper", help="a paper's folder in Papers/, its arXiv ID (default: one at random)")
@@ -214,19 +282,24 @@ def main() -> int:
                 if not found:
                     log("There are no papers yet.")
         return 0
-    if args.task not in tasks or tasks[args.task].get("made_by") == "arena":
-        raise SystemExit(f"Unknown task `{args.task}`. See ./Writer/write list.")
-    task = tasks[args.task]
-    works_on = task.get("works_on")
-    if works_on not in (None, "goal", "direction", "paper"):
-        raise SystemExit(f"Task `{args.task}` works on `{works_on}`, which the writer doesn't know.")
-    for kind, value in (("goal", args.goal), ("direction", args.direction), ("paper", args.paper)):
-        if value and works_on != kind:
-            raise SystemExit(f"Task `{args.task}` doesn't work on a {kind}; leave out --{kind}.")
-        if value and not (PAPER_ID if kind == "paper" else ITEM_ID).fullmatch(value):
-            raise SystemExit(f"That isn't a {kind} ID. See ./Writer/write {kind}s.")
+    if args.task == "doctor":
+        return doctor(cfg, args.agent)
+    if args.task == "work":
+        return work(args, cfg, reviewer_cfg, tasks, project_url)
+    if args.loop or args.work_task:
+        raise SystemExit("--loop and --task go with work, for example: ./Writer/write work --loop")
+    return run_round(args, args.task, args.yes, cfg, reviewer_cfg, tasks, project_url)
 
-    env = load_env()
+
+def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> int:
+    """Make one change: 0 if it was uploaded (or left for you with --no-upload), 1 if not."""
+    core = cfg["core"]
+    if task_id == "auto":   # chosen once the latest code is in, unless an option settles it
+        task_id = next((kind for kind in ("goal", "direction", "paper") if getattr(args, kind)), "auto")
+    if task_id != "auto":
+        task, works_on = resolve_task(tasks, task_id, args)
+    agent = choose_agent(args.agent, cfg)
+    env = load_env(agent)
     check_docker()
     DATA.mkdir(exist_ok=True)
     lock = (DATA / "lock").open("w")
@@ -234,13 +307,25 @@ def main() -> int:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise SystemExit("Another ./Writer/write is already running.") from None
+    try:
+        return _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agent, env,
+                      *((task, works_on) if task_id != "auto" else (None, None)))
+    finally:
+        lock.close()
 
+
+def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agent, env, task, works_on) -> int:
     # 1. Start from the Core server's latest code, and read the goal and the
     #    directions from it.
     workspace = Workspace(DATA)
     log(f"Fetching the latest {core['project']} from {core['url']}")
     base = workspace.reset(project_url, core["branch"])
     directions = directions_in(workspace, base)
+    if task_id == "auto":
+        task_id = pick_task(workspace, base, directions, tasks)
+        task, works_on = resolve_task(tasks, task_id, args)
+        log(f"Chose the task `{task_id}`: {task.get('name', '')}")
+    log(f"Agent: {'Claude Code, on your Claude subscription' if agent == 'claude' else 'your Anthropic API key'}.")
     goal = direction = paper = None
     document = None
     if works_on == "goal":
@@ -267,7 +352,7 @@ def main() -> int:
         paper = (paper_id, workspace.committed_file(base, f"Papers/{paper_id}/_defaults.json"))
         log(f"Linking paper `{paper_id}`: {title}\nDownloading it from arxiv.org.")
         document = (f"arXiv:{paper_id.replace('_', '/')}{version or ''}: {title}"[:500],
-                    base64.standard_b64encode(paper_pdf(paper_id, version)).decode())
+                    paper_pdf(paper_id, version))
     may_change = lambda path: allowed(path, task.get("permissions", []),  # noqa: E731
                                       goal[0] if goal else None, direction[0] if direction else None,
                                       paper[0] if paper else None)
@@ -291,14 +376,17 @@ def main() -> int:
     task_prompt = prompt_path.read_text() if prompt_path and prompt_path.is_file() else ""
     if task.get("prompt") and not task_prompt:
         log(f"Note: the task's prompt file {task['prompt']} doesn't exist; using its description only.")
-    system = system_prompt(args.task, task, task_prompt, goal, direction, directions,
+    system = system_prompt(task_id, task, task_prompt, goal, direction, directions,
                            handbook.for_task(reviewer_cfg["code_review"], DATA, works_on, log), paper)
     ctx = Context(workspace=workspace, sandbox=sandbox, may_change=may_change, check=check,
                   can_update_dependencies=may_change("lake-manifest.json"),
                   output_characters=cfg["agent"]["output_characters"], log=log)
-    log(f"Starting the agent on task `{args.task}`.\n")
-    submission = run_agent((SECRETS / "anthropic-api-key").read_text().strip(), cfg, system, args.note, ctx,
-                           document)
+    log(f"Starting the agent on task `{task_id}`.\n")
+    if agent == "claude":
+        submission = claude_code.run_agent(cfg, system, args.note, ctx, make_tools(ctx), document)
+    else:
+        submission = run_agent((SECRETS / "anthropic-api-key").read_text().strip(), cfg, system, args.note, ctx,
+                               (document[0], base64.standard_b64encode(document[1]).decode()) if document else None)
     if submission is None:
         log("\nThe agent stopped without submitting a change. Nothing was uploaded.")
         return 1
@@ -322,7 +410,7 @@ def main() -> int:
         log(f"\nThe change doesn't pass CI, so it wasn't uploaded. It's in {workspace.root}.")
         return 1
 
-    message = f"{submission['title']}\n\n{submission['description']}\n\nTask: {args.task}"
+    message = f"{submission['title']}\n\n{submission['description']}\n\nTask: {task_id}"
     if goal:
         message += f"\nGoal: {goal[0]}"
     if direction:
@@ -333,7 +421,7 @@ def main() -> int:
     if args.no_upload:
         log(f"\nNot uploaded (--no-upload). The change is in {workspace.root}.")
         return 0
-    if not args.yes:
+    if not yes:
         answer = input(f"\nUpload this change to {core['url']} as {env['GERRIT_USER']}? [y/N] ")
         if answer.strip().lower() not in ("y", "yes"):
             log(f"Not uploaded. The change is in {workspace.root}.")
@@ -347,6 +435,113 @@ def main() -> int:
         if "http" in line:
             log(line.removeprefix("remote:").strip())
     return 0
+
+
+# ------------------------------------------------------------ work and doctor
+
+def relaunch() -> None:
+    """Start the next round through the physlib-frontier command, which updates this code first."""
+    launcher = os.environ.get("PHYSLIB_FRONTIER_LAUNCHER")
+    if launcher and os.path.isfile(launcher) and os.access(launcher, os.X_OK):
+        os.execv(launcher, [launcher, *sys.argv[1:]])
+
+
+def work(args, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> int:
+    """Choose a useful task, make the change, check it and upload it; with --loop, keep going."""
+    task_id = args.work_task or "auto"
+    if task_id != "auto":
+        resolve_task(tasks, task_id, args)
+    try:
+        while True:
+            try:
+                code = run_round(args, task_id, True, cfg, reviewer_cfg, tasks, project_url)
+            except claude_code.UsageLimit as limit:
+                if not args.loop:
+                    log(f"\nYour Claude usage limit is reached ({limit}). Try again later.")
+                    return 75
+                wait = max(600.0, limit.resets_at - time.time() + 120) if limit.resets_at else 1800.0
+                code = None
+                log(f"\nYour Claude usage limit is reached. Waiting until "
+                    f"{time.strftime('%H:%M', time.localtime(time.time() + wait))}, then carrying on.")
+            except claude_code.ClaudeCodeError as error:
+                if not args.loop:
+                    raise SystemExit(str(error)) from None
+                code, wait = 1, 600.0
+                log(f"\n{error}")
+            if not args.loop:
+                return code
+            if code is not None:
+                wait = 60.0 if code == 0 else 300.0
+            log(f"\nNext round in {max(1, round(wait / 60))} minute(s). Press Ctrl-C to stop.")
+            time.sleep(wait)
+            relaunch()   # returns only when not started through physlib-frontier
+    except KeyboardInterrupt:
+        log("\nStopped.")
+        return 0
+
+
+def doctor(cfg: dict, asked_agent: str | None) -> int:
+    """Check everything the writer needs, and say how to fix what's missing."""
+    import base64 as b64
+    import subprocess
+    import urllib.error
+    import urllib.request
+
+    problems = 0
+
+    def report(ok: bool, what: str, fix: str = "") -> None:
+        nonlocal problems
+        problems += 0 if ok else 1
+        log(f"  {'ok  ' if ok else 'FIX '} {what}" + (f"\n        {fix}" if fix and not ok else ""))
+
+    log("Checking the writer:")
+    home = os.environ.get("PHYSLIB_FRONTIER_HOME")
+    head = subprocess.run(["git", "-C", str(META), "log", "-1", "--format=%h %cs %s"], capture_output=True,
+                          text=True).stdout.strip()
+    log(f"  code {head}" + (f"  (kept up to date in {home})" if home else ""))
+    docker = subprocess.run(["docker", "info"], capture_output=True)
+    report(docker.returncode == 0, "Docker is running", "Start Docker (Docker Desktop on macOS and Windows).")
+    if docker.returncode == 0:
+        image = subprocess.run(["docker", "image", "inspect", cfg["sandbox"]["image"]], capture_output=True)
+        report(image.returncode == 0, "the sandbox image is built", "Run ./Writer/setup to build it.")
+    env = {}
+    if (WRITER / ".env").exists():
+        for line in (WRITER / ".env").read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, value = line.split("=", 1)
+                env[key.strip()] = value.strip()
+    password = SECRETS / "gerrit-http-password"
+    if env.get("GERRIT_USER") and password.is_file():
+        token = b64.b64encode(f"{env['GERRIT_USER']}:{password.read_text().strip()}".encode()).decode()
+        url = cfg["core"]["url"].rstrip("/") + "/a/accounts/self"
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": f"Basic {token}"}),
+                                   timeout=30)
+            report(True, f"signed in to {cfg['core']['url']} as {env['GERRIT_USER']}")
+        except urllib.error.HTTPError as error:
+            report(False, f"Gerrit refused {env['GERRIT_USER']} (HTTP {error.code})",
+                   "Make a new HTTP password and run ./Writer/setup --replace gerrit-http-password.")
+        except OSError as error:
+            report(False, f"can't reach {cfg['core']['url']} ({error})")
+    else:
+        report(False, "your Gerrit account", "Run ./Writer/setup (physlib-frontier asks on first use).")
+    status = claude_code.login_status()
+    if status is None:
+        log("  --   Claude Code isn't installed (needed for your Claude subscription): https://claude.com/claude-code")
+    elif status.get("loggedIn"):
+        log(f"  ok   Claude Code is signed in ({status.get('authMethod')}"
+            + (f", {status['email']}" if status.get("email") else "") + ")")
+    else:
+        log("  --   Claude Code isn't signed in: run `claude auth login`")
+    has_key = (SECRETS / "anthropic-api-key").is_file()
+    log(f"  {'ok  ' if has_key else '--  '} {'an' if has_key else 'no'} Anthropic API key stored"
+        + ("" if has_key else " (only needed with --agent api)"))
+    try:
+        log(f"Agent: {choose_agent(asked_agent, cfg)}.")
+    except SystemExit as error:
+        report(False, "an agent to run", str(error))
+    log("Everything's ready." if not problems else f"{problems} thing(s) to fix.")
+    return 0 if not problems else 1
 
 
 if __name__ == "__main__":

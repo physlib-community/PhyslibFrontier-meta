@@ -1,0 +1,24 @@
+# The physlib-frontier command, installed with
+#   uv tool install git+https://github.com/physlib-community/PhyslibFrontier-meta#subdirectory=Writer
+# It is only a launcher (physlib_frontier/cli.py, no dependencies): it keeps its
+# own clone of this repository up to date and runs the writer from there.
+[project]
+name = "physlib-frontier"
+version = "0.1.0"
+description = "Run the PhyslibFrontier writer on your Claude subscription, kept up to date automatically."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+physlib-frontier = "physlib_frontier.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Only the launcher is packaged: never settings, secrets or anything else in Writer/.
+[tool.hatch.build.targets.wheel]
+packages = ["physlib_frontier"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["physlib_frontier", "pyproject.toml"]

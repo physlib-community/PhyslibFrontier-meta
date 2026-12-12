@@ -14,12 +14,23 @@ project = "PhyslibFrontier"
 branch = "main"
 
 [agent]
+# Who runs the agent: "claude" (Claude Code, on your Claude subscription),
+# "api" (your Anthropic API key, ./Writer/setup --api), or "auto": Claude Code
+# when it's installed and signed in, otherwise the API key.
+backend = "auto"
 model = "claude-opus-5-5"
 effort = "high"
 max_tokens = 64000
 max_turns = 150                 # model turns before the writer gives up
 compact_after_tokens = 150000   # summarise older turns once the conversation is this long
 output_characters = 20000       # longest command output shown to the agent (the end is kept)
+
+# With Claude Code, which runs its own loop: the writer's tools are its only
+# tools (served to it over MCP on a local port), so commands still run in the
+# sandbox below and edits are still limited to what the task allows.
+[claude_code]
+max_tool_calls = 300            # after this, the agent is told to submit
+timeout_minutes = 240           # a round is stopped after this long
 
 # Every command the agent runs, such as `lake build`, runs in a container:
 # no network, no secrets, a read-only system, and only the project folder
