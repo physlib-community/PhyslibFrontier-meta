@@ -46,6 +46,8 @@ html { scroll-padding-top: 66px; }
 }
 .arena-header-links a:is(:hover, [aria-current]) { color: var(--accent); }
 .arena-header-links a[aria-current] { border-bottom-color: var(--accent); }
+.arena-header-links .arena-external { color: var(--muted); }
+.arena-header-links .arena-external-first { margin-inline-start: clamp(0px, 1vw, 8px); padding-inline-start: clamp(9px, 2vw, 20px); border-inline-start: 1px solid var(--border); }
 .arena-theme {
   display: grid;
   width: 36px;
@@ -98,6 +100,18 @@ html { scroll-padding-top: 66px; }
 .form .kind { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 .form .kind legend { margin-bottom: 8px; font-weight: 550; }
 .form .kind label { display: block; font-weight: 400; }
+
+/* ---- Running a writer ---------------------------------------------- */
+.run-writer { margin: 0 0 28px; padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.run-writer h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.run-writer p { margin: 0 0 12px; max-width: 75ch; }
+.run-writer p:last-child { margin-bottom: 0; }
+.run-writer-steps { display: grid; gap: 8px; margin: 0 0 12px; padding-left: 1.4em; }
+.run-writer-steps li { padding-left: 4px; }
+.run-writer-steps li > code { display: inline-block; max-width: calc(100% - 4.5rem); padding: 6px 10px; border-radius: var(--radius);
+  background: var(--surface-secondary); font-family: var(--mono); font-size: .85rem; overflow-wrap: anywhere; vertical-align: middle; }
+.run-writer .copy { margin-left: 8px; font-size: .85rem; vertical-align: middle; }
 
 /* ---- Papers ---------------------------------------------------------- */
 .paper-title { margin: 0 0 8px; font: 650 clamp(1.35rem, 2.6vw, 1.9rem)/1.2 var(--font-sans); letter-spacing: -.02em; }

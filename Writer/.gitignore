@@ -4,3 +4,7 @@
 /.data
 /.venv
 __pycache__/
+# Built when the physlib-frontier launcher is packaged (pyproject.toml).
+/dist
+/build
+*.egg-info/

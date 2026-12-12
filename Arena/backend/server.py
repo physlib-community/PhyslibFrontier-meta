@@ -60,7 +60,8 @@ def item_content(submission, maintainer: str) -> str:
 
 
 def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: GithubAuth | None,
-                 maintainers: set[str], public_origin: str | None, dev_login: str | None):
+                 maintainers: set[str], public_origin: str | None, dev_login: str | None,
+                 mirror_url: str = "https://github.com/physlib-community/PhyslibFrontier_mirror"):
     signing_in = auth is not None or dev_login is not None
 
     class Handler(BaseHTTPRequestHandler):
@@ -156,6 +157,7 @@ def make_handler(*, frontend: Path, submissions: Submissions, core: Core, auth: 
                     "submissions_open": signing_in,
                     "user": {"login": user.login, "maintainer": maintainer} if user else None,
                     "core_url": core.public_url,
+                    "mirror_url": mirror_url,
                 })
             if path == "/api/goals":
                 return self.json(HTTPStatus.OK, {"goals": [g.public() for g in core.goals()], "error": core.error})
@@ -286,6 +288,8 @@ def main():
     parser.add_argument("--dev-login", help="Local trial only: act as this GitHub user, without signing in.")
     parser.add_argument("--maintainers", default="", help="Comma-separated GitHub logins who decide submissions.")
     parser.add_argument("--core-url", default="https://frontier.physlib.io/", help="The Core's public address.")
+    parser.add_argument("--mirror-url", default="https://github.com/physlib-community/PhyslibFrontier_mirror",
+                        help="The repository's read-only copy, linked from the page.")
     parser.add_argument("--core-api-url", help="How the Arena reaches the Core, if not by its public address.")
     parser.add_argument("--project", default="PhyslibFrontier")
     parser.add_argument("--branch", default="main")
@@ -322,7 +326,7 @@ def main():
     maintainers = {login.strip() for login in args.maintainers.split(",") if LOGIN.fullmatch(login.strip())}
     handler = make_handler(frontend=args.frontend_dir, submissions=Submissions(args.data_dir / "submissions.sqlite3"),
                            core=core, auth=auth, maintainers=maintainers, public_origin=args.public_origin,
-                           dev_login=args.dev_login)
+                           dev_login=args.dev_login, mirror_url=args.mirror_url)
     if args.dev_login:
         print(f"LOCAL TRIAL: everyone who can reach this server acts as {args.dev_login}.", flush=True)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:
