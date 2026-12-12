@@ -102,12 +102,9 @@ ask() {  # ask PROMPT: read one line from the terminal
   printf '%s' "$value"
 }
 
-if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# The shared loader, as in Core and Arena: it also sets the defaults the
+# rest of the script relies on, such as UPDATE_BRANCH=main.
+load_env_file || true
 GERRIT_URL="${GERRIT_URL:-$DEFAULT_GERRIT_URL}"
 GERRIT_URL="${GERRIT_URL%/}/"
 
