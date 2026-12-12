@@ -5,8 +5,10 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | File | What it does |
 | --- | --- |
 | [`server.py`](server.py) | The web server: pages, the API below, and its command-line options. |
-| [`submissions.py`](submissions.py) | The holding area: submitted questions and directions, in SQLite. |
-| [`core.py`](core.py) | The link to the Core: reads `Goals/` and `Directions/` from a clone of the repository, and opens a change when a submission is approved. |
+| [`submissions.py`](submissions.py) | The holding area: submitted questions, directions and papers, in SQLite. |
+| [`core.py`](core.py) | The link to the Core: reads `Goals/`, `Directions/` and `Papers/` from a clone of the repository, and opens a change when a submission is approved. |
+| [`papers.py`](papers.py) | Reads a paper's Literature Links files, applies its `_defaults.json`, and shapes the links for the page. |
+| [`arxiv.py`](arxiv.py) | Looks a submitted paper up on arXiv's API, and writes its `_defaults.json`. |
 | [`github_auth.py`](github_auth.py) | "Sign in with GitHub": OAuth with PKCE, sessions stored only as hashes. It keeps no GitHub tokens. |
 
 ## API
@@ -16,7 +18,8 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | `GET /api/state` | anyone | whether submissions are open, and who is signed in |
 | `GET /api/goals`, `GET /api/goals/<id>` | anyone | approved goals, and one goal with its evidence files |
 | `GET /api/directions` | anyone | approved directions |
-| `POST /api/submissions` | signed in | submit `{kind: "question" \| "direction", title, text}` |
+| `GET /api/papers`, `GET /api/papers/<id>` | anyone | papers with counts of their links, and one paper with every link |
+| `POST /api/submissions` | signed in | submit `{kind: "question" \| "direction", title, text}`, or `{kind: "paper", arxiv, text?}` |
 | `GET /api/submissions/mine` | signed in | your submissions and their status |
 | `GET /api/submissions/pending` | maintainers | the holding area |
 | `POST /api/submissions/decide` | maintainers | `{id, decision: "approve" \| "reject", note}`; approving opens a change |
@@ -30,7 +33,7 @@ Every `POST` must be JSON and come from the Arena's own address (`Origin` check)
 | --- | --- |
 | (none) | Local trial, read-only. |
 | `--dev-login NAME` | Local trial, signed in as `NAME`. Refused on anything but this machine. |
-| `--public-origin URL --public-read-only` | Public, read-only: shows goals and directions, takes no submissions. |
+| `--public-origin URL --public-read-only` | Public, read-only: shows goals, directions and papers, takes no submissions. |
 | `--public-origin URL --github-client-id-file F --github-client-secret-file F` | Public, with GitHub sign-in and submissions. |
 
 Other options:

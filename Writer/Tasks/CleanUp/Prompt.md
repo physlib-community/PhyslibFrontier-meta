@@ -6,7 +6,7 @@ Your job is to bring one part of `PhyslibFrontier/` up to the standard Physlib's
 
 Judge the code against two documents:
 
-- **The contribution handbook**, given to you above. The code review checks your change against every page of it.
+- **The Code handbook**, given to you above: Physlib's contribution handbook with PhyslibFrontier's own pages. The code review scores your change against every page of it, and every page must score 5.
 - **Physlib's review guidelines and checklist.** Read them first:
   `cat .lake/packages/physlib/docs/ReviewGuidelines.md .lake/packages/physlib/docs/ReviewChecklist.md`
 

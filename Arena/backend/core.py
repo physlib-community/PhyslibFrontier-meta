@@ -8,6 +8,8 @@ shows what is merged there, which is exactly what the agents see:
     Goals/<id>/Evidence/Challenge.lean  the question stated in Lean
     Goals/<id>/Evidence/Solution.lean   its proof
     Directions/<id>.md                  an approved, general direction
+    Papers/<arXiv id>/                  a paper, and links from its results to
+                                        the library (see papers.py)
 
 The clone is anonymous: code on the Core is public.
 
@@ -30,6 +32,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+import papers as paper_files
 
 ITEM_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
 FILE_LIMIT = 200_000
@@ -164,6 +168,47 @@ class Core:
         self.refresh()
         folder = self.checkout / "Goals" / goal_id / "Evidence"
         return {name: text for name in EVIDENCE_FILES if (text := _read(folder / name)) is not None}
+
+    def _paper_folders(self) -> list[Path]:
+        folder = self.checkout / "Papers"
+        if not folder.is_dir() or folder.is_symlink():
+            return []
+        return [p for p in sorted(folder.iterdir())
+                if p.is_dir() and not p.is_symlink() and paper_files.PAPER_ID.fullmatch(p.name)]
+
+    def papers(self) -> list[dict]:
+        """Every paper, with how many of its results are linked, and how."""
+        self.refresh()
+        listed = []
+        for folder in self._paper_folders():
+            defaults, annotations, problems = paper_files.read_paper(folder)
+            summary = paper_files.paper_summary(folder.name, defaults)
+            relations: dict[str, int] = {}
+            for annotation in annotations:
+                relation = annotation.get("relation") if isinstance(annotation.get("relation"), str) else "unlinked"
+                if not annotation.get("object"):
+                    relation = "unlinked"
+                relations[relation] = relations.get(relation, 0) + 1
+            listed.append({**summary, "links": len(annotations), "relations": relations, "problems": len(problems),
+                           "url": self._file_url(f"Papers/{folder.name}")})
+        return sorted(listed, key=lambda p: p["arxiv"], reverse=True)
+
+    def paper(self, folder_id: str) -> dict | None:
+        """One paper, with every link shaped for its page."""
+        if not paper_files.PAPER_ID.fullmatch(folder_id):
+            return None
+        self.refresh()
+        folder = self.checkout / "Papers" / folder_id
+        if folder.is_symlink() or not folder.is_dir():
+            return None
+        defaults, annotations, problems = paper_files.read_paper(folder)
+        links = [paper_files.link_view(a, self.public_url, self.project, self.branch) for a in annotations]
+        return {**paper_files.paper_summary(folder_id, defaults), "links": links, "problems": problems,
+                "url": self._file_url(f"Papers/{folder_id}")}
+
+    def has_paper(self, arxiv: str) -> bool:
+        self.refresh()
+        return (self.checkout / "Papers" / paper_files.folder_name(arxiv)).is_dir()
 
     def taken_ids(self) -> set[str]:
         return {item.id for item in self.goals()} | {item.id for item in self.directions()}

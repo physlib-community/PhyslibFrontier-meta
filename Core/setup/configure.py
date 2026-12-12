@@ -58,6 +58,8 @@ OAUTH_SECRET = os.environ.get("GITHUB_OAUTH_CLIENT_SECRET", "")
 
 SITE_ETC = Path("/site/etc")
 SITE_PLUGINS = Path("/site/plugins")
+SITE_STATIC = Path("/site/static")
+THEME = Path(__file__).resolve().parent / "theme"
 STATE = Path("/state")
 REPO_GERRIT_CONFIG = Path("/config/gerrit.config")
 REPO_PROJECT_CONFIG = Path("/config/project.config")
@@ -391,16 +393,27 @@ def install_oauth_plugin() -> None:
     log("installed the GitHub OAuth plugin (v3.15.0, checksum verified)")
 
 
-def install_banner() -> None:
-    """The "experimental" notice at the top of every Gerrit page (Core/setup/experimental-banner.js)."""
-    source = Path(__file__).resolve().parent / "experimental-banner.js"
-    target = SITE_PLUGINS / "experimental-banner.js"
-    if target.exists() and target.read_bytes() == source.read_bytes():
-        return
-    target.write_bytes(source.read_bytes())
+def install_theme() -> None:
+    """PhyslibFrontier's look (Core/setup/theme): the plugin into plugins/, its fonts into static/physlib/."""
     uid, gid = site_owner()
-    os.chown(target, uid, gid)
-    log("installed the experimental banner")
+    changed = False
+    files = [(THEME / "physlib-frontier.js", SITE_PLUGINS / "physlib-frontier.js")]
+    files += [(font, SITE_STATIC / "physlib" / font.name) for font in sorted((THEME / "fonts").iterdir())]
+    for source, target in files:
+        if target.exists() and target.read_bytes() == source.read_bytes():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.chown(target.parent, uid, gid)
+        target.write_bytes(source.read_bytes())
+        os.chown(target, uid, gid)
+        changed = True
+    # The earlier plugin, now part of physlib-frontier.js.
+    old = SITE_PLUGINS / "experimental-banner.js"
+    if old.exists():
+        old.unlink()
+        changed = True
+    if changed:
+        log("installed the PhyslibFrontier theme")
 
 
 def configure_replication() -> None:
@@ -452,7 +465,7 @@ def setup() -> None:
     else:
         log(f"project {PROJECT} already exists; not importing again")
     apply_project_config(api)
-    install_banner()
+    install_theme()
     if MODE == "production":
         merge_gerrit_config()
         set_secure(f"{OAUTH_SECTION}.client-secret", OAUTH_SECRET)

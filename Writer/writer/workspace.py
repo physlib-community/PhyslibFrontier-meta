@@ -145,14 +145,18 @@ class Workspace:
         return result.stderr
 
 
-def allowed(path: str, permissions: list[str], goal: str | None) -> bool:
-    """Whether the task's permissions let it change `path`."""
+def allowed(path: str, permissions: list[str], goal: str | None = None, direction: str | None = None,
+            paper: str | None = None) -> bool:
+    """Whether the task's permissions let it change `path`. Same rule as the reviewers' task_allows."""
     for pattern in permissions:
         pattern = pattern.removeprefix("./")
-        if "<specific-goal>" in pattern:
-            if not goal:
-                continue
-            pattern = pattern.replace("<specific-goal>", goal)
-        if fnmatch.fnmatchcase(path, pattern):
-            return True
+        for placeholder, value in (("<specific-goal>", goal), ("<specific-direction>", direction),
+                                   ("<specific-paper>", paper)):
+            if placeholder in pattern:
+                if not value:
+                    break
+                pattern = pattern.replace(placeholder, value)
+        else:
+            if fnmatch.fnmatchcase(path, pattern):
+                return True
     return False

@@ -8,6 +8,9 @@
     ./Writer/write goal --goal ID          work on the goal in Goals/ID/Goal.md
     ./Writer/write direction               apply a direction, chosen at random
     ./Writer/write direction --direction ID  apply the direction in Directions/ID.md
+    ./Writer/write papers                  list the papers, least linked first
+    ./Writer/write paper                   link results of a paper, chosen at random
+    ./Writer/write paper --paper ID        link results of the paper in Papers/ID/
 
 Options:
     --note TEXT     extra directions for the agent
@@ -18,22 +21,28 @@ Each run starts from the Core server's latest code, runs the agent, runs the
 reviewers' checks, and, if they pass and you agree, uploads the change with
 your Gerrit account. Run ./Writer/setup once first.
 
-Goals and directions come only from the repository: Goals/<id>/Goal.md and
-Directions/*.md. A goal is open until it has Evidence/Solution.lean. Every
-task gets all the directions; the goal and direction tasks also get the one
-they work on. The writer never contacts PhyslibArena.
+Goals, directions and papers come only from the repository: Goals/<id>/Goal.md,
+Directions/*.md and Papers/<arXiv id>/. A goal is open until it has
+Evidence/Solution.lean. Every task gets all the directions; the goal,
+direction and paper tasks also get the one they work on. For a paper, the
+writer downloads its PDF from arxiv.org (the version in _defaults.json) and
+gives it to the agent. The writer never contacts PhyslibArena.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import fcntl
+import json
 import os
 import random
 import re
 import sys
 import tempfile
 import tomllib
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import handbook
@@ -83,6 +92,44 @@ def directions_in(workspace: Workspace, rev: str) -> dict[str, str]:
     return found
 
 
+# A paper's folder: its arXiv ID, with "/" in an old-style ID written as "_".
+PAPER_ID = re.compile(r"\d{4}\.\d{4,5}|[a-z][a-z-]*(?:\.[A-Z]{2})?_\d{7}")
+PDF_LIMIT = 30_000_000
+
+
+def papers_in(workspace: Workspace, rev: str) -> dict[str, tuple[str, str | None, int]]:
+    """Every paper: its title, its version, and how many links it has."""
+    found = {}
+    for paper_id in workspace.committed_names(rev, "Papers"):
+        text = workspace.committed_file(rev, f"Papers/{paper_id}/_defaults.json") if PAPER_ID.fullmatch(paper_id) else None
+        if text is None:
+            continue
+        try:
+            subject = json.loads(text).get("subject", {})
+            title = subject.get("citation", {}).get("title") or f"arXiv:{paper_id}"
+            version = subject.get("version")
+        except (ValueError, AttributeError):
+            title, version = f"arXiv:{paper_id}", None
+        links = workspace.committed_file(rev, f"Papers/{paper_id}/links.jsonl") or ""
+        version = version if isinstance(version, str) and re.fullmatch(r"v\d{1,3}", version) else None
+        found[paper_id] = (str(title), version, sum(1 for line in links.splitlines() if line.strip()))
+    return found
+
+
+def paper_pdf(paper_id: str, version: str | None) -> bytes:
+    """The paper's PDF, from arxiv.org itself, at the version the links refer to."""
+    url = f"https://arxiv.org/pdf/{paper_id.replace('_', '/')}{version or ''}"
+    request = urllib.request.Request(url, headers={"User-Agent": "PhyslibFrontier-Writer"})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            data = response.read(PDF_LIMIT + 1)
+    except (urllib.error.URLError, OSError) as error:
+        raise SystemExit(f"Couldn't download {url}: {error}") from None
+    if len(data) > PDF_LIMIT or not data.startswith(b"%PDF"):
+        raise SystemExit(f"{url} didn't give a PDF the agent can read.")
+    return data
+
+
 def choose(options: list[str], what: str) -> str:
     if not options:
         raise SystemExit(f"There is no {what} to work on.")
@@ -130,6 +177,7 @@ def main() -> int:
     parser.add_argument("task")
     parser.add_argument("--goal", help="a goal's ID (default: an open goal at random)")
     parser.add_argument("--direction", help="a direction's ID (default: one at random)")
+    parser.add_argument("--paper", help="a paper's folder in Papers/, its arXiv ID (default: one at random)")
     parser.add_argument("--note", default="")
     parser.add_argument("--no-upload", action="store_true")
     parser.add_argument("--yes", action="store_true")
@@ -146,7 +194,7 @@ def main() -> int:
             if task.get("made_by") != "arena":
                 log(f"{task_id:12} {task.get('name', '')}\n{'':12} {task.get('description', '')}\n")
         return 0
-    if args.task in ("goals", "directions"):
+    if args.task in ("goals", "directions", "papers"):
         with tempfile.TemporaryDirectory() as scratch:
             listing = Workspace(Path(scratch))
             rev = listing.reset(project_url, core["branch"])
@@ -156,19 +204,27 @@ def main() -> int:
                     log(f"{goal_id}{'  (solved)' if solved else ''}\n    {title}")
                 if not found:
                     log("There are no goals yet.")
-            else:
+            elif args.task == "directions":
                 for direction_id, text in directions_in(listing, rev).items():
                     log(f"{direction_id}\n    {goal_title(text, direction_id)}")
+            else:
+                found = papers_in(listing, rev)
+                for paper_id, (title, _, links) in sorted(found.items(), key=lambda item: item[1][2]):
+                    log(f"{paper_id}  ({links} link{'' if links == 1 else 's'})\n    {title}")
+                if not found:
+                    log("There are no papers yet.")
         return 0
     if args.task not in tasks or tasks[args.task].get("made_by") == "arena":
         raise SystemExit(f"Unknown task `{args.task}`. See ./Writer/write list.")
     task = tasks[args.task]
     works_on = task.get("works_on")
-    for kind, value in (("goal", args.goal), ("direction", args.direction)):
+    if works_on not in (None, "goal", "direction", "paper"):
+        raise SystemExit(f"Task `{args.task}` works on `{works_on}`, which the writer doesn't know.")
+    for kind, value in (("goal", args.goal), ("direction", args.direction), ("paper", args.paper)):
         if value and works_on != kind:
             raise SystemExit(f"Task `{args.task}` doesn't work on a {kind}; leave out --{kind}.")
-        if value and not ITEM_ID.fullmatch(value):
-            raise SystemExit(f"A {kind} ID is lowercase letters, digits and hyphens, as listed by ./Writer/write {kind}s.")
+        if value and not (PAPER_ID if kind == "paper" else ITEM_ID).fullmatch(value):
+            raise SystemExit(f"That isn't a {kind} ID. See ./Writer/write {kind}s.")
 
     env = load_env()
     check_docker()
@@ -185,7 +241,8 @@ def main() -> int:
     log(f"Fetching the latest {core['project']} from {core['url']}")
     base = workspace.reset(project_url, core["branch"])
     directions = directions_in(workspace, base)
-    goal = direction = None
+    goal = direction = paper = None
+    document = None
     if works_on == "goal":
         found = goals_in(workspace, base)
         goal_id = args.goal or choose([g for g, (_, solved) in found.items() if not solved], "open goal")
@@ -200,8 +257,20 @@ def main() -> int:
                              "See ./Writer/write directions.")
         direction = (direction_id, directions[direction_id])
         log(f"Applying direction `{direction_id}`: {goal_title(direction[1], direction_id)}")
-    goal_id = goal[0] if goal else None
-    may_change = lambda path: allowed(path, task.get("permissions", []), goal_id)  # noqa: E731
+    elif works_on == "paper":
+        found = papers_in(workspace, base)
+        paper_id = args.paper or choose(list(found), "paper")
+        if paper_id not in found:
+            raise SystemExit(f"There is no paper `{paper_id}` (no Papers/{paper_id}/_defaults.json). "
+                             "See ./Writer/write papers.")
+        title, version, _ = found[paper_id]
+        paper = (paper_id, workspace.committed_file(base, f"Papers/{paper_id}/_defaults.json"))
+        log(f"Linking paper `{paper_id}`: {title}\nDownloading it from arxiv.org.")
+        document = (f"arXiv:{paper_id.replace('_', '/')}{version or ''}: {title}"[:500],
+                    base64.standard_b64encode(paper_pdf(paper_id, version)).decode())
+    may_change = lambda path: allowed(path, task.get("permissions", []),  # noqa: E731
+                                      goal[0] if goal else None, direction[0] if direction else None,
+                                      paper[0] if paper else None)
 
     # 2. Dependencies, downloaded once per version, without the project's code present.
     sandbox = Sandbox(cfg, reviewer_cfg["dependencies"], workspace.root, DATA / "state")
@@ -223,12 +292,13 @@ def main() -> int:
     if task.get("prompt") and not task_prompt:
         log(f"Note: the task's prompt file {task['prompt']} doesn't exist; using its description only.")
     system = system_prompt(args.task, task, task_prompt, goal, direction, directions,
-                           handbook.pages(reviewer_cfg["code_review"], DATA, log))
+                           handbook.for_task(reviewer_cfg["code_review"], DATA, works_on, log), paper)
     ctx = Context(workspace=workspace, sandbox=sandbox, may_change=may_change, check=check,
                   can_update_dependencies=may_change("lake-manifest.json"),
                   output_characters=cfg["agent"]["output_characters"], log=log)
     log(f"Starting the agent on task `{args.task}`.\n")
-    submission = run_agent((SECRETS / "anthropic-api-key").read_text().strip(), cfg, system, args.note, ctx)
+    submission = run_agent((SECRETS / "anthropic-api-key").read_text().strip(), cfg, system, args.note, ctx,
+                           document)
     if submission is None:
         log("\nThe agent stopped without submitting a change. Nothing was uploaded.")
         return 1
@@ -257,6 +327,8 @@ def main() -> int:
         message += f"\nGoal: {goal[0]}"
     if direction:
         message += f"\nDirection: {direction[0]}"
+    if paper:
+        message += f"\nPaper: {paper[0]}"
     log(f"\n{'=' * 72}\n{message}\n{'=' * 72}\nFiles:\n  " + "\n  ".join(files))
     if args.no_upload:
         log(f"\nNot uploaded (--no-upload). The change is in {workspace.root}.")
