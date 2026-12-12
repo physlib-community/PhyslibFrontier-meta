@@ -9,7 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-cer
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
     | ELAN_HOME=/opt/elan sh -s -- -y --no-modify-path --default-toolchain none \
  && chmod -R a+rX /opt/elan
-RUN useradd -m -u 1000 runner \
+# The sandbox user must have uid and gid 1000 (RUNNER in Reviewer/app/sandbox.py).
+# Ubuntu's image has its own "ubuntu" user there, so remove it first.
+RUN (userdel -r ubuntu 2>/dev/null || true) \
+ && useradd -m -u 1000 -U runner \
  && mkdir -p /work /prep /elan /deps \
  && chown runner:runner /work /prep /elan /deps
 ENV PATH="/opt/elan/bin:${PATH}" ELAN_HOME=/elan
