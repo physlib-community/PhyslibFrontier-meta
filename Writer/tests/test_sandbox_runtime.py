@@ -14,7 +14,7 @@ import sandbox  # noqa: E402
 
 
 def runtime_with(runtimes: str):
-    with tempfile.TemporaryDirectory() as folder, mock.patch.object(sandbox, "docker", return_value=runtimes):
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(sandbox, "engine_cli", return_value=runtimes):
         return sandbox.Sandbox({"sandbox": {}}, {}, Path(folder), Path(folder) / "state").runtime
 
 

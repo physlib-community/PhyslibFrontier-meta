@@ -10,8 +10,9 @@
 #   ./Writer/setup --refresh         only update the Python packages and the sandbox
 #                                    (run by physlib-frontier after an update)
 #
-# Needs Docker (Docker Desktop on macOS and Windows), git, curl and Python 3.11 or
-# later, and Codex with ChatGPT, Claude Code with Claude, or an Anthropic API key.
+# Needs Docker (Docker Desktop on macOS and Windows) or, where Docker isn't usable,
+# Podman; git, curl and Python 3.11 or later; and Codex with ChatGPT, Claude Code
+# with Claude, or an Anthropic API key.
 # Secrets are kept one per file in Writer/secrets/, readable only by you.
 set -euo pipefail
 umask 077
@@ -25,7 +26,7 @@ REPLACE=""
 API=no
 REFRESH=no
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --replace) shift; REPLACE="${1:?--replace needs a secret name}" ;;
@@ -48,8 +49,40 @@ trap 'status=$?; if [ "$status" -ne 0 ]; then printf "\nSetup did not finish. Ru
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 say "Checking this computer"
-command -v docker >/dev/null || die "Docker is not installed. Install Docker Desktop, or Docker Engine on Linux."
-docker info >/dev/null 2>&1 || die "Docker is not running, or this user can't use it."
+# The sandbox's container engine, chosen as the writer chooses it (choose_engine in writer/sandbox.py):
+# PHYSLIB_SANDBOX_ENGINE, else [sandbox] engine in writer.toml; "auto" takes Docker when it runs and
+# is really Docker, else Podman. Podman always runs with the writer's own containers.conf on top.
+PODMAN_CONF="$WRITER_DIR/podman-containers.conf"
+engine_runs() {
+  command -v "$1" >/dev/null || return 1
+  if [ "$1" = podman ]; then CONTAINERS_CONF_OVERRIDE="$PODMAN_CONF" podman info >/dev/null 2>&1
+  else docker info >/dev/null 2>&1; fi
+}
+# Read whole first: under pipefail, grep -q leaving early would make the pipe fail.
+podman_in_disguise() { grep -qi podman <<<"$(docker --version 2>&1 || true)"; }
+ENGINE_SETTING="${PHYSLIB_SANDBOX_ENGINE:-$(sed -n '/^\[sandbox\]/,/^\[/{s/^engine *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")}"
+case "${ENGINE_SETTING:-auto}" in
+  docker|podman)
+    engine_runs "$ENGINE_SETTING" || die "$ENGINE_SETTING is set as the container engine, but it isn't installed, isn't running, or this user can't use it."
+    ENGINE="$ENGINE_SETTING" ;;
+  auto)
+    if engine_runs docker && ! podman_in_disguise; then
+      ENGINE=docker
+    elif engine_runs podman; then
+      ENGINE=podman
+      if command -v docker >/dev/null && podman_in_disguise; then
+        echo "docker here is Podman's Docker command line, so the sandbox uses Podman directly."
+      else
+        echo "Docker isn't installed, isn't running, or this user can't use it, so the sandbox uses Podman."
+      fi
+    else
+      die "Neither Docker nor Podman runs for this user. Install Docker Desktop (or Docker Engine on Linux), or Podman."
+    fi ;;
+  *) die "Unknown container engine '$ENGINE_SETTING' (writer.toml or PHYSLIB_SANDBOX_ENGINE): use auto, docker or podman." ;;
+esac
+engine() {
+  if [ "$ENGINE" = podman ]; then CONTAINERS_CONF_OVERRIDE="$PODMAN_CONF" podman "$@"; else docker "$@"; fi
+}
 command -v git >/dev/null || die "git is not installed."
 command -v curl >/dev/null || die "curl is not installed."
 # physlib-frontier passes the Python uv installed it with, which is new enough
@@ -57,7 +90,27 @@ command -v curl >/dev/null || die "curl is not installed."
 PYTHON="${WRITER_PYTHON:-$(command -v python3 || true)}"
 [ -n "$PYTHON" ] || die "Python 3 is not installed."
 "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "The writer needs Python 3.11 or later."
-if grep -q '"runsc"' <<<"$(docker info --format '{{json .Runtimes}}')"; then
+GVISOR="$(sed -n '/^\[sandbox\]/,/^\[/{s/^gvisor *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
+RUNSC=""
+if [ "$ENGINE" = podman ] && [ "${GVISOR:-auto}" != off ]; then RUNSC="$(command -v runsc || true)"; fi
+if [ "$ENGINE" = podman ]; then
+  # The tradeoffs of Podman, said here and again by the writer every time it starts.
+  if [ -n "$RUNSC" ]; then
+    echo "gVisor (runsc at $RUNSC) is installed: Podman will run the sandbox under it, once the"
+    echo "  writer has checked that it works rootless here (it says so every time it starts)."
+  else
+    [ "${GVISOR:-auto}" = required ] && die "gVisor is required (gvisor in writer.toml), but runsc isn't on the PATH."
+    echo "WARNING: the sandbox runs in Podman: rootless, in a user namespace with no capabilities, but"
+    echo "  without gVisor, so the code it builds runs on this computer's kernel. The reviewers use gVisor."
+    echo "  Installing runsc on the PATH adds it: https://gvisor.dev/docs/user_guide/install/"
+  fi
+  if [ "$(engine info --format '{{.Host.CgroupsVersion}} {{.Host.Security.Rootless}}' 2>/dev/null)" = "v1 true" ]; then
+    echo "WARNING: rootless Podman on cgroups v1 can't limit CPU, memory or processes, so the sandbox"
+    echo "  runs WITHOUT the cpus, memory and pids limits in writer.toml: a runaway build can use all of"
+    echo "  this computer's memory and CPU. Run the writer inside a job with its own limits (such as a"
+    echo "  Slurm allocation), not on a shared login node."
+  fi
+elif grep -q '"runsc"' <<<"$(docker info --format '{{json .Runtimes}}')"; then
   echo "gVisor is available: commands will run under it."
 else
   echo "gVisor isn't available, so commands run in an ordinary Docker container (on macOS and Windows,"
@@ -85,8 +138,38 @@ install_packages() {
 build_sandbox() {
   say "Building the sandbox"
   IMAGE="$(sed -n '/^\[sandbox\]/,/^\[/{s/^image *= *"\(.*\)"/\1/p;}' "$WRITER_DIR/writer.toml")"
-  docker build -q -t "$IMAGE" "$META_DIR/Reviewer/sandbox" >/dev/null
-  echo "Built $IMAGE, the same sandbox the reviewers use."
+  engine build -q -t "$IMAGE" "$META_DIR/Reviewer/sandbox" >/dev/null
+  echo "Built $IMAGE in $ENGINE, the same sandbox the reviewers use."
+  if [ "$ENGINE" = podman ]; then
+    # The writer runs as you, mapped to the image's user (uid 1000), so its files stay yours.
+    local error
+    if ! error="$(engine run --rm --userns keep-id:uid=1000,gid=1000 --user 1000:1000 --network none \
+                  "$IMAGE" true 2>&1)"; then
+      printf '%s\n' "$error" >&2
+      echo "Podman can't run the sandbox as you (--userns keep-id). It needs a subordinate ID range for" >&2
+      echo "this user (/etc/subuid and /etc/subgid, or your site's equivalent). If it says 'ID-mapped copy" >&2
+      echo "of layer' (seen with an imagestore in storage.conf), add to ~/.config/containers/storage.conf:" >&2
+      echo "  [storage.options.overlay]" >&2
+      echo "  mount_program = \"/usr/bin/fuse-overlayfs\"" >&2
+      echo "  ignore_chown_errors = \"true\"" >&2
+      die "Podman can't run the sandbox."
+    fi
+    if [ -n "$RUNSC" ]; then
+      local flags=(--runtime "$RUNSC")
+      if [ "$(engine info --format '{{.Host.CgroupsVersion}} {{.Host.Security.Rootless}}' 2>/dev/null)" = "v1 true" ]; then
+        flags+=(--runtime-flag ignore-cgroups)
+      fi
+      if CONTAINERS_CONF_OVERRIDE="$PODMAN_CONF" podman "${flags[@]}" run --rm --userns keep-id:uid=1000,gid=1000 \
+           --user 1000:1000 --network none "$IMAGE" sh -c 'dmesg | grep -q gVisor' >/dev/null 2>&1; then
+        echo "The sandbox runs under gVisor in Podman."
+      elif [ "${GVISOR:-auto}" = required ]; then
+        die "gVisor is required (gvisor in writer.toml), but runsc can't run the sandbox under Podman here."
+      else
+        echo "WARNING: runsc is installed, but can't run the sandbox under Podman here, so the writer will run"
+        echo "  it without gVisor. ./Writer/write doctor shows why."
+      fi
+    fi
+  fi
 }
 if [ "$REFRESH" = yes ]; then
   install_packages

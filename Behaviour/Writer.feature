@@ -245,3 +245,52 @@ Feature: What the writer does
       Given the static security checks will pass on my change
       When the writer runs the reviewers' CI
       Then the static security checks run first, then the build, then the other CI scripts
+
+  Rule: The sandbox runs in Docker, or in Podman where Docker isn't usable
+
+    Scenario: Docker is used when it runs
+      Given Docker and Podman both run on this computer
+      When the writer chooses the sandbox's container engine
+      Then the sandbox runs in docker
+
+    Scenario: Podman is used when Docker doesn't run
+      Given only Podman runs on this computer
+      When the writer chooses the sandbox's container engine
+      Then the sandbox runs in podman
+
+    Scenario: A docker command that is really Podman counts as Podman
+      Given Docker's command line on this computer is Podman's
+      When the writer chooses the sandbox's container engine
+      Then the sandbox runs in podman
+
+    Scenario: What Podman gives up is said every time the writer starts
+      Given the sandbox runs in rootless Podman on cgroups v1
+      When the writer starts the sandbox
+      Then it warns that the sandbox runs without gVisor
+      And it warns that the limits on CPU, memory and processes are NOT enforced
+
+    Scenario: The writer stops if Podman gives the sandbox more than it asked for
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And Podman's own configuration mounts this computer's /project into every container
+      When the writer starts the sandbox
+      Then it stops before running any command, naming /project
+
+    Scenario: With runsc installed, Podman runs the sandbox under gVisor
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed
+      When the writer starts the sandbox
+      Then every command runs under gVisor
+      And it warns that the limits on CPU, memory and processes are NOT enforced
+
+    Scenario: If runsc can't run the sandbox, the writer says why and goes on without gVisor
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed but can't run a container here
+      When the writer starts the sandbox
+      Then it warns that the sandbox runs without gVisor, saying runsc couldn't run it
+
+    Scenario: With gVisor required, the writer stops instead
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed but can't run a container here
+      And [sandbox] gvisor is "required" in writer.toml
+      When the writer starts the sandbox
+      Then it stops before running any command, naming gVisor
