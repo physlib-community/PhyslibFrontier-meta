@@ -123,8 +123,14 @@ timeout_minutes = 480
 # gVisor; on cgroups v1, without the cpus, memory and pids limits below: the
 # writer warns every time it starts). "docker" or "podman" picks one; so does
 # the environment variable PHYSLIB_SANDBOX_ENGINE, which comes first.
+#
+# gvisor: "auto" runs the sandbox under gVisor when Docker has the runsc
+# runtime, or, with Podman, when runsc is on the PATH and works rootless
+# (if it doesn't, the writer says why and goes on without it); "off" never
+# does; "required" stops the writer without it.
 [sandbox]
 engine = "auto"
+gvisor = "auto"
 image = "physlib-writer-sandbox:latest"
 cpus = 4
 memory = "8g"

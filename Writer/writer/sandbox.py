@@ -11,8 +11,12 @@ Podman runs rootless, in a user namespace, with the writer's own containers.conf
 (podman-containers.conf) on top of the computer's, since a site's defaults can make
 every container privileged, share the computer's namespaces or mount its folders. Before
 the first command, check_isolation() runs a container and refuses to go on if it sees any
-of that anyway. What Podman can't give, such as gVisor or, on cgroups v1, limits on CPU,
-memory and processes, tradeoffs() says, and the writer shows it every time it starts.
+of that anyway. gVisor is used under Podman too when `runsc` is installed (on the PATH):
+Podman runs it as its OCI runtime, and the same check confirms gVisor is really running.
+What Podman can't give, such as gVisor when runsc isn't there or doesn't work rootless,
+or, on cgroups v1, limits on CPU, memory and processes, tradeoffs() says, and the writer
+shows it every time it starts. `[sandbox] gvisor` in writer.toml can turn gVisor off, or
+require it, with either engine.
 
 Downloading the toolchain and packages needs the network. That step only
 ever sees `lean-toolchain`, `lakefile.toml` and `lake-manifest.json`, after
@@ -66,6 +70,9 @@ ENGINE_MOUNTS = ("/", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/p
 ENGINE_MOUNT_TREES = ("/proc", "/dev", "/sys")
 # Podman's own empty, in-memory folders for a --read-only container: allowed only as tmpfs.
 ENGINE_TMPFS = ("/run", "/var/tmp")
+# [sandbox] gvisor in writer.toml: "auto" uses gVisor when it is there and works, "off" never does,
+# "required" stops the writer without it.
+GVISOR_SETTINGS = ("auto", "off", "required")
 
 
 
@@ -98,6 +105,12 @@ def engine_env(engine: str) -> dict[str, str] | None:
 def engine_cli(engine: str, *args: str) -> str:
     return subprocess.run([engine, *args], check=True, capture_output=True, text=True,
                           env=engine_env(engine)).stdout
+
+
+def find_runsc() -> str | None:
+    """gVisor's runsc for Podman to run containers with, from the PATH, as an absolute path."""
+    found = shutil.which("runsc")
+    return str(Path(found).resolve()) if found else None
 
 
 def is_podman_in_disguise() -> bool:
@@ -151,6 +164,13 @@ class Sandbox:
         self.elan = f"{PREFIX}_elan"
         self.limits_enforced = True
         self.host: dict = {}
+        self.gvisor = self.cfg.get("gvisor", "auto")
+        if self.gvisor not in GVISOR_SETTINGS:
+            raise SystemExit(f"Unknown [sandbox] gvisor setting {self.gvisor!r}: use auto, off or required.")
+        # Why gVisor isn't used though it was found (it couldn't run a container), for tradeoffs().
+        self.gvisor_failure: str | None = None
+        # The engine's command line, with its global options: for Podman, the OCI runtime.
+        self.cli = [engine]
         if engine == "podman":
             # You, mapped to the image's user; files the sandbox makes are yours, on this computer.
             self.identity = ["--userns", f"keep-id:uid={RUNNER.split(':')[0]},gid={RUNNER.split(':')[1]}",
@@ -163,19 +183,35 @@ class Sandbox:
             # with a warning in every command's output. Not given then; tradeoffs() says so instead.
             self.limits_enforced = not (self.host.get("security", {}).get("rootless")
                                         and self.host.get("cgroupVersion") == "v1")
-            # gVisor isn't used with Podman: rootless runsc under Podman isn't supported here.
-            self.runtime = None
+            # gVisor when runsc is installed: Podman takes it as its OCI runtime, by path, as a global
+            # option. check_isolation confirms it runs, and goes on without it (auto) if it can't.
+            self.runtime = find_runsc() if self.gvisor != "off" else None
+            self._use_runtime()
         else:
             self.identity = ["--user", f"{os.getuid()}:{os.getgid()}"]
             self.hardening = []
             # gVisor when Docker has it (Linux), on KVM when that is registered too (as the reviewer server does).
             runtimes = engine_cli(engine, "info", "--format", "{{json .Runtimes}}")
-            self.runtime = next((name for name in ("runsc-kvm", "runsc") if f'"{name}"' in runtimes), None)
+            self.runtime = None if self.gvisor == "off" else next(
+                (name for name in ("runsc-kvm", "runsc") if f'"{name}"' in runtimes), None)
+            if self.runtime is None and self.gvisor == "required":
+                raise SystemExit("gVisor is required ([sandbox] gvisor in writer.toml), but Docker has no runsc "
+                                 "runtime. Install it (https://gvisor.dev/docs/user_guide/install/), or set "
+                                 "gvisor = \"auto\".")
         self.deps_volume: str | None = None
         # What the CI scripts read (/ci-input), in a volume of this writer's own rather than shared from
         # this computer's folder: Docker Desktop's file sharing can show a container a file as it was a
         # moment before, missing, when it was just deleted and made again (see fill_ci_input).
         self.ci_volume = f"{PREFIX}_ci-input-{hashlib.sha256(str(state.resolve()).encode()).hexdigest()[:12]}"
+
+    def _use_runtime(self) -> None:
+        """Podman's command line for self.runtime: runsc rootless, and without cgroups where rootless
+        Podman can't have them (cgroups v1), as runsc would otherwise fail to set them up."""
+        self.cli = ["podman"]
+        if self.runtime:
+            self.cli += ["--runtime", self.runtime]
+            if not self.limits_enforced:
+                self.cli += ["--runtime-flag", "ignore-cgroups"]
 
     # ------------------------------------------------------------ what this sandbox is
 
@@ -183,9 +219,18 @@ class Sandbox:
         """What this sandbox gives up against the reviewers' (Docker with gVisor and limits), to show."""
         found = []
         if self.engine == "podman":
-            found.append("The sandbox runs in Podman, rootless: in a user namespace with seccomp and no "
-                         "capabilities, but without gVisor, so the code it builds runs on this computer's "
-                         "kernel. A kernel bug could let it out.")
+            if self.runtime:
+                found.append("The sandbox runs in Podman, rootless, under gVisor (runsc): a second wall, as "
+                             "on the reviewers, but gVisor rootless under Podman is less tried than under "
+                             "Docker.")
+            else:
+                why = (f" runsc is installed, but couldn't run the sandbox: {self.gvisor_failure}"
+                       if self.gvisor_failure else
+                       " Installing runsc on the PATH adds it: https://gvisor.dev/docs/user_guide/install/"
+                       if self.gvisor != "off" else " (gvisor = \"off\" in writer.toml)")
+                found.append("The sandbox runs in Podman, rootless: in a user namespace with seccomp and no "
+                             "capabilities, but without gVisor, so the code it builds runs on this computer's "
+                             f"kernel. A kernel bug could let it out.{why}")
             if not self.limits_enforced:
                 job = os.environ.get("SLURM_JOB_ID")
                 found.append(
@@ -202,18 +247,30 @@ class Sandbox:
     def check_isolation(self) -> None:
         """Run one container as every command runs, and stop if the engine gave it more than the writer
         asked for: any capability, privileges it could gain, no seccomp filter, another process of this
-        computer, a network, or a mount of a folder of this computer. Podman reads containers.conf files the writer doesn't
-        control, so this is checked rather than trusted."""
+        computer, a network, or a mount of a folder of this computer; or, with runsc, no gVisor. Podman
+        reads containers.conf files the writer doesn't control, so this is checked rather than trusted.
+
+        If runsc can't start the container at all, the writer goes on without gVisor (gvisor = "auto",
+        and tradeoffs() says why) or stops (gvisor = "required"). Once a container runs, any problem stops
+        the writer."""
         if self.engine != "podman":
             return
-        probe = ("grep -E '^(CapEff|CapPrm|NoNewPrivs|Seccomp):' /proc/self/status; echo ==; "
-                 # Each mount point and its file system type, after the "-" that ends the optional fields.
-                 "awk '{for (i = 7; i <= NF; i++) if ($i == \"-\") {print $5, $(i + 1); break}}' "
-                 "/proc/self/mountinfo; echo ==; "
-                 "ls /proc; echo ==; "
-                 "tail -n +3 /proc/net/dev | cut -d: -f1")
-        result = self._run(["sh", "-c", probe], mounts=[], network="none", workdir="/tmp", timeout_minutes=2)
-        problems = isolation_problems(result.output) if result.passed else [f"the check failed: {result.output}"]
+        if self.gvisor == "required" and not self.runtime:
+            raise SystemExit("gVisor is required ([sandbox] gvisor in writer.toml), but runsc isn't on the PATH. "
+                             "Install it (https://gvisor.dev/docs/user_guide/install/), or set gvisor = \"auto\".")
+        result = self._run(["sh", "-c", ISOLATION_PROBE], mounts=[], network="none", workdir="/tmp",
+                           timeout_minutes=2)
+        if not result.passed and self.runtime:
+            failure = " ".join(result.output.split())[-500:] or f"exit code {result.code}"
+            if self.gvisor == "required":
+                raise SystemExit(f"gVisor is required ([sandbox] gvisor in writer.toml), but runsc couldn't run "
+                                 f"the sandbox under Podman: {failure}")
+            self.gvisor_failure, self.runtime = failure, None
+            self._use_runtime()
+            result = self._run(["sh", "-c", ISOLATION_PROBE], mounts=[], network="none", workdir="/tmp",
+                               timeout_minutes=2)
+        problems = (isolation_problems(result.output, gvisor=bool(self.runtime)) if result.passed
+                    else [f"the check failed: {result.output}"])
         if problems:
             raise SystemExit(
                 "Podman doesn't isolate the sandbox as the writer needs, so nothing was run:\n  - "
@@ -226,7 +283,7 @@ class Sandbox:
     def _run(self, command: list[str], *, mounts: list[str], network: str, workdir: str,
              timeout_minutes: int) -> Result:
         name = f"{PREFIX}-{uuid.uuid4().hex[:12]}"
-        args = [self.engine, "run", "--rm", "--name", name, *self.identity, *self.hardening,
+        args = [*self.cli, "run", "--rm", "--name", name, *self.identity, *self.hardening,
                 "--read-only", "--tmpfs", "/tmp:size=2g,exec", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges:true"]
         if self.limits_enforced:
@@ -236,7 +293,7 @@ class Sandbox:
         args += ["--ulimit", "nofile=65536:65536",
                 "--network", network, "-e", "HOME=/tmp", "-e", "ELAN_HOME=/elan",
                 "-e", "MATHLIB_NO_CACHE_ON_UPDATE=1", "-w", workdir]
-        if self.runtime:
+        if self.runtime and self.engine == "docker":   # Podman's is in self.cli, a global option
             args += ["--runtime", self.runtime]
         for mount in mounts:
             args += ["--mount", self._mount(mount)]
@@ -246,7 +303,7 @@ class Sandbox:
                                   timeout=timeout_minutes * 60 + 120, env=self.env)
             code, output = proc.returncode, proc.stdout
         except subprocess.TimeoutExpired as error:
-            subprocess.run([self.engine, "rm", "-f", name], capture_output=True, env=self.env)
+            subprocess.run([*self.cli, "rm", "-f", name], capture_output=True, env=self.env)
             code, output = 124, error.stdout or b""
         return Result(code, ANSI_CODES.sub("", output.decode(errors="replace")))
 
@@ -285,7 +342,7 @@ class Sandbox:
         # Also clears files an older writer unpacked as root.
         engine_cli(self.engine, "volume", "rm", "-f", self.ci_volume)
         self._volume_for_user(self.ci_volume)
-        subprocess.run([self.engine, "run", "--rm", "-i", *self.identity, *self.hardening, "--network", "none",
+        subprocess.run([*self.cli, "run", "--rm", "-i", *self.identity, *self.hardening, "--network", "none",
                         "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
                         "--mount", f"type=volume,src={self.ci_volume},dst=/ci-input", self.cfg["image"],
                         "sh", "-c", "cd /ci-input && tar -x -f -"],
@@ -422,20 +479,36 @@ class Sandbox:
                          f"Toolchains the packages ask for:\n{toolchains or 'none found'}")
 
 
-def isolation_problems(output: str) -> list[str]:
-    """What check_isolation's probe saw that a sandbox must not have, in plain words."""
+ISOLATION_PROBE = (
+    "grep -E '^(CapEff|CapPrm|NoNewPrivs|Seccomp):' /proc/self/status; echo ==; "
+    # Each mount point and its file system type, after the "-" that ends the optional fields.
+    "awk '{for (i = 7; i <= NF; i++) if ($i == \"-\") {print $5, $(i + 1); break}}' /proc/self/mountinfo; "
+    "echo ==; ls /proc; echo ==; tail -n +3 /proc/net/dev | cut -d: -f1; echo ==; "
+    # gVisor's kernel log starts "Starting gVisor..."; outside it, reading the host's is refused.
+    "dmesg 2>/dev/null | head -n 3")
+
+
+def isolation_problems(output: str, gvisor: bool = False) -> list[str]:
+    """What check_isolation's probe saw that a sandbox must not have, in plain words. Under gVisor, its
+    own kernel answers the probe and filters every system call itself: a field of /proc/self/status it
+    leaves out isn't counted against it, and its own seccomp filter isn't asked for; but gVisor must be
+    seen running."""
     parts = output.split("==\n")
-    if len(parts) != 4:
+    if len(parts) != 5:
         return [f"its output couldn't be read: {output[-500:]}"]
-    status, mounts, processes, interfaces = parts
+    status, mounts, processes, interfaces, kernel = parts
     found = []
-    fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
+    if gvisor and "gvisor" not in kernel.lower():
+        found.append("runsc was asked for, but the container doesn't run under gVisor")
+    fields = {key.strip(): value.strip() for key, _, value in
+              (line.partition(":") for line in status.splitlines() if ":" in line)}
     for name in ("CapEff", "CapPrm"):
-        if int(fields.get(name, "1").strip() or "1", 16) != 0:
-            found.append(f"it has capabilities ({name} {fields.get(name, '?').strip()}): it runs privileged")
-    if fields.get("NoNewPrivs", "").strip() != "1":
+        value = fields.get(name, "" if gvisor else "?")
+        if value and (not re.fullmatch(r"[0-9a-fA-F]+", value) or int(value, 16) != 0):
+            found.append(f"it has capabilities ({name} {value}): it runs privileged")
+    if fields.get("NoNewPrivs", "" if gvisor else "?") not in ("1", ""):
         found.append("it could gain privileges (no-new-privileges isn't set)")
-    if fields.get("Seccomp", "").strip() != "2":
+    if not gvisor and fields.get("Seccomp") != "2":
         found.append("it runs without a seccomp filter on its system calls")
     others = []
     for line in mounts.splitlines():

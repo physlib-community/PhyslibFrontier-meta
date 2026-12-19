@@ -528,7 +528,23 @@ def runs_in(world, engine):
 def rootless_v1(world):
     world.probe = ("CapPrm:\t0\nCapEff:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n==\n/ overlay\n/proc proc\n/dev tmpfs\n/sys sysfs\n"
                    "/tmp tmpfs\n/run tmpfs\n/etc/hosts xfs\n"
-                   "==\n1\n6\nself\n==\n    lo\n")
+                   "==\n1\n6\nself\n==\n    lo\n==\n")
+    world.runsc, world.gvisor = None, "auto"
+
+
+@steps.step("runsc is installed")
+def runsc_installed(world):
+    world.runsc, world.runsc_works = "/usr/local/bin/runsc", True
+
+
+@steps.step("runsc is installed but can't run a container here")
+def runsc_broken(world):
+    world.runsc, world.runsc_works = "/usr/local/bin/runsc", False
+
+
+@steps.step('[sandbox] gvisor is "{setting}" in writer.toml')
+def gvisor_setting(world, setting):
+    world.gvisor = setting
 
 
 @steps.step("Podman's own configuration mounts this computer's /project into every container")
@@ -540,18 +556,41 @@ def site_mounts(world):
 def starts_sandbox(world):
     import sandbox as writer_sandbox
     cfg = main.load_toml(WRITER / "writer.toml")
-    cfg["sandbox"]["engine"] = "podman"
+    cfg["sandbox"]["engine"], cfg["sandbox"]["gvisor"] = "podman", world.gvisor
     info = '{"host": {"cgroupVersion": "v1", "security": {"rootless": true}}}'
-    world.logged, world.stopped = [], None
+    world.logged, world.stopped, world.box = [], None, None
+
+    def run(box, command, **kwargs):
+        # Under runsc, gVisor answers: its kernel log, and its own /proc/self/status (no seccomp of its own).
+        if box.runtime and not world.runsc_works:
+            return writer_sandbox.Result(125, "runsc: cannot set up the sandbox rootless")
+        if box.runtime:
+            return writer_sandbox.Result(0, world.probe.replace("Seccomp:\t2", "Seccomp:\t0")
+                                         + "[    0.000000] Starting gVisor...\n")
+        return writer_sandbox.Result(0, world.probe)
     with mock.patch.object(writer_sandbox, "engine_cli", return_value=info), \
-            mock.patch.object(writer_sandbox.Sandbox, "_run",
-                              return_value=writer_sandbox.Result(0, world.probe)), \
+            mock.patch.object(writer_sandbox, "find_runsc", return_value=world.runsc), \
+            mock.patch.object(writer_sandbox.Sandbox, "_run", autospec=True, side_effect=run), \
             mock.patch.object(main, "DATA", world.dir / "data"), \
             mock.patch.object(main, "log", side_effect=lambda text: world.logged.append(str(text))):
         try:
-            main.start_sandbox(cfg, CONFIG, world.dir)
+            world.box = main.start_sandbox(cfg, CONFIG, world.dir)
         except SystemExit as error:
             world.stopped = str(error)
+
+
+@steps.step("every command runs under gVisor")
+def under_gvisor(world):
+    assert world.stopped is None, world.stopped
+    assert world.box.cli[:3] == ["podman", "--runtime", world.runsc], world.box.cli
+    assert any(line.startswith("WARNING") and "under gVisor" in line for line in world.logged), world.logged
+
+
+@steps.step("it warns that the sandbox runs without gVisor, saying runsc couldn't run it")
+def warns_runsc_failed(world):
+    assert world.stopped is None and world.box.runtime is None, (world.stopped, world.box)
+    assert any(line.startswith("WARNING") and "without gVisor" in line and "couldn't run the sandbox" in line
+               for line in world.logged), world.logged
 
 
 @steps.step("it warns that the sandbox runs without gVisor")

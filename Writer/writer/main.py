@@ -888,12 +888,13 @@ def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, task
 
 
 def start_sandbox(cfg: dict, reviewer_cfg: dict, root: Path) -> Sandbox:
-    """The sandbox in the engine run_round chose, after saying what it gives up against the reviewers'
-    and checking, in a container, that it is isolated (Podman); the writer stops if it isn't."""
+    """The sandbox in the engine run_round chose, after checking, in a container, that it is isolated
+    (Podman; the writer stops if it isn't), then saying what it gives up against the reviewers'. The
+    check comes first: it is where gVisor is found not to run, which the warnings then say."""
     sandbox = Sandbox(cfg, reviewer_cfg["dependencies"], root, DATA / "state", engine=cfg["sandbox"]["engine"])
+    sandbox.check_isolation()
     for tradeoff in sandbox.tradeoffs():
         log(f"WARNING: {tradeoff}")
-    sandbox.check_isolation()
     return sandbox
 
 
@@ -1536,14 +1537,16 @@ def doctor(cfg: dict, asked_agent: str | None) -> int:
                                env=engine_env(engine))
         report(image.returncode == 0, f"the sandbox image is built in {engine}", "Run ./Writer/setup to build it.")
     if engine and image.returncode == 0:
-        box = Sandbox(cfg, {}, DATA, DATA / "state", engine=engine)
+        box = None
         try:
+            box = Sandbox(cfg, {}, DATA, DATA / "state", engine=engine)
             box.check_isolation()
-            report(True, f"the sandbox is isolated in {engine}" + (" (checked in a container)"
-                                                                   if engine == "podman" else ""))
+            report(True, f"the sandbox is isolated in {engine}"
+                   + (" under gVisor" if box.runtime else "")
+                   + (" (checked in a container)" if engine == "podman" else ""))
         except SystemExit as error:
             report(False, "the sandbox is isolated", str(error))
-        for tradeoff in box.tradeoffs():
+        for tradeoff in box.tradeoffs() if box else []:
             log(f"  !!   {tradeoff}")
     env = read_settings()
     password = SECRETS / "gerrit-http-password"

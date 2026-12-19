@@ -274,3 +274,23 @@ Feature: What the writer does
       And Podman's own configuration mounts this computer's /project into every container
       When the writer starts the sandbox
       Then it stops before running any command, naming /project
+
+    Scenario: With runsc installed, Podman runs the sandbox under gVisor
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed
+      When the writer starts the sandbox
+      Then every command runs under gVisor
+      And it warns that the limits on CPU, memory and processes are NOT enforced
+
+    Scenario: If runsc can't run the sandbox, the writer says why and goes on without gVisor
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed but can't run a container here
+      When the writer starts the sandbox
+      Then it warns that the sandbox runs without gVisor, saying runsc couldn't run it
+
+    Scenario: With gVisor required, the writer stops instead
+      Given the sandbox runs in rootless Podman on cgroups v1
+      And runsc is installed but can't run a container here
+      And [sandbox] gvisor is "required" in writer.toml
+      When the writer starts the sandbox
+      Then it stops before running any command, naming gVisor
