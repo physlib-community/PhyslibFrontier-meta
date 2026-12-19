@@ -1,14 +1,14 @@
-"""The CI scripts' input reaches them through a Docker volume, readable by them (they run as you, and the
+"""The CI scripts' input reaches them through a container volume, readable by them (they run as you, and the
 writer's umask makes its files private) (Sandbox.fill_ci_input), not a folder
 shared from this computer: Docker Desktop can show a container a file as it was a moment before,
 missing, when it was just deleted and made again, so each check must see exactly its own input.
 
-Needs Docker and the writer's sandbox image; skipped without them.
+Needs Docker or Podman (as the writer chooses, see sandbox.choose_engine) and the writer's sandbox image
+there; skipped without them.
 Run from Writer/: python3 -m unittest discover -s tests
 """
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,19 +20,25 @@ WRITER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WRITER / "writer"))
 
 
-def docker_ready() -> bool:
-    if not shutil.which("docker"):
-        return False
-    image = tomllib.loads((WRITER / "writer.toml").read_text())["sandbox"]["image"]
-    return subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+def ready_engine() -> str | None:
+    from sandbox import choose_engine, engine_env
+    cfg = tomllib.loads((WRITER / "writer.toml").read_text())["sandbox"]
+    engine, _ = choose_engine(cfg.get("engine", "auto"))
+    if engine is None:
+        return None
+    found = subprocess.run([engine, "image", "inspect", cfg["image"]], capture_output=True, env=engine_env(engine))
+    return engine if found.returncode == 0 else None
 
 
-@unittest.skipUnless(docker_ready(), "needs Docker and the writer's sandbox image")
+ENGINE = ready_engine()
+
+
+@unittest.skipUnless(ENGINE, "needs Docker or Podman and the writer's sandbox image")
 class CiInputVolume(unittest.TestCase):
     def setUp(self):
         # As the writer runs (main.py): the files it copies are readable only by their owner.
         self.addCleanup(os.umask, os.umask(0o077))
-        from sandbox import Sandbox, docker
+        from sandbox import Sandbox, engine_cli, engine_env
         from workspace import Workspace
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -46,11 +52,11 @@ class CiInputVolume(unittest.TestCase):
         self.base = self.workspace.git("rev-parse", "HEAD").strip()
         cfg = tomllib.loads((WRITER / "writer.toml").read_text())
         deps = tomllib.loads((WRITER.parent / "Reviewer" / "reviewer.toml").read_text())["dependencies"]
-        self.box = Sandbox(cfg, deps, self.workspace.root, data / "state")
+        self.box = Sandbox(cfg, deps, self.workspace.root, data / "state", engine=ENGINE)
         self.box.deps_volume = f"{self.box.ci_volume}-test-deps"
-        docker("volume", "create", self.box.deps_volume)
-        self.addCleanup(subprocess.run, ["docker", "volume", "rm", "-f", self.box.ci_volume, self.box.deps_volume],
-                        capture_output=True)
+        engine_cli(ENGINE, "volume", "create", self.box.deps_volume)
+        self.addCleanup(subprocess.run, [ENGINE, "volume", "rm", "-f", self.box.ci_volume, self.box.deps_volume],
+                        capture_output=True, env=engine_env(ENGINE))
         self.dest = data / "ci-input"
 
     def read(self) -> str:

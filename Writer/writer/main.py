@@ -91,7 +91,7 @@ import handbook
 import local_review
 from agent import Context, make_tools, system_prompt
 from agents.base import AgentError, UsageLimit
-from sandbox import DependencyError, Sandbox, check_docker
+from sandbox import DependencyError, Sandbox, check_engine, choose_engine, engine_env
 from workspace import Workspace, allowed
 
 WRITER = Path(__file__).resolve().parent.parent
@@ -861,7 +861,8 @@ def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, task
             found = re.findall(rf"^{kind.capitalize()}:\s*(\S+)\s*$", message, re.MULTILINE)
             setattr(args, kind, found[-1] if found else None)
         task, works_on = resolve_task(tasks, task_id, args)
-    check_docker()
+    # The engine chosen (Docker, or Podman where Docker isn't usable), for this round's sandbox.
+    cfg = {**cfg, "sandbox": {**cfg["sandbox"], "engine": check_engine(cfg)}}
     DATA.mkdir(exist_ok=True)
     lock = (DATA / "lock").open("w")
     try:
@@ -884,6 +885,16 @@ def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, task
             if claim.new and not claim.uploaded:
                 claim.release("the writer stopped before opening a change for review.")
         lock.close()
+
+
+def start_sandbox(cfg: dict, reviewer_cfg: dict, root: Path) -> Sandbox:
+    """The sandbox in the engine run_round chose, after saying what it gives up against the reviewers'
+    and checking, in a container, that it is isolated (Podman); the writer stops if it isn't."""
+    sandbox = Sandbox(cfg, reviewer_cfg["dependencies"], root, DATA / "state", engine=cfg["sandbox"]["engine"])
+    for tradeoff in sandbox.tradeoffs():
+        log(f"WARNING: {tradeoff}")
+    sandbox.check_isolation()
+    return sandbox
 
 
 def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agent, env, task, works_on,
@@ -1012,9 +1023,7 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
                                       paper[0] if paper else None)
 
     # 2. Dependencies, downloaded once per version, without the project's code present.
-    sandbox = Sandbox(cfg, reviewer_cfg["dependencies"], workspace.root, DATA / "state")
-    if not sandbox.runtime:
-        log("gVisor isn't available, so commands run in an ordinary Docker container.")
+    sandbox = start_sandbox(cfg, reviewer_cfg, workspace.root)
     try:
         sandbox.prepare_dependencies(log)
     except DependencyError as error:
@@ -1519,11 +1528,23 @@ def doctor(cfg: dict, asked_agent: str | None) -> int:
     head = subprocess.run(["git", "-C", str(META), "log", "-1", "--format=%h %cs %s"], capture_output=True,
                           text=True).stdout.strip()
     log(f"  code {head}" + (f"  (kept up to date in {home})" if home else ""))
-    docker = subprocess.run(["docker", "info"], capture_output=True)
-    report(docker.returncode == 0, "Docker is running", "Start Docker (Docker Desktop on macOS and Windows).")
-    if docker.returncode == 0:
-        image = subprocess.run(["docker", "image", "inspect", cfg["sandbox"]["image"]], capture_output=True)
-        report(image.returncode == 0, "the sandbox image is built", "Run ./Writer/setup to build it.")
+    engine, why = choose_engine(cfg["sandbox"].get("engine", "auto"))
+    report(engine is not None, f"a container engine for the sandbox: {why}",
+           "Start Docker (Docker Desktop on macOS and Windows), or install Podman.")
+    if engine:
+        image = subprocess.run([engine, "image", "inspect", cfg["sandbox"]["image"]], capture_output=True,
+                               env=engine_env(engine))
+        report(image.returncode == 0, f"the sandbox image is built in {engine}", "Run ./Writer/setup to build it.")
+    if engine and image.returncode == 0:
+        box = Sandbox(cfg, {}, DATA, DATA / "state", engine=engine)
+        try:
+            box.check_isolation()
+            report(True, f"the sandbox is isolated in {engine}" + (" (checked in a container)"
+                                                                   if engine == "podman" else ""))
+        except SystemExit as error:
+            report(False, "the sandbox is isolated", str(error))
+        for tradeoff in box.tradeoffs():
+            log(f"  !!   {tradeoff}")
     env = read_settings()
     password = SECRETS / "gerrit-http-password"
     if env.get("GERRIT_USER") and password.is_file():

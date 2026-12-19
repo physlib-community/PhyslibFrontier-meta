@@ -493,6 +493,82 @@ def gave_up_on_it(world):
     main.give_up_on(world.changes[-1]["current_revision"])
 
 
+# ------------------------------------------------------------ the sandbox's container engine
+
+@steps.step("Docker and Podman both run on this computer")
+def both_engines(world):
+    world.engines, world.disguised = {"docker", "podman"}, False
+
+
+@steps.step("only Podman runs on this computer")
+def only_podman(world):
+    world.engines, world.disguised = {"podman"}, False
+
+
+@steps.step("Docker's command line on this computer is Podman's")
+def disguised_podman(world):
+    world.engines, world.disguised = {"docker", "podman"}, True
+
+
+@steps.step("the writer chooses the sandbox's container engine")
+def chooses_engine(world):
+    import sandbox as writer_sandbox
+    with mock.patch.object(writer_sandbox, "engine_runs", side_effect=lambda name: name in world.engines), \
+            mock.patch.object(writer_sandbox, "is_podman_in_disguise", return_value=world.disguised), \
+            mock.patch.dict("os.environ", {"PHYSLIB_SANDBOX_ENGINE": ""}):
+        world.engine, _ = writer_sandbox.choose_engine("auto")
+
+
+@steps.step("the sandbox runs in {engine}")
+def runs_in(world, engine):
+    assert world.engine == engine, world.engine
+
+
+@steps.step("the sandbox runs in rootless Podman on cgroups v1")
+def rootless_v1(world):
+    world.probe = ("CapPrm:\t0\nCapEff:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n==\n/ overlay\n/proc proc\n/dev tmpfs\n/sys sysfs\n"
+                   "/tmp tmpfs\n/run tmpfs\n/etc/hosts xfs\n"
+                   "==\n1\n6\nself\n==\n    lo\n")
+
+
+@steps.step("Podman's own configuration mounts this computer's /project into every container")
+def site_mounts(world):
+    world.probe = world.probe.replace("/etc/hosts xfs\n", "/etc/hosts xfs\n/project nfs\n")
+
+
+@steps.step("the writer starts the sandbox")
+def starts_sandbox(world):
+    import sandbox as writer_sandbox
+    cfg = main.load_toml(WRITER / "writer.toml")
+    cfg["sandbox"]["engine"] = "podman"
+    info = '{"host": {"cgroupVersion": "v1", "security": {"rootless": true}}}'
+    world.logged, world.stopped = [], None
+    with mock.patch.object(writer_sandbox, "engine_cli", return_value=info), \
+            mock.patch.object(writer_sandbox.Sandbox, "_run",
+                              return_value=writer_sandbox.Result(0, world.probe)), \
+            mock.patch.object(main, "DATA", world.dir / "data"), \
+            mock.patch.object(main, "log", side_effect=lambda text: world.logged.append(str(text))):
+        try:
+            main.start_sandbox(cfg, CONFIG, world.dir)
+        except SystemExit as error:
+            world.stopped = str(error)
+
+
+@steps.step("it warns that the sandbox runs without gVisor")
+def warns_gvisor(world):
+    assert any(line.startswith("WARNING") and "without gVisor" in line for line in world.logged), world.logged
+
+
+@steps.step("it warns that the limits on CPU, memory and processes are NOT enforced")
+def warns_limits(world):
+    assert any(line.startswith("WARNING") and "NOT enforced" in line for line in world.logged), world.logged
+
+
+@steps.step("it stops before running any command, naming {folder}")
+def stops_naming(world, folder):
+    assert world.stopped and folder in world.stopped, world.stopped
+
+
 # ------------------------------------------------------------ someone else's change
 
 @steps.step("another writer's change was sent back before the security check ran")
