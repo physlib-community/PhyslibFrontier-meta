@@ -114,6 +114,7 @@ class CodexTests(unittest.TestCase):
         workspace.diff.return_value = "+ok"
         sandbox = Mock()
         sandbox.run_ci.return_value = [("build", Mock(passed=True))]
+        sandbox.tradeoffs.return_value = []
         calls = []
 
         def session(settings, system, text, *, server=None, schema=None):

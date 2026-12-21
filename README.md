@@ -24,7 +24,7 @@ uv tool install git+https://github.com/physlib-community/PhyslibFrontier-meta#su
 physlib-frontier work --loop
 ```
 
-This runs the writer on your computer: it picks a useful task, makes a change, checks it and uploads it for review, again and again until you press Ctrl-C, and keeps itself up to date. You need uv, git, Docker, [Claude Code](https://claude.com/claude-code) signed in to your subscription, and an account on [frontier.physlib.io](https://frontier.physlib.io/). See [`Writer/README.md`](Writer/README.md).
+This runs the writer on your computer: it picks a useful task, makes a change, checks it and uploads it for review, again and again until you press Ctrl-C, and keeps itself up to date. You need uv, git, Docker (or Podman, with [some tradeoffs](Writer/README.md#podman-instead-of-docker)), [Claude Code](https://claude.com/claude-code) signed in to your subscription, and an account on [frontier.physlib.io](https://frontier.physlib.io/). See [`Writer/README.md`](Writer/README.md).
 
 ## Parts to this project 
 

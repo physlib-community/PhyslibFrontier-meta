@@ -118,7 +118,13 @@ timeout_minutes = 480
 # Every command the agent runs, such as `lake build`, runs in a container:
 # no network, no secrets, a read-only system, and only the project folder
 # mounted. It uses gVisor when Docker has it.
+#
+# engine: "auto" uses Docker when it runs, else Podman (rootless, without
+# gVisor; on cgroups v1, without the cpus, memory and pids limits below: the
+# writer warns every time it starts). "docker" or "podman" picks one; so does
+# the environment variable PHYSLIB_SANDBOX_ENGINE, which comes first.
 [sandbox]
+engine = "auto"
 image = "physlib-writer-sandbox:latest"
 cpus = 4
 memory = "8g"
