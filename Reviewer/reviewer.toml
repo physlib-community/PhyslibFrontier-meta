@@ -42,7 +42,7 @@ reviewer_accounts = ["reviewer-1"]
 hours = 1
 more_time = 3
 revisions = 7
-per_writer = 2
+per_writer = 8
 updates = 4
 
 # Reviewer keys: Anthropic or OpenAI API keys people add on PhyslibArena for

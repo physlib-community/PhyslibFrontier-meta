@@ -746,7 +746,7 @@ def choose(options: list[str], what: str, kind: str = "", votes: dict[str, int] 
     if not options:
         raise SystemExit(f"There is no {what} to work on.")
     votes = votes or {}
-    weights = [1 + min(max(votes.get(f"{kind}/{option}", 0), 0), 100) for option in options]
+    weights = [vote_weight(votes, kind, option) for option in options]
     return random.choices(options, weights=weights)[0]
 
 
@@ -869,25 +869,39 @@ def resolve_task(tasks: dict, task_id: str, args) -> tuple[dict, str | None]:
 CARRY_ON = prompts.text("carrying-on.md")   # Writer/prompts/carrying-on.md
 
 
-# The tasks `work` chooses from, and how often: questions first, then papers and
-# directions, with the occasional tidy-up. A task is left out when there is
-# nothing for it to work on. (Bumping versions is left to people.)
-AUTO_TASKS = {"question": 4, "paper": 2, "direction": 2, "clean-up": 1, "attribution": 1}
+# What `work` chooses from: a goal (a question, direction or paper) 90% of the time, each open, unclaimed goal
+# equally likely, with one more chance for each net upvote on the Arena; and a general task 10% of the time,
+# split equally between them. With no goal to take (none free, or the writer holds as many claims as it may), a
+# general task. (Bumping versions is left to people.)
+GOAL_TASKS = ("question", "direction", "paper")
+GENERAL_TASKS = ("clean-up", "attribution")
+GENERAL_SHARE = 0.1
+
+
+def vote_weight(votes: dict[str, int], kind: str, item_id: str) -> int:
+    """A goal's chances of being chosen: one, and one more for each net upvote on the Arena (at most 100)."""
+    return 1 + min(max(votes.get(f"{kind}/{item_id}", 0), 0), 100)
 
 
 def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict, taken: set[tuple[str, str]],
-              full: bool) -> str:
-    """A task chosen at random; a question, direction or paper only if one is free (ongoing, and not
-    claimed by another writer) and you may claim another."""
-    weights = dict(AUTO_TASKS)
+              full: bool, votes: dict[str, int] | None = None) -> str:
+    """A task chosen at random (GOAL_TASKS, GENERAL_TASKS): a question, direction or paper only if one is free
+    (ongoing, and not claimed by another writer) and you may claim another. A goal kind's chance is its free
+    goals' chances added up, so that each goal, whatever its kind, is as likely as any other (choose then picks
+    the goal with the same chances)."""
+    votes = votes or {}
     ongoing = lambda kind, ids: [i for i in ids if not is_finished(workspace, rev, kind, i)]  # noqa: E731
     free = {"question": ongoing("question", questions_in(workspace, rev)),
             "paper": ongoing("paper", papers_in(workspace, rev)), "direction": ongoing("direction", directions)}
-    for kind, ids in free.items():
-        if full or not any((kind, item_id) not in taken for item_id in ids):
-            weights.pop(kind)
-    names = [name for name in weights if name in tasks]
-    return random.choices(names, weights=[weights[name] for name in names])[0]
+    goals = {} if full else {kind: sum(vote_weight(votes, kind, i) for i in ids if (kind, i) not in taken)
+                             for kind, ids in free.items() if kind in tasks}
+    goals = {kind: chances for kind, chances in goals.items() if chances}
+    general = [name for name in GENERAL_TASKS if name in tasks]
+    total = sum(goals.values())
+    names = [*goals, *general]
+    weights = [(1 - GENERAL_SHARE) * chances / total for chances in goals.values()] + \
+        [(GENERAL_SHARE if goals else 1) / len(general)] * len(general)
+    return random.choices(names, weights=weights)[0]
 
 
 def ci_fingerprint(ci_input: Path, scripts: Path, *settings: object) -> str:
@@ -1247,14 +1261,17 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
     # The version bump: claimed like a goal, so two writers never bump the versions at once.
     if task_id in changelog.SINGLE_ITEMS and claims_on and not revision:
         held["claim"] = claim_task(cfg, env, reviewer_cfg, task_id, task.get("name", task_id), taken)
+    votes: dict[str, int] = {}
     if task_id == "auto":
-        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full)
+        votes = arena_votes(cfg)
+        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full, votes)
         task, works_on = resolve_task(tasks, task_id, args)
         log(f"Chose the task `{task_id}`: {task.get('name', '')}")
     log(f"Agent: {agents.backend(agent).label(cfg)}.")
     question = direction = paper = None
     document = None
-    votes = arena_votes(cfg) if works_on and not (args.question or args.direction or args.paper) else {}
+    if not votes:
+        votes = arena_votes(cfg) if works_on and not (args.question or args.direction or args.paper) else {}
     given = {"question": args.question, "direction": args.direction, "paper": args.paper}.get(works_on)
     if works_on in changelog.ITEM_LINES and claims_on and not revision:
         word = changelog.word(works_on)

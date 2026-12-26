@@ -233,6 +233,71 @@ def choose(world):
     world.choosable = set(seen)
 
 
+@steps.step("{n} open directions, {m} open question and no paper, none of them claimed")
+def some_goals(world, n, m):
+    free_work(world)
+    world.directions = {f"d{i}": "# A direction" for i in range(int(n))}
+    world.questions = {f"q{i}": ("A question", False) for i in range(int(m))}
+    world.papers, world.votes = {}, {}
+
+
+@steps.step("the question has {n} net upvotes on PhyslibArena")
+def upvoted(world, n):
+    world.votes = {"question/q0": int(n)}
+
+
+@steps.step("the writer weighs the tasks")
+def weighs(world):
+    seen = {}
+
+    def choices(names, weights):
+        seen.update(zip(names, weights))
+        return [names[0]]
+    with mock.patch.object(main, "questions_in", lambda ws, rev: world.questions), \
+            mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
+            mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
+            mock.patch.object(random, "choices", choices):
+        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, getattr(world, "votes", {}))
+    total = sum(seen.values())
+    world.chances = {name: weight / total for name, weight in seen.items() if weight}
+
+
+def chance_of_each_goal(world):
+    """Each goal's chance: its kind's, shared out as main.choose does (by vote_weight)."""
+    found = {"question": world.questions, "direction": world.directions, "paper": world.papers}
+    chances = {}
+    for kind, items in found.items():
+        weights = {i: main.vote_weight(getattr(world, "votes", {}), kind, i) for i in items}
+        for item, weight in weights.items():
+            chances[f"{kind}/{item}"] = world.chances.get(kind, 0) * weight / sum(weights.values())
+    return chances
+
+
+@steps.step("each goal has a {goal}% chance, and a clean-up and an attribution {general}% each")
+def even_split(world, goal, general):
+    goal, general = int(goal), int(general)
+    goals = chance_of_each_goal(world)
+    assert all(abs(c - goal / 100) < 1e-9 for c in goals.values()), goals
+    assert abs(world.chances["clean-up"] - general / 100) < 1e-9, world.chances
+    assert abs(world.chances["attribution"] - general / 100) < 1e-9, world.chances
+
+
+@steps.step("the question has a {q}% chance, each direction {d}%, and a clean-up and an attribution {g}% each")
+def upvoted_split(world, q, d, g):
+    q, d, g = int(q), int(d), int(g)
+    goals = chance_of_each_goal(world)
+    assert abs(goals["question/q0"] - q / 100) < 1e-9, goals
+    assert all(abs(c - d / 100) < 1e-9 for k, c in goals.items() if k.startswith("direction/")), goals
+    assert abs(world.chances["clean-up"] - g / 100) < 1e-9 and abs(world.chances["attribution"] - g / 100) < 1e-9
+
+
+@steps.step("a clean-up and an attribution have a {n}% chance each")
+def only_general(world, n):
+    n = int(n)
+    assert set(world.chances) == {"clean-up", "attribution"}, world.chances
+    assert all(abs(c - n / 100) < 1e-9 for c in world.chances.values()), world.chances
+
+
 @steps.step("it may choose a question, a direction, a paper, a clean-up or an attribution")
 def may_choose_all(world):
     assert world.choosable == {"question", "direction", "paper", "clean-up", "attribution"}, world.choosable

@@ -34,6 +34,26 @@ Feature: What the writer does
 
   Rule: Choosing new work
 
+    A goal (a question, direction or paper) is chosen 90% of the time, and a general task (a clean-up or an
+    attribution) 10% of the time, split equally between them. Every open goal no other writer has claimed is
+    as likely as any other, whatever its kind, with one more chance for each net upvote on PhyslibArena.
+
+    Scenario: Goals get 90% of the choice, shared equally between them, and general tasks 10%
+      Given 2 open directions, 1 open question and no paper, none of them claimed
+      When the writer weighs the tasks
+      Then each goal has a 30% chance, and a clean-up and an attribution 5% each
+
+    Scenario: An upvote is one more chance for its goal
+      Given 2 open directions, 1 open question and no paper, none of them claimed
+      And the question has 2 net upvotes on PhyslibArena
+      When the writer weighs the tasks
+      Then the question has a 54% chance, each direction 18%, and a clean-up and an attribution 5% each
+
+    Scenario: With no goal to take, it does a general task
+      Given the only question, direction and paper are all finished
+      When the writer weighs the tasks
+      Then a clean-up and an attribution have a 50% chance each
+
     Scenario: A task is chosen at random among those with free work
       Given there is an open question, a direction and a paper, none of them claimed
       When the writer chooses a task
@@ -60,7 +80,7 @@ Feature: What the writer does
       Then it never chooses a question
 
     Scenario: A writer holding as many claims as it may takes no more
-      Given I already hold 2 claims
+      Given I already hold 8 claims
       When the writer chooses a task
       Then it never chooses a question, a direction or a paper
 
@@ -77,7 +97,7 @@ Feature: What the writer does
       Then the writer stops before the agent starts, saying change 90 is doing it
 
     Scenario: The version bump doesn't count toward the claims a writer may hold
-      Given I already hold 2 claims
+      Given I already hold 8 claims
       When I start the version bump
       Then the writer claims the version bump, as "Working on the version bump"
 
