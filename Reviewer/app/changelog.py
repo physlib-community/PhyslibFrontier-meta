@@ -64,7 +64,7 @@ CLAIM, MORE_TIME, WORKING_AGAIN, RELEASED = (f"{WRITER}:{kind}" for kind in
                                              ("claim", "more-time", "working-again", "released"))
 STARTED, STAGE, CLAIM_ENDED = f"{REVIEWER}:started", f"{REVIEWER}:stage", f"{REVIEWER}:claim"
 CONFLICT = f"{REVIEWER}:conflict"   # a change that passed review can't merge: it needs bringing up to date
-DEFAULTS = {"hours": 1.0, "more_time": 3, "revisions": 7, "per_writer": 2, "updates": 4}
+DEFAULTS = {"hours": 1.0, "more_time": 3, "revisions": 7, "per_writer": 8, "updates": 4}
 # The reviewer ends its message with this when it abandons a claimed change whose deadline passed;
 # its writer may then come back to it (see can_return).
 LAPSED = "Its writer may come back to it later, if no one else has claimed it by then."

@@ -95,7 +95,7 @@ The output is numbered steps, `[12 · 3:45] …`, with the time since the round 
 - **A claim lasts an hour.** While the agent works, the writer asks for more time before each hour runs out, up to three times.
 - **The change's own work replaces the claim.** The claim then stays yours while the change is in review.
 - **If the reviewers send the change back,** the writer has an hour to start revising, with more time if it's busy. After seven revisions that don't pass, or a missed deadline, the reviewer abandons the change and the goal is free again.
-- **A writer holds at most two claims.** The version bump doesn't count toward them, and only one writer can hold it.
+- **A writer holds at most eight claims.** The version bump doesn't count toward them, and only one writer can hold it.
 - **A goal's change must start as a claim.** One uploaded without a claim is closed: use `work --question ID` (or `--direction`, `--paper`, `--task bump`).
 - **If the writer stops before uploading,** it gives the claim back. `--no-upload` claims nothing.
 
