@@ -212,6 +212,12 @@ Feature: What the reviewer does
       Then a reviewer key was leased and the server did the checks itself
       And the change was built and its CI run on the server
 
+    Scenario: On a reviewer key too, the code review comes before the build
+      Given a trusted reviewer is online but never takes the change, and a reviewer key's code review sends it back
+      When the reviewer reviews a change
+      Then nothing was built
+      And the code review on the key sends it back, and says CI wasn't run
+
     Scenario: A trusted reviewer does the security check of PhyslibArena's change
       PhyslibArena's changes add, change or remove a question, direction or paper a maintainer approved there:
       no code, so nothing to build or code-review, but the security check still reads them. Without this, they
@@ -231,6 +237,26 @@ Feature: What the reviewer does
       Given no trusted reviewer takes the change and there is no reviewer key
       When the reviewer tries to review the change 3 times
       Then the change says once that its review started, and once that it waits for a key
+
+  Rule: Builds have a queue of their own
+
+    A change whose AI checks passed waits in the build queue, and the next change goes for its AI checks at
+    once: one change's build, several minutes long, never holds up another's AI checks. The build worker takes
+    one change at a time, in the order they passed. The queue is kept across restarts, so a restart never sends
+    a change back for AI checks it has had (a trusted reviewer never reviews the same change twice).
+
+    Scenario: A change's AI checks don't wait for another change's build
+      Given a trusted reviewer, @alice, is online and passes the change
+      When the reviewer does the AI checks of two changes, one after the other
+      Then both were handed to the trusted reviewer before either was built
+      And the build worker builds them one at a time, in that order, and votes on each
+
+    Scenario: A change given a new patch set while it waits isn't built
+      The new patch set gets AI checks of its own, then its own place in the queue.
+
+      Given a trusted reviewer, @alice, is online and passes the change
+      When the change gets a new patch set before the build worker reaches it
+      Then it isn't built or voted on, and leaves the build queue
 
   Rule: Only the reviewer servers' accounts speak for the reviewer
 

@@ -7,6 +7,7 @@ the writers post, and the key process is a stand-in. Needs the reviewer's packag
 Run from the repository root: python3 -m unittest discover -s Reviewer/tests
 """
 
+import contextlib
 import datetime
 import importlib.machinery
 import importlib.util
@@ -950,13 +951,15 @@ class FakeDeskKeys:
 
 
 class FakeKeyedAI:
-    provider, answered = "anthropic", True
+    provider, answered, score = "anthropic", True, 5
 
     def security_review(self, prompt, change):
         return {"decision": "pass", "reason": ""}
 
     def review_pages(self, prompt, handbooks, change):
-        return {(h, p): {"applies": True, "score": 5, "points": []} for h, items in handbooks.items() for p in items}
+        points = [] if self.score == 5 else [{"path": "", "line": 0, "point": "Say what the lemma is for."}]
+        return {(h, p): {"applies": True, "score": self.score, "points": points}
+                for h, items in handbooks.items() for p in items}
 
     def credit(self):
         return "on a key from @dana"
@@ -989,17 +992,20 @@ def desk_world(world, answer):
     r.sandbox.dependencies.return_value = ("deps", None)
     r.sandbox.ci.return_value = [types.SimpleNamespace(passed=True, name="build", timed_out=False, log_tail="")]
     r.review_version = "abc123def4567890abcd1234"
-    r.ai = None
-    world.leased = []
+    r.ai, r.no_key_to_fall_back_on = None, False
+    world.leased, world.key_score, world.current = [], 5, {}
 
     def choose_key(change):
         world.leased.append(change["_number"])
         r.ai = FakeKeyedAI()
+        r.ai.score = world.key_score
         return True
     r.choose_key = choose_key
     r._submit = mock.Mock()
-    r.gerrit.get.side_effect = lambda path: {"current_revision": "abc"} if "CURRENT_REVISION" in path \
-        else {"messages": []}
+    # Each change's current patch set and status, as the build worker reads them before building it.
+    r.gerrit.get.side_effect = lambda path: {
+        "status": "NEW", "current_revision": world.current.get(path.split("/")[1].split("?")[0], "abc")} \
+        if "CURRENT_REVISION" in path else {"messages": []}
     r._chosen_handbooks = lambda task, works_on=None: (DESK_PAGES, None)
     r.desk = desk.Desk({"ai": CFG["ai"],
                         "desk": {"enabled": True, "take_seconds": 10, "answer_seconds": 60, "poll_seconds": 5,
@@ -1071,16 +1077,90 @@ def no_one_takes(world):
     desk_world(world, lambda world: {"state": "open"})
 
 
+def a_change(number=79, rev="abc"):
+    c = change([], 1, task="Task: clean-up")
+    c["_number"], c["current_revision"] = number, rev
+    c["revisions"] = {rev: c["revisions"]["abc"]}
+    return c
+
+
+def building():
+    """What a build needs, faked: the dependencies are known, and the checkout goes to a temporary folder."""
+    stack = contextlib.ExitStack()
+    for name, value in (("dependency_files", mock.Mock(return_value={"lake-manifest.json": "{}"})),
+                        ("dependency_key", mock.Mock(return_value="k")), ("CHECKOUT", Path(tempfile.mkdtemp())),
+                        ("LOGS", Path(tempfile.mkdtemp()))):
+        stack.enter_context(mock.patch.object(main, name, value))
+    return stack
+
+
 @steps.step("the reviewer reviews a change")
 def reviews_a_change(world):
-    c = change([], 1, task="Task: clean-up")
-    c["_number"], c["current_revision"] = 79, "abc"
-    with mock.patch.object(main, "dependency_files", return_value={"lake-manifest.json": "{}"}), \
-            mock.patch.object(main, "dependency_key", return_value="k"), \
-            mock.patch.object(main, "CHECKOUT", Path(tempfile.mkdtemp())), \
-            mock.patch.object(main, "LOGS", Path(tempfile.mkdtemp())):
-        world.reviewer.review(c)
+    with building():
+        world.reviewer.review(a_change())
+        while world.reviewer.build_next():   # the build worker
+            pass
     world.review = world.reviewer.gerrit.post_review.call_args[0][2]
+
+
+@steps.step("a reviewer key whose code review sends the change back")
+def key_sends_back(world):
+    world.key_score = 4
+
+
+@steps.step("the code review on the key sends it back, and says CI wasn't run")
+def key_sent_back_without_ci(world):
+    review = world.review
+    assert review["labels"] == {"Security-Check": 1, "Code-Review": -1}, review["labels"]
+    assert "CI: not run, since the code review sent the change back" in review["message"], review["message"]
+    assert "on a key from @dana" in review["message"], review["message"]
+
+
+@steps.step("the reviewer does the AI checks of two changes, one after the other")
+def two_changes(world):
+    world.current = {"79": "abc", "80": "def"}
+    with building():
+        world.reviewer.review(a_change(79, "abc"))
+        world.reviewer.review(a_change(80, "def"))
+
+
+@steps.step("both were handed to the trusted reviewer before either was built")
+def both_before_building(world):
+    assert not world.reviewer.sandbox.ci.called
+    assert [job["change"]["_number"] for job in world.reviewer.state.data["build_queue"]] == [79, 80]
+    notes = [call.args[3] for call in world.reviewer.gerrit.note.call_args_list]
+    assert any("after 1 change already waiting for theirs" in note for note in notes), notes
+
+
+@steps.step("the build worker builds them one at a time, in that order, and votes on each")
+def builds_in_order(world):
+    with building():
+        while world.reviewer.build_next():
+            pass
+    assert world.reviewer.sandbox.ci.call_count == 2
+    voted = [call.args[0]["_number"] for call in world.reviewer.gerrit.post_review.call_args_list]
+    assert voted == [79, 80], voted
+    for call in world.reviewer.gerrit.post_review.call_args_list:
+        assert call.args[2]["labels"] == {"Security-Check": 1, "Code-Review": 1, "Verified": 1}, call.args[2]
+        assert "trusted reviewer @alice" in call.args[2]["message"], call.args[2]["message"]
+    assert world.reviewer.state.data["build_queue"] == []
+
+
+@steps.step("the change gets a new patch set before the build worker reaches it")
+def new_patch_set(world):
+    with building():
+        world.reviewer.review(a_change())
+    world.current["79"] = "newer"
+    with building():
+        while world.reviewer.build_next():
+            pass
+
+
+@steps.step("it isn't built or voted on, and leaves the build queue")
+def not_built_dropped(world):
+    assert not world.reviewer.sandbox.ci.called
+    assert not world.reviewer.gerrit.post_review.called
+    assert world.reviewer.state.data["build_queue"] == []
 
 
 @steps.step("a trusted reviewer, @alice, is online and passes PhyslibArena's change")
@@ -1186,6 +1266,12 @@ def blocks_naming(world):
 def leased(world):
     assert world.leased == [79], world.leased
     assert "on a key from @dana" in world.review["message"] and "@alice" not in world.review["message"]
+
+
+@steps.step("a trusted reviewer is online but never takes the change, and a reviewer key's code review sends it back")
+def key_only_sends_back(world):
+    no_one_takes(world)
+    world.key_score = 4
 
 
 if LOADED:

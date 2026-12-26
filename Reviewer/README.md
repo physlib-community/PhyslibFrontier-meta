@@ -17,6 +17,8 @@ A reviewer server watches the Core server for changes, reviews each new patch se
 
 Each reviewer server repeats this process for every pending change.
 The security check comes first and reads the change only as text, so none of a change's code runs until it has passed.
+The code review comes next, also as text, so a change it sends back is never built.
+A change that passes both waits in the build queue, which builds one change at a time while the next change's AI checks go ahead.
 CI and the code review return either a go-ahead or feedback on what needs to change.
 The security check returns only a verdict, with no feedback.
 
@@ -31,6 +33,7 @@ flowchart TB
   secOK{"Safe?"}
   secBlock["Block<br/>verdict only, no feedback<br/>the change is never built"]
 
+  queue["Wait in the build queue<br/>one build at a time; other changes'<br/>AI checks don't wait for it"]
   update["Update the sandbox<br/>with the code in the commit"]
 
   subgraph ci["CI: the change's code runs here, in the sandbox"]
@@ -41,21 +44,21 @@ flowchart TB
   ciOK{"CI passes?"}
   ciFb["Feedback<br/>what failed and needs to change"]
 
-  subgraph codeReview["AI code review: one reviewer per handbook page"]
+  subgraph codeReview["AI code review: one reviewer per handbook page, reads the change as text"]
     pages["Score the change out of 5 against each page<br/>of the Code handbook, and of the Evidence,<br/>Direction or Paper handbook for its task"]
   end
 
   crOK{"Every page<br/>scores 5?"}
   crGo["Go-ahead"]
-  crFb["Feedback<br/>each page's score, and what it needs to reach 5"]
+  crFb["Feedback<br/>each page's score, and what it needs to reach 5<br/>the change isn't built"]
 
   find --> sec --> secOK
   secOK -- no --> secBlock
-  secOK -- yes --> update --> build --> scripts --> ciOK
-  ciOK -- no --> ciFb
-  ciOK -- yes --> pages --> crOK
-  crOK -- yes --> crGo
+  secOK -- yes --> pages --> crOK
   crOK -- no --> crFb
+  crOK -- yes --> queue --> update --> build --> scripts --> ciOK
+  ciOK -- no --> ciFb
+  ciOK -- yes --> crGo
 
   classDef untrusted fill:#FAECE7,stroke:#993C1D,color:#712B13
   classDef trusted fill:#E1F5EE,stroke:#0F6E56,color:#085041
@@ -64,7 +67,7 @@ flowchart TB
   classDef stop fill:#FAECE7,stroke:#993C1D,color:#712B13,stroke-width:2px
   class update,build,scripts untrusted
   class pages,sec trusted
-  class find,ciOK,crOK,secOK neutral
+  class find,queue,ciOK,crOK,secOK neutral
   class crGo go
   class ciFb,crFb,secBlock stop
   style ci fill:none,stroke:#993C1D,stroke-dasharray:4 4
@@ -74,16 +77,16 @@ flowchart TB
 
 ## What a review does
 
-Every `poll_seconds`, the reviewer asks Gerrit for open changes on `main` that aren't work in progress. It reviews each patch set it hasn't reviewed yet, oldest first, one at a time.
+Every `poll_seconds`, the reviewer asks Gerrit for open changes on `main` that aren't work in progress. It reviews each patch set it hasn't reviewed yet, oldest first. The work has two queues, each taking one change at a time: the **AI checks** (steps 0 to 2, in the main loop) and the **build** (steps 3 to 5, in a build worker of its own). A change whose AI checks pass waits in the build queue, and the next change's AI checks start at once, so a build of several minutes never holds them up. The build queue is kept in the reviewer's state, so a restart never sends a change back for AI checks it has had; a change that gets a new patch set or is closed while it waits isn't built.
 
 0. **Task permissions.** The commit must name a task from [`Writer/tasks.toml`](../Writer/tasks.toml) (`Task: <id>`), and every file the change touches must be one that task may change. The reviewer checks this itself, before anything else, so an author can't widen a task by naming it. Otherwise it votes Verified −1 and stops.
 1. **Security check.** Before anything else, the AI security check reads the commit message, the list of changed files and the diff, as text, with no tools. The diff and file list run from where the change leaves `main`, so they include any unmerged changes it's stacked on. The change's text can't open or close the sections the AI's instructions are written in. None of the change's code runs. If the check blocks the change, or can't give a verdict, the review stops there: the change is never built. The check's reasoning is kept in the reviewer's logs and never posted.
-2. **Dependencies.** The change's `lean-toolchain`, `lakefile.toml` and `lake-manifest.json` must only name sources allowed in `reviewer.toml`, the toolchain must be a released Lean version (like `v4.36.0`, not a `pr-release` or nightly build), every package in `lake-manifest.json` must be pinned to a commit already merged to its repository's default branch (checked with GitHub before any download, so unreviewed branches and fork commits are refused), and `lakefile.lean` isn't allowed, since it can run code. The toolchain and packages are then downloaded in a sandbox with network access. Only those three files are present there, never the change's Lean code. The step fetches Mathlib's prebuilt files and Physlib's (from Physlib's own cache, `lake-cache.physlib.io`, as Physlib's `lake exe get_cache` does), so it takes a few minutes and nothing of Physlib is compiled; if Physlib's prebuilt files are missing for that version, it builds Physlib from source instead, which takes far longer. PhyslibFrontier doesn't depend on PhyslibAlpha, the second library in Physlib's repository: CI's `55-no-physlib-alpha` refuses any import of it. A download is reused by every change with the same three files and the same download command.
-3. **CI.** First the **static security checks**, [`CI-scripts/05-static-security`](CI-scripts/05-static-security): deterministic checks on the change's text, in plain Python with no model, before anything of it runs. They block code that runs while Lean compiles or imports (`#eval`, `run_cmd`, `initialize`, `elab`, metaprogramming), `IO` and the file system, `unsafe`, `implemented_by` and `extern`, a new `axiom`, `native_decide` and weakened checking, anything naming Lean's build output, build settings and toolchain changes outside the version bump, files other than Lean, Markdown, the bibliography, a paper's data and the build files (executables, symbolic links, binaries), invisible and lookalike characters, encoded strings, raw HTML, odd links and secrets. They match anywhere in a Lean file, comments included: strict rather than clever. CI scripts whose names start with `0` run before the build, and if one fails, nothing is built. Then the build, the first time any of the change's code runs. The build runs in the sandbox with no network, and fails on any warning, including `sorry`. If it passes, every script in [`CI-scripts`](CI-scripts) runs in name order, each on only the files the change adds or modifies: the copyright header, then Physlib's style, module documentation and root import checks, a check that each file is in one of Physlib's areas, a ban on `theorem`, Physlib's Lean linter, and the question evidence check. All the scripts run even if one fails, up to `script_parallel` (12, so all of them) at once, and the end of each failing script's output is posted. Each step gets a fresh container, so nothing a step starts can outlive it. The build gets its own copy of the packages, except those listed in `read_only_packages` (Mathlib, most of the 8.3 GB), which it sees read-only straight from the download instead: no change can alter them, and not copying them saves about 30 s a review. The scripts see the packages read-only, as downloaded, rather than the build's copy, which the change's code could have written to; the question evidence check also has Lean's kernel check the whole library again before it trusts what the build compiled.
+2. **Code review.** Next, before anything is built, the code review scores the change out of 5 against each page of the review handbooks separately, with one AI reviewer per page, and passes only if every page scores 5. Every change gets the **Code** handbook (Physlib's contribution handbook, minus an exclusion list, with PhyslibFrontier's own pages); a question, direction or paper change also gets the **Evidence**, **Direction** or **Paper** handbook. See [`handbooks/README.md`](handbooks/README.md). Each reviewer also gets the change's task. A change names its task with a `Task: <id>` line in its commit message, where `<id>` is a task in [`Writer/tasks.toml`](../Writer/tasks.toml), such as `Task: clean-up`. If any page scores less than 5, the reviewer votes there (Code-Review −1, with what each page needs) and the change isn't built: the writer fixes what it says, and the next patch set is built and checked. Most changes pass CI, and over half are sent back by the code review. A review that couldn't score every page goes on to the build, and gets no Code-Review vote.
+3. **Dependencies.** The change's `lean-toolchain`, `lakefile.toml` and `lake-manifest.json` must only name sources allowed in `reviewer.toml`, the toolchain must be a released Lean version (like `v4.36.0`, not a `pr-release` or nightly build), every package in `lake-manifest.json` must be pinned to a commit already merged to its repository's default branch (checked with GitHub before any download, so unreviewed branches and fork commits are refused), and `lakefile.lean` isn't allowed, since it can run code. The toolchain and packages are then downloaded in a sandbox with network access. Only those three files are present there, never the change's Lean code. The step fetches Mathlib's prebuilt files and Physlib's (from Physlib's own cache, `lake-cache.physlib.io`, as Physlib's `lake exe get_cache` does), so it takes a few minutes and nothing of Physlib is compiled; if Physlib's prebuilt files are missing for that version, it builds Physlib from source instead, which takes far longer. PhyslibFrontier doesn't depend on PhyslibAlpha, the second library in Physlib's repository: CI's `55-no-physlib-alpha` refuses any import of it. A download is reused by every change with the same three files and the same download command.
+4. **CI.** First the **static security checks**, [`CI-scripts/05-static-security`](CI-scripts/05-static-security): deterministic checks on the change's text, in plain Python with no model, before anything of it runs. They block code that runs while Lean compiles or imports (`#eval`, `run_cmd`, `initialize`, `elab`, metaprogramming), `IO` and the file system, `unsafe`, `implemented_by` and `extern`, a new `axiom`, `native_decide` and weakened checking, anything naming Lean's build output, build settings and toolchain changes outside the version bump, files other than Lean, Markdown, the bibliography, a paper's data and the build files (executables, symbolic links, binaries), invisible and lookalike characters, encoded strings, raw HTML, odd links and secrets. They match anywhere in a Lean file, comments included: strict rather than clever. CI scripts whose names start with `0` run before the build, and if one fails, nothing is built. Then the build, the first time any of the change's code runs. The build runs in the sandbox with no network, and fails on any warning, including `sorry`. If it passes, every script in [`CI-scripts`](CI-scripts) runs in name order, each on only the files the change adds or modifies: the copyright header, then Physlib's style, module documentation and root import checks, a check that each file is in one of Physlib's areas, a ban on `theorem`, Physlib's Lean linter, and the question evidence check. All the scripts run even if one fails, up to `script_parallel` (12, so all of them) at once, and the end of each failing script's output is posted. Each step gets a fresh container, so nothing a step starts can outlive it. The build gets its own copy of the packages, except those listed in `read_only_packages` (Mathlib, most of the 8.3 GB), which it sees read-only straight from the download instead: no change can alter them, and not copying them saves about 30 s a review. The scripts see the packages read-only, as downloaded, rather than the build's copy, which the change's code could have written to; the question evidence check also has Lean's kernel check the whole library again before it trusts what the build compiled.
 
-   **The build starts from `main`'s.** While there is nothing to review and `main` has moved on, the reviewer builds `main` in the same sandbox and keeps its build output (only from merged code, never from a change's build). A change's build starts from a copy of it, so Lean recompiles only the modules the change touches and those that import them, instead of the whole library. Only for a dependency set already downloaded for a change it reviewed.
-   Then, only once CI passes, the **code review** scores the change out of 5 against each page of the review handbooks separately, with one AI reviewer per page, and passes only if every page scores 5. Every change gets the **Code** handbook (Physlib's contribution handbook, minus an exclusion list, with PhyslibFrontier's own pages); a question, direction or paper change also gets the **Evidence**, **Direction** or **Paper** handbook. See [`handbooks/README.md`](handbooks/README.md). Each reviewer also gets the change's task. A change names its task with a `Task: <id>` line in its commit message, where `<id>` is a task in [`Writer/tasks.toml`](../Writer/tasks.toml), such as `Task: clean-up`.
-4. **Votes**, in one review message:
+   **The build starts from `main`'s.** While the build queue is empty and `main` has moved on, the build worker builds `main` in the same sandbox and keeps its build output (only from merged code, never from a change's build). A change's build starts from a copy of it, so Lean recompiles only the modules the change touches and those that import them, instead of the whole library. Only for a dependency set already downloaded for a change it reviewed.
+5. **Votes**, in one review message:
 
    | Label | Pass | Fail |
    | --- | --- | --- |
