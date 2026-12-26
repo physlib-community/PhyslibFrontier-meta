@@ -6,11 +6,14 @@ For each new patch set of an open change it:
    at most marks its goal finished (status_problem),
 1. runs the AI security check, reading the change only as text; if it
    doesn't pass, it stops there, so none of a blocked change's code ever runs,
-2. checks that the toolchain and dependencies come from allowed sources,
-3. runs CI in the sandbox: the build, then every script in CI-scripts,
-4. if CI passes, runs the AI code review: one reviewer per page of the
-   review handbooks the change's task needs, each scoring it out of 5,
-5. posts one review with its votes, and submits the change if they now allow it.
+2. runs the AI code review: one reviewer per page of the review handbooks the
+   change's task needs, each scoring it out of 5; if any page scores less, it
+   votes there, and nothing is built,
+3. queues the change for the build worker, which takes one change at a time, so
+   the next change's AI checks never wait for a build: it checks that the toolchain
+   and dependencies come from allowed sources, then runs CI in the sandbox (the
+   build, then every script in CI-scripts),
+4. posts one review with its votes, and submits the change if they now allow it.
 
 On the way it notes on the change when it starts and as it passes each stage, so the change's
 log (and PhyslibArena's Workflow page) shows what it is doing. It also keeps writers' claims on
@@ -57,6 +60,7 @@ import sys
 import tarfile
 import time
 import tomllib
+import threading
 import traceback
 from pathlib import Path
 
@@ -261,14 +265,26 @@ class State:
         self.data.setdefault("reviewed", {})
         self.data.setdefault("attempts", {})
         self.data.setdefault("dependencies", [])
+        self.lock = threading.Lock()
 
     def save(self) -> None:
-        reviewed = self.data["reviewed"]
-        for rev in list(reviewed)[:-5000]:
-            del reviewed[rev]
-        tmp = STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=1))
-        tmp.replace(STATE)
+        # The AI checks and the build worker both change and save it: one save at a time, and read again if the
+        # other changed it while it was being written out.
+        with self.lock:
+            reviewed = self.data["reviewed"]
+            for rev in list(reviewed)[:-5000]:
+                del reviewed[rev]
+            for _ in range(10):
+                try:
+                    text = json.dumps(self.data, indent=1)
+                    break
+                except RuntimeError:   # "dictionary changed size during iteration"
+                    time.sleep(0.01)
+            else:
+                text = json.dumps(self.data, indent=1)
+            tmp = STATE.with_suffix(".tmp")
+            tmp.write_text(text)
+            tmp.replace(STATE)
 
 
 def no_vote(result: object) -> bool:
@@ -282,6 +298,8 @@ def no_vote(result: object) -> bool:
 
 
 class Reviewer:
+    build_wake: threading.Event | None = None   # wakes the build worker when a change is queued for it
+
     def __init__(self):
         with CONFIG.open("rb") as f:
             self.cfg = tomllib.load(f)
@@ -319,6 +337,7 @@ class Reviewer:
         self.sandbox.ensure_ready()
         handbooks.refresh_physlib(self.cfg["code_review"], HANDBOOK, log)
         self.keys.ensure_identity()
+        self._start_build_worker()
         gerrit_cfg = self.cfg["gerrit"]
         while True:
             try:
@@ -327,9 +346,10 @@ class Reviewer:
                 self.review_again()
                 self.keep_claims()
                 self.submit_approved()
-                reviewed = False
+                queued = self.queued_for_build()   # their AI checks are done: waiting for the build worker
                 for change in self.gerrit.open_changes(gerrit_cfg["project"], gerrit_cfg["branch"]):
-                    if change["current_revision"] not in self.state.data["reviewed"]:
+                    if change["current_revision"] not in self.state.data["reviewed"] and \
+                            change["current_revision"] not in queued:
                         failed = self.state.data.get("hand_off_failed", {}).get(change["current_revision"])
                         recent = failed and time.time() - failed < HAND_OFF_PAUSE
                         waiting = self.state.data.get("provider_errors", {}).get(change["current_revision"])
@@ -348,9 +368,6 @@ class Reviewer:
                                 continue   # neither now: tried again next round
                             self.no_key_to_fall_back_on = True
                         self.review_with_retries(change)
-                        reviewed = True
-                if not reviewed:
-                    self.refresh_main_build()   # while there is nothing to review
             except GerritError as error:
                 log(f"Couldn't reach Gerrit: {error}")
             time.sleep(gerrit_cfg["poll_seconds"])
@@ -358,7 +375,7 @@ class Reviewer:
     def refresh_main_build(self) -> None:
         """Build the target branch when it has moved on, and keep its build output, so changes' builds start
         from it and recompile only what they change (and what imports it) instead of every module. Run
-        only while there is nothing to review, and only with a dependency set already downloaded for a
+        by the build worker while nothing is queued for it, and only with a dependency set already downloaded for a
         change it reviewed (a new one is checked against GitHub then). A change's build output is never
         kept: only merged code's."""
         kept = self.state.data.get("main_build") or {}
@@ -775,20 +792,121 @@ class Reviewer:
             self._submit(change)
             return
 
-        # A trusted reviewer's code review is done already: if it sends the change back, building it is no use.
-        # The writer fixes what it says, and the next patch set is built and checked (most changes pass CI, and
-        # over half are sent back by the code review). A review that couldn't score every page goes on as before.
-        early = None
-        if isinstance(self.ai, desk.DeskAI):
-            early = self._code_review(described, changed, chosen, no_pages)
-            if early[0] is False:
-                labels["Code-Review"] = votes["code_review_changes"]
-                self._finish(change, rev, labels, "\n\n".join(
-                    [*parts, early[1], "CI: not run, since the code review sent the change back. The next patch set "
-                                       "is built and checked."]), early[2])
-                return
+        # 2. The code review, before anything is built: building a change it sends back is no use. The writer fixes
+        # what it says, and the next patch set is built and checked (most changes pass CI, and over half are sent
+        # back by the code review). A trusted reviewer did it with the security check; on a key it is done now. A
+        # review that couldn't score every page is built and voted on as before.
+        if not isinstance(self.ai, desk.DeskAI):
+            self.note(change, rev, changelog.STAGE,
+                      "Security check passed. Next: the code review, one AI reviewer per handbook page.")
+        code_review, message, comments = self._code_review(described, changed, chosen, no_pages)
+        if code_review is not None:
+            labels["Code-Review"] = votes["code_review_approve"] if code_review else votes["code_review_changes"]
+        parts.append(message)
+        if code_review is False:
+            self._finish(change, rev, labels, "\n\n".join(
+                [*parts, "CI: not run, since the code review sent the change back. The next patch set is built and "
+                         "checked."]), comments)
+            return
 
-        # 2. Dependencies.
+        # 3. The build and CI, in a queue of their own (build_worker), so the next change's AI checks needn't wait.
+        self.queue_build(change, rev, task_id, labels, parts, log_dir, code_review)
+
+    # ------------------------------------------------------------ the build queue
+
+    def queue_build(self, change: dict, rev: str, task_id: str | None, labels: dict, parts: list[str],
+                    log_dir: Path, code_review: bool | None) -> None:
+        """Queue a change whose AI checks passed for the build and CI. The queue is kept in the state, so a restart
+        doesn't send its changes back to the AI checks (a trusted reviewer never reviews the same change twice)."""
+        queue = self.state.data.setdefault("build_queue", [])
+        ahead = len(queue)
+        kept = {key: value for key, value in change.items() if key != "messages"}   # read afresh when needed
+        queue.append({"change": kept, "rev": rev, "task_id": task_id, "labels": labels, "parts": parts,
+                      "log_dir": str(log_dir), "trailer": self._trailer()})
+        self.state.save()
+        checks = "Security check and code review passed." if code_review else \
+            "Security check passed; the code review couldn't score every page."
+        self.note(change, rev, changelog.STAGE, f"{checks} Next: the build and the CI checks" + (
+            f", after {ahead} change{'s' if ahead != 1 else ''} already waiting for theirs." if ahead else "."))
+        log(f"Change {change['_number']}: the AI checks are done; queued for the build"
+            + (f", behind {ahead}." if ahead else "."))
+        if self.build_wake is not None:
+            self.build_wake.set()
+
+    def queued_for_build(self) -> set[str]:
+        return {job["rev"] for job in list(self.state.data.get("build_queue") or [])}
+
+    def _start_build_worker(self) -> None:
+        self.build_wake = threading.Event()
+        threading.Thread(target=self.build_worker, name="build", daemon=True).start()
+
+    def build_worker(self) -> None:
+        """The build queue's one worker: builds and CI-checks one queued change at a time, and votes on it. With
+        nothing queued it keeps the target branch's build up to date (refresh_main_build)."""
+        while True:
+            try:
+                if self.build_next():
+                    continue
+                self.refresh_main_build()
+            except Exception:  # noqa: BLE001 - the worker mustn't stop
+                traceback.print_exc()
+            self.build_wake.wait(self.cfg["gerrit"]["poll_seconds"])
+            self.build_wake.clear()
+
+    def build_next(self) -> bool:
+        """Build the first change in the build queue and vote on it. False when there was nothing to build, or its
+        build failed and is tried again later (then it goes to the back of the queue)."""
+        queue = self.state.data.get("build_queue") or []
+        if not queue:
+            return False
+        job = queue[0]
+        change, rev = job["change"], job["rev"]
+        try:
+            now = self.gerrit.get(f"changes/{self.gerrit.change_id(change)}?o=CURRENT_REVISION") or {}
+        except GerritError as error:
+            log(f"Couldn't read change {change['_number']} before building it: {error}")
+            return False
+        if now.get("status") != "NEW" or now.get("current_revision") != rev:
+            log(f"Change {change['_number']}: not built, as it " + (
+                "was closed" if now.get("status") != "NEW" else "got a new patch set") + " while it waited.")
+            self._unqueue(rev)
+            return True
+        try:
+            self.build(job)
+        except Exception as error:  # noqa: BLE001 - one bad change mustn't stop the queue
+            traceback.print_exc()
+            attempts = self.state.data["attempts"].get(rev, 0) + 1
+            self.state.data["attempts"][rev] = attempts
+            if attempts >= self.cfg["gerrit"]["max_attempts"]:
+                log(f"Giving up on change {change['_number']} after {attempts} attempts.")
+                self._post(change, rev, {}, f"The reviewer couldn't finish reviewing this patch set "
+                                            f"({type(error).__name__}). A person needs to look at it.", {})
+                self._mark_reviewed(rev, "gave up")
+                self._unqueue(rev)
+            else:
+                queue[:] = [entry for entry in queue if entry["rev"] != rev] + [job]   # the others first
+                self.state.save()
+            return False
+        self._unqueue(rev)
+        return True
+
+    def _unqueue(self, rev: str) -> None:
+        queue = self.state.data.setdefault("build_queue", [])
+        queue[:] = [entry for entry in queue if entry["rev"] != rev]
+        self.state.save()
+
+    def build(self, job: dict) -> None:
+        """A queued change's build and CI checks, the first time any of its code runs (in the sandbox), and its
+        votes, with what its AI checks found."""
+        change, rev, task_id = job["change"], job["rev"], job["task_id"]
+        labels, parts, log_dir = dict(job["labels"]), list(job["parts"]), Path(job["log_dir"])
+        votes = self.cfg["votes"]
+
+        def finish(message: str) -> None:
+            self._finish(change, rev, labels, "\n\n".join([*parts, message]), {}, trailer=job["trailer"])
+
+        log(f"Building change {change['_number']}, patch set {change['revisions'][rev]['_number']}.")
+        # Dependencies.
         try:
             files = dependency_files(self.repo, rev, self.cfg["dependencies"])
             # A dependency set seen before was checked then; a new one is
@@ -797,13 +915,12 @@ class Reviewer:
                 check_revisions_upstream(files["lake-manifest.json"])
         except DependencyError as error:
             labels["Verified"] = votes["verified_fail"]
-            self._finish(change, rev, labels, "\n\n".join([*parts, f"CI: failed. {error}"]), {})
+            finish(f"CI: failed. {error}")
             return
         key = dependency_key(files, self.cfg["dependencies"]["command"])
-        self.note(change, rev, changelog.STAGE, "Security check passed. Next: " + (
-            "the build and the CI checks." if key in self.state.data["dependencies"] else
-            "downloading the dependencies, which are new for this version (several minutes), then the build "
-            "and the CI checks."))
+        if key not in self.state.data["dependencies"]:
+            self.note(change, rev, changelog.STAGE, "Next: downloading the dependencies, which are new for this "
+                                                    "version (several minutes), then the build and the CI checks.")
         deps_volume, failed = self.sandbox.dependencies(key, files, self.state.data["dependencies"],
                                                         log_dir / "dependencies.log")
         if failed:
@@ -811,14 +928,13 @@ class Reviewer:
             raise RuntimeError(f"Downloading dependencies failed:\n{failed.log_tail}")
         self._remember_dependencies(key)
 
-        # 3. CI: the first time any of the change's code runs, in the sandbox.
+        # CI: the first time any of the change's code runs, in the sandbox.
         try:
             self.repo.export(rev, CHECKOUT)
             self.repo.write_ci_input(rev, task_id)
         except tarfile.FilterError as error:
             labels["Verified"] = votes["verified_fail"]
-            self._finish(change, rev, labels, "\n\n".join(
-                [*parts, f"CI: failed. The change has a file the reviewer won't unpack: {error}"]), {})
+            finish(f"CI: failed. The change has a file the reviewer won't unpack: {error}")
             return
         # From the target branch's last build, if it has the same dependencies (refresh_main_build).
         steps = self.sandbox.ci(deps_volume, log_dir,
@@ -833,22 +949,12 @@ class Reviewer:
                 tail = step.log_tail.replace("```", "'''")
                 message += f"\n\n`{step.name}` {why}. The end of its output:\n\n```\n{tail}\n```"
             labels["Verified"] = votes["verified_fail"]
-            self._finish(change, rev, labels, "\n\n".join([*parts, message]), {})
+            finish(message)
             return
         labels["Verified"] = votes["verified_pass"]
-        parts.append(f"CI: passed ({', '.join(step.name for step in steps)}).")
-        self.note(change, rev, changelog.STAGE, f"CI passed ({', '.join(step.name for step in steps)}). " + (
-            "The trusted reviewer's code review is done: next, the votes." if early else
-            "Next: the code review, one AI reviewer per handbook page."))
 
-        # 4. Code review (a trusted reviewer's, done before CI, or now on a reviewer key).
-        code_review, message, comments = early or self._code_review(described, changed, chosen, no_pages)
-        if code_review is not None:
-            labels["Code-Review"] = votes["code_review_approve"] if code_review else votes["code_review_changes"]
-        parts.append(message)
-
-        # 5. Vote, and submit if that was the last vote needed.
-        self._finish(change, rev, labels, "\n\n".join(parts), comments)
+        # Vote, and submit if that was the last vote needed.
+        finish(f"CI: passed ({', '.join(step.name for step in steps)}).")
         if all(value > 0 for value in labels.values()) and len(labels) == 3:
             self._submit(change)
 
@@ -1229,12 +1335,19 @@ class Reviewer:
                                for path, items in comments.items() for c in items)
             self.gerrit.post_review(change, rev, {**review, "message": fit(f"{message}\n\n{inline}")})
 
-    def _finish(self, change: dict, rev: str, labels: dict, message: str, comments: dict) -> None:
-        trailer = ""
-        if self.ai is not None and self.ai.answered:
-            model = ai.settings(self.cfg, self.ai.provider).get("model")
-            credit = self.ai.credit() if hasattr(self.ai, "credit") else ""
-            trailer = f"AI reviewer: {model} ({ai.PROVIDERS[self.ai.provider]})" + (f", {credit}" if credit else "")
+    def _trailer(self) -> str:
+        """The line naming the model the AI checks under way used, and on whose key or computer (MODEL_LINE)."""
+        if self.ai is None or not self.ai.answered:
+            return ""
+        model = ai.settings(self.cfg, self.ai.provider).get("model")
+        credit = self.ai.credit() if hasattr(self.ai, "credit") else ""
+        return f"AI reviewer: {model} ({ai.PROVIDERS[self.ai.provider]})" + (f", {credit}" if credit else "")
+
+    def _finish(self, change: dict, rev: str, labels: dict, message: str, comments: dict,
+                trailer: str | None = None) -> None:
+        """Post the review and remember it. `trailer`: the build worker's, kept from the change's AI checks (it
+        never reads self.ai, which belongs to the AI checks under way); otherwise the AI checks' own."""
+        trailer = self._trailer() if trailer is None else trailer
         if any(value < 0 for value in labels.values()):
             message += self._claim_note(change, labels)
         self._post(change, rev, labels, message, comments, trailer)

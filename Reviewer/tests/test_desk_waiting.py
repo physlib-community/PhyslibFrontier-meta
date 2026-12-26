@@ -36,7 +36,8 @@ class Waiting(unittest.TestCase):
         r.gerrit = mock.Mock()
         r.gerrit.open_changes.return_value = [{"_number": 1, "current_revision": rev, "revisions": {rev: {}},
                                               "messages": []}]
-        for step in ("abandon_stale", "_prune", "review_again", "keep_claims", "submit_approved", "refresh_main_build"):
+        for step in ("abandon_stale", "_prune", "review_again", "keep_claims", "submit_approved", "refresh_main_build",
+                     "_start_build_worker"):
             setattr(r, step, mock.Mock())
         r.gerrit.get.return_value = {"_account_id": 1, "username": "reviewer-1"}
         return r
@@ -63,6 +64,13 @@ class Waiting(unittest.TestCase):
         r = self.reviewer(online=True, key=False, failed_lately=True)
         self.one_round(r)
         self.assertEqual(r.reviewed, [True])  # handed to the trusted reviewer despite the recent failure
+
+    def test_a_change_waiting_for_the_build_isnt_reviewed_again(self):
+        # Its AI checks are done (the queue is kept across restarts): it waits for the build worker.
+        r = self.reviewer(online=True, key=True, failed_lately=False)
+        r.state.data["build_queue"] = [{"rev": "a" * 40}]
+        self.one_round(r)
+        self.assertEqual(r.reviewed, [])
 
     def test_with_a_key_a_recent_failure_still_goes_to_the_key(self):
         r = self.reviewer(online=True, key=True, failed_lately=True)

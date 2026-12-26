@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import threading
 import tomllib
 import urllib.error
 import urllib.parse
@@ -91,10 +92,15 @@ class Repo:
             REPO.mkdir(parents=True, exist_ok=True)
             run("git", "init", "--bare", "-q", str(REPO))
 
+    # The AI checks and the build worker both use the clone: one git command at a time, so two fetches never
+    # race for its lock files.
+    lock = threading.Lock()
+
     def git(self, *args: str) -> bytes:
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-        return subprocess.run(["git", "-C", str(REPO), *args], check=True,
-                              capture_output=True, env=env).stdout
+        with self.lock:
+            return subprocess.run(["git", "-C", str(REPO), *args], check=True,
+                                  capture_output=True, env=env).stdout
 
     def fetch_branch(self) -> str:
         """Fetch the target branch alone; returns its latest commit."""
@@ -126,9 +132,10 @@ class Repo:
 
     def conflicts(self, rev: str) -> list[str]:
         """The files in which `rev` conflicts with the target branch as last fetched, if any."""
-        result = subprocess.run(["git", "-C", str(REPO), "merge-tree", "--write-tree", "--name-only", "--no-messages",
-                                 f"refs/review-base/{self.branch}", rev], capture_output=True, text=True,
-                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        with self.lock:
+            result = subprocess.run(["git", "-C", str(REPO), "merge-tree", "--write-tree", "--name-only",
+                                     "--no-messages", f"refs/review-base/{self.branch}", rev], capture_output=True,
+                                    text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if result.returncode not in (0, 1):
             raise subprocess.CalledProcessError(result.returncode, "git merge-tree")
         return [line for line in result.stdout.splitlines()[1:] if line.strip()]
