@@ -152,6 +152,65 @@ class RateLimits(unittest.TestCase):
 
 
 @unittest.skipUnless(LOADED, "needs the writer's packages")
+class UsageLimitPause(unittest.TestCase):
+    """At the Claude or ChatGPT subscription's usage limit, a trusted reviewer takes no jobs until it resets, and
+    tells the Arena it is paused, instead of taking each job and failing it at once."""
+
+    def test_claude_codes_limit_messages_are_recognised_with_when_they_reset(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from agents import claude_code
+        text = "You've hit your 5-hour limit · resets 6:50pm (Europe/Berlin)"
+        self.assertIsNotNone(claude_code._usage_limit(text))
+        self.assertIsNotNone(claude_code._usage_limit("You've hit your limit"))
+        self.assertIsNone(claude_code._usage_limit("The change is fine."))
+        berlin = ZoneInfo("Europe/Berlin")
+        before = datetime(2026, 12, 26, 15, 0, tzinfo=berlin)
+        self.assertEqual(claude_code.resets_at(text, before), datetime(2026, 12, 26, 18, 50, tzinfo=berlin).timestamp())
+        after = datetime(2026, 12, 26, 19, 0, tzinfo=berlin)
+        self.assertEqual(claude_code.resets_at(text, after), datetime(2026, 12, 27, 18, 50, tzinfo=berlin).timestamp())
+        self.assertEqual(claude_code.resets_at("resets 7am (Europe/Berlin)", before),
+                         datetime(2026, 12, 27, 7, 0, tzinfo=berlin).timestamp())
+
+    def test_resting_counts_as_at_a_limit_until_then(self):
+        now = [0.0]
+        limits = review.Limits(clock=lambda: now[0])
+        limits.rest(100.0)
+        self.assertTrue(limits.reached())
+        now[0] = 101.0
+        self.assertFalse(limits.reached())
+
+    def test_after_one_job_hits_the_limit_it_takes_no_more_and_says_it_is_paused(self):
+        import time
+        calls = []
+        job = {"id": "job-1", "fingerprint": "f", "payload": {"change_number": 733, "patch_set": 1}}
+
+        class Client:
+            def call(self, path, body=None):
+                calls.append((path, body))
+                return {"job": job} if path == "take" else {}   # always one more on offer
+        folder = Path(tempfile.mkdtemp())
+        limit = review.UsageLimit("You've hit your 5-hour limit", time.time() + 3600)
+        deadline = time.monotonic() + 0.6
+        with mock.patch.multiple(review, out_of_date=mock.Mock(return_value=None),
+                                 ready=mock.Mock(return_value=(Client(), {"login": "alice"})),
+                                 signing_key=mock.Mock(), sign=mock.Mock(return_value="sig"),
+                                 answer_for=mock.Mock(side_effect=limit), SIGNED=folder / "signed.json",
+                                 TAKE_EVERY_SECONDS=0.01, CHECK_IN_SECONDS=0.05), \
+                mock.patch.object(review.desk, "review_version", return_value="v" * 24), \
+                mock.patch.object(review.desk, "fingerprint", return_value="f"), \
+                mock.patch.object(review.local_review, "LocalReview"):
+            review.run({"arena": {"url": "https://arena"}}, {"ai": {"model": "m"}}, "claude", 3, lambda text: None,
+                       until=lambda: time.monotonic() > deadline)
+        self.assertEqual([path for path, _ in calls].count("take"), 1, calls)
+        answers = [body for path, body in calls if path == "answer"]
+        self.assertEqual(len(answers), 1)
+        self.assertIn("usage limit", answers[0]["result"]["error"])   # given back to the server at once
+        online = [body["paused"] for path, body in calls if path == "online"]
+        self.assertTrue(online and online[-1], online)
+
+
+@unittest.skipUnless(LOADED, "needs the writer's packages")
 class Refusals(unittest.TestCase):
     def test_only_the_reviewers_own_models(self):
         for backend in ("ollama", "openai", "opencode"):
