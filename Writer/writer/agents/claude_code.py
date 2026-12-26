@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+import zoneinfo
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from agents.base import AgentError, ReviewUnavailable, UsageLimit, say
@@ -83,11 +85,35 @@ def _subscription_env() -> dict:
 
 # ------------------------------------------------------------ running Claude Code
 
+# "You've hit your limit", "You've hit your 5-hour limit", "Claude usage limit reached|1766769000", ...
+USAGE_LIMIT = re.compile(r"usage limit|hit your (?:[\w-]+ )?limit|limit reached|rate limit", re.IGNORECASE)
+# "resets 6:50pm (Europe/Berlin)", "resets 7pm (Europe/Berlin)"
+RESETS = re.compile(r"resets\s+(\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*\(([\w/+-]+)\)", re.IGNORECASE)
+
+
+def resets_at(text: str, now: datetime | None = None) -> float | None:
+    """When a usage limit resets, from Claude Code's "resets 6:50pm (Europe/Berlin)": the next such time in that
+    time zone (as a Unix time), or None."""
+    found = RESETS.search(text)
+    if not found:
+        return None
+    try:
+        zone = zoneinfo.ZoneInfo(found[4])
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return None
+    now = (now or datetime.now(zone)).astimezone(zone)
+    hour = int(found[1]) % 12 + (12 if found[3].lower() == "pm" else 0)
+    at = now.replace(hour=hour, minute=int(found[2] or 0), second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return at.timestamp()
+
+
 def _usage_limit(text: str) -> UsageLimit | None:
-    if not re.search(r"usage limit|hit your limit|limit reached|rate limit", text, re.IGNORECASE):
+    if not USAGE_LIMIT.search(text):
         return None
     epoch = re.search(r"\|(\d{10})\b", text)
-    return UsageLimit(text.strip()[:300], float(epoch[1]) if epoch else None)
+    return UsageLimit(text.strip()[:300], float(epoch[1]) if epoch else resets_at(text))
 
 
 def run(cfg: dict, system: str, note: str, ctx, tools: list,

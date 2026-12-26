@@ -48,6 +48,7 @@ import urllib.request
 from pathlib import Path
 
 import agents
+from agents.base import UsageLimit
 import local_review
 import selfupdate
 
@@ -324,21 +325,29 @@ def answer_for(job: dict, version: str, reviewer: local_review.LocalReview, back
 
 class Limits:
     """At most so many reviews an hour and a day (None: no limit). With `path`, the reviews done are kept there,
-    so the limits hold when review starts again (on a newer version, say)."""
+    so the limits hold when review starts again (on a newer version, say). Also a rest, until a time: while the
+    Claude or ChatGPT subscription's usage limit is reached (rest)."""
 
     def __init__(self, per_hour: int | None = None, per_day: int | None = None, clock=time.time,
                  path: Path | None = None):
         self.per_hour, self.per_day, self.clock, self.path, self.done = per_hour, per_day, clock, path, []
+        self.resting_until = 0.0
         try:
             if path and path.is_file():
                 self.done = [float(t) for t in json.loads(path.read_text())]
         except (OSError, ValueError, TypeError):
             self.done = []
 
+    def rest(self, until: float) -> None:
+        self.resting_until = max(self.resting_until, until)
+
+    def resting(self) -> bool:
+        return self.clock() < self.resting_until
+
     def reached(self) -> bool:
         now = self.clock()
         self.done = [t for t in self.done if now - t < 86400]
-        return bool(self.per_day and len(self.done) >= self.per_day
+        return self.resting() or bool(self.per_day and len(self.done) >= self.per_day
                     or self.per_hour and sum(1 for t in self.done if now - t < 3600) >= self.per_hour)
 
     def count(self) -> None:
@@ -412,6 +421,15 @@ def run(cfg: dict, reviewer_cfg: dict, backend: str, capacity: int, log, until=N
                                             parallel=cfg.get("review", {}).get("parallel", 20), writer_cfg=cfg)
         try:
             answer = answer_for(job, version, reviewer, backend, model)
+        except UsageLimit as limit:
+            # Every job would fail the same way until it resets: take none (and tell the Arena this computer is
+            # paused, so the servers offer it none) until then. This one goes back to the server.
+            wait = max(600.0, limit.resets_at - time.time() + 120) if limit.resets_at else 1800.0
+            if not limits.resting():
+                log(f"Your {'ChatGPT' if backend == 'codex' else 'Claude'} usage limit is reached: taking no reviews "
+                    f"until {time.strftime('%H:%M', time.localtime(time.time() + wait))}.")
+            limits.rest(time.time() + wait)
+            answer = {"error": f"the trusted reviewer's usage limit is reached ({str(limit)[:200]})", "version": version}
         except Exception as error:  # noqa: BLE001 - the server then reviews it itself
             answer = {"error": f"the review failed here ({type(error).__name__}: {str(error)[:300]})",
                       "version": version}
@@ -444,7 +462,7 @@ def run(cfg: dict, reviewer_cfg: dict, backend: str, capacity: int, log, until=N
     online = threading.Thread(target=stay_online, daemon=True)
     online.start()
     checked = time.monotonic()
-    code, restart = 0, False
+    code, restart, was_resting = 0, False, False
     try:
         while until is None or not until():
             if time.monotonic() - checked > UP_TO_DATE_SECONDS:
@@ -463,6 +481,9 @@ def run(cfg: dict, reviewer_cfg: dict, backend: str, capacity: int, log, until=N
                 if problem and not problem.startswith("it couldn't check"):   # offline: carry on, look again later
                     raise Stop(f"{problem}. Start it again to carry on with the latest version")
             working[:] = [thread for thread in working if thread.is_alive()]
+            if was_resting and not limits.resting():
+                log("The usage limit has reset: taking reviews again.")
+            was_resting = limits.resting()
             if limits.reached() or len(working) >= capacity:
                 time.sleep(TAKE_EVERY_SECONDS)
                 continue
