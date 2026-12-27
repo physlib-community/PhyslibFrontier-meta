@@ -476,6 +476,34 @@ def holders(changes: list[dict], item: tuple[str, str], besides: dict | None = N
     return sorted(found, key=lambda c: (c.get("created", ""), c.get("_number", 0)))
 
 
+# Clean-ups and attributions claim nothing, but a writer has at most `general_per_writer` of them open at once
+# (the writer starts no more, and the reviewer leaves the rest unreviewed until one of those closes).
+GENERAL_TASKS = ("clean-up", "attribution")
+
+
+def task_of(change: dict) -> str | None:
+    """The task a change is for: the last `Task:` line of its current commit message."""
+    found = TASK_LINE.findall(commit_message(change))
+    return found[-1] if found else None
+
+
+def over_general_limit(changes: list[dict], config: dict | None) -> dict[int, list[int]]:
+    """The open clean-up and attribution changes beyond each writer's `general_per_writer` (theirs opened
+    first come first), each with the numbers of the writer's ones opened before it that count."""
+    limit = int(settings(config)["general_per_writer"])
+    by_owner: dict[object, list[dict]] = {}
+    for change in changes:
+        if change.get("status", "NEW") == "NEW" and task_of(change) in GENERAL_TASKS:
+            by_owner.setdefault((change.get("owner") or {}).get("_account_id"), []).append(change)
+    held = {}
+    for owned in by_owner.values():
+        owned.sort(key=lambda c: (c.get("created", ""), c.get("_number", 0)))
+        first = [c["_number"] for c in owned[:limit]]
+        for change in owned[limit:]:
+            held[change["_number"]] = first
+    return held
+
+
 def when(seconds: float) -> str:
     """A deadline for a message: '14:30 UTC'."""
     return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%H:%M UTC")

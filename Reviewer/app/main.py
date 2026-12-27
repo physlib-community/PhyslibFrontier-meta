@@ -347,9 +347,15 @@ class Reviewer:
                 self.keep_claims()
                 self.submit_approved()
                 queued = self.queued_for_build()   # their AI checks are done: waiting for the build worker
-                for change in self.gerrit.open_changes(gerrit_cfg["project"], gerrit_cfg["branch"]):
+                changes = self.gerrit.open_changes(gerrit_cfg["project"], gerrit_cfg["branch"])
+                # A writer's clean-ups and attributions beyond `general_per_writer`: left unreviewed for now.
+                over = changelog.over_general_limit(changes, self.cfg)
+                for change in changes:
                     if change["current_revision"] not in self.state.data["reviewed"] and \
                             change["current_revision"] not in queued:
+                        if change["_number"] in over:
+                            self.wait_for_general(change, over[change["_number"]])
+                            continue
                         failed = self.state.data.get("hand_off_failed", {}).get(change["current_revision"])
                         recent = failed and time.time() - failed < HAND_OFF_PAUSE
                         waiting = self.state.data.get("provider_errors", {}).get(change["current_revision"])
@@ -584,6 +590,16 @@ class Reviewer:
         self.note(change, rev, tag, message)
         posted[rev] = time.time()
         self.state.save()
+
+    def wait_for_general(self, change: dict, first: list[int]) -> None:
+        """A clean-up or attribution change beyond its writer's `general_per_writer`: not reviewed until one of
+        their earlier ones (`first`) merges or is abandoned. Said once on the patch set."""
+        limit = changelog.settings(self.cfg)["general_per_writer"]
+        self.note_once("general_cap", change, change["current_revision"], changelog.STAGE,
+                       f"Waiting: its writer already has {len(first)} clean-up or attribution changes open, opened "
+                       f"before this one ({', '.join(str(n) for n in first)}), as many as a writer may have at once "
+                       f"(`general_per_writer`, {limit}). This one is reviewed once one of those merges or is "
+                       "abandoned.")
 
     def _held_problem(self, change: dict) -> str | None:
         """Why a change for a question, direction or paper may not be reviewed: another writer holds it, or None."""
@@ -1232,7 +1248,8 @@ class Reviewer:
             rev, number = request.get("revision"), request.get("change")
             done = self.state.data["reviewed"].get(rev) if isinstance(rev, str) else None
             if done and no_vote(done.get("result")) and type(number) is int:
-                for kept in ("reviewed", "attempts", "provider_errors", "hand_off_failed", "started", "waiting"):
+                for kept in ("reviewed", "attempts", "provider_errors", "hand_off_failed", "started", "waiting",
+                             "general_cap"):
                     self.state.data.get(kept, {}).pop(rev, None)
                 self.state.save()
                 try:
@@ -1257,7 +1274,7 @@ class Reviewer:
         errors = self.state.data.get("provider_errors", {})
         for rev in [rev for rev, entry in errors.items() if now - entry.get("next", now) > 86400]:
             del errors[rev]
-        for kind in ("started", "waiting"):   # notes posted once: a month is long past any review of it
+        for kind in ("started", "waiting", "general_cap"):   # notes posted once: a month is long past any review of it
             posted = self.state.data.get(kind, {})
             for rev in [rev for rev, at in posted.items() if now - at > 30 * 86400]:
                 del posted[rev]

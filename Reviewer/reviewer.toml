@@ -34,7 +34,8 @@ reviewer_accounts = ["reviewer-1"]
 # more, when it is busy with another change), or after `revisions` revisions
 # that still didn't pass. A writer holds at most `per_writer` claims at once,
 # and has at most `general_per_writer` clean-up or attribution changes open
-# (these claim nothing): with that many open, it starts no more.
+# (these claim nothing): with that many open, it starts no more, and the
+# reviewer leaves any more of its open ones unreviewed until one closes.
 # A change that passed review but can't merge, because main moved on, is
 # brought up to date by its writer as a new patch set, reviewed in full again:
 # these updates don't count toward `revisions`, but a change gets at most

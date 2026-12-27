@@ -162,6 +162,13 @@ Feature: What the reviewer does
       When the reviewer keeps the claims
       Then it abandons the restored change again, saying change 80 claims "q" now
 
+    Scenario: A writer's clean-ups and attributions beyond two wait to be reviewed
+      Given a writer has clean-up or attribution changes 81, 82 and 83 open, opened in that order
+      And another writer has clean-up change 90 open
+      When the reviewer looks for changes to review
+      Then it reviews changes 81, 82 and 90
+      And it says once on change 83 that it waits for 81 or 82 to merge or be abandoned
+
   Rule: Trusted reviewers do the AI checks on their own computer
 
     A maintainer can make someone a trusted reviewer. While their writer runs `physlib-frontier review`, it is

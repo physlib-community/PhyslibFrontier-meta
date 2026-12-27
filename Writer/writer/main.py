@@ -883,7 +883,7 @@ CARRY_ON = prompts.text("carrying-on.md")   # Writer/prompts/carrying-on.md
 # revises its own changes for it, starts a new one while it has fewer than two open, and otherwise waits.
 # (Bumping versions is left to people.)
 GOAL_TASKS = ("question", "direction", "paper")
-GENERAL_TASKS = ("clean-up", "attribution")
+GENERAL_TASKS = changelog.GENERAL_TASKS
 GENERAL_SHARE = 0.1
 
 

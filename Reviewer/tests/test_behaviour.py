@@ -1077,6 +1077,60 @@ def no_one_takes(world):
     desk_world(world, lambda world: {"state": "open"})
 
 
+# ------------------------------------------------------------ clean-ups and attributions per writer
+
+def general_change(number: int, owner: int, task: str, minute: int) -> dict:
+    rev = f"{number:040d}"
+    return {"_number": number, "status": "NEW", "project": "PhyslibFrontier", "owner": {"_account_id": owner},
+            "created": f"2026-12-26 10:{minute:02d}:00.000000000", "current_revision": rev, "messages": [],
+            "revisions": {rev: {"_number": 1, "commit": {"message": f"Title\n\nTask: {task}\n"}}}}
+
+
+@steps.step("a writer has clean-up or attribution changes {a}, {b} and {c} open, opened in that order")
+def general_open(world, a, b, c):
+    world.changes = [general_change(int(n), 7, task, minute) for n, task, minute in
+                     ((c, "attribution", 3), (a, "clean-up", 1), (b, "attribution", 2))]
+
+
+@steps.step("another writer has clean-up change {n} open")
+def other_general(world, n):
+    world.changes.append(general_change(int(n), 8, "clean-up", 0))
+
+
+@steps.step("the reviewer looks for changes to review")
+def looks_for_changes(world):
+    r = main.Reviewer.__new__(main.Reviewer)
+    r.cfg = {**CFG, "gerrit": {**CFG["gerrit"], "poll_seconds": 0, "reviewer_accounts": ["reviewer-1"]}}
+    r.state = mock.Mock(data={"reviewed": {}, "attempts": {}})
+    r.review_version, r.desk, r.sandbox, r.keys = "v", mock.Mock(), mock.Mock(), mock.Mock()
+    r.desk.online.return_value = True
+    r.gerrit = mock.Mock()
+    r.gerrit.open_changes.return_value = world.changes
+    r.gerrit.get.return_value = {"_account_id": 1, "username": "reviewer-1"}
+    world.reviewed, world.notes = [], []
+    r.review_with_retries = lambda change: world.reviewed.append(change["_number"])
+    r.note = lambda change, rev, tag, message: world.notes.append((change["_number"], message))
+    for step in ("abandon_stale", "_prune", "review_again", "keep_claims", "submit_approved", "_start_build_worker"):
+        setattr(r, step, mock.Mock())
+    with mock.patch.object(main.time, "sleep", side_effect=[None, KeyboardInterrupt]), \
+            mock.patch.object(main, "uploader", return_value="bob"), \
+            mock.patch.object(main.changelog, "closed_for_good", return_value=None), \
+            mock.patch.object(main.handbooks, "refresh_physlib"), contextlib.suppress(KeyboardInterrupt):
+        r.run_forever()   # two rounds: the note is said once
+
+
+@steps.step("it reviews changes {a}, {b} and {c}")
+def reviews_these(world, a, b, c):
+    assert sorted(set(world.reviewed)) == sorted(int(n) for n in (a, b, c)), world.reviewed
+
+
+@steps.step("it says once on change {n} that it waits for {a} or {b} to merge or be abandoned")
+def says_it_waits(world, n, a, b):
+    assert len(world.notes) == 1 and world.notes[0][0] == int(n), world.notes
+    assert f"opened before this one ({a}, {b})" in world.notes[0][1], world.notes
+    assert "once one of those merges or is abandoned" in world.notes[0][1], world.notes
+
+
 def a_change(number=79, rev="abc"):
     c = change([], 1, task="Task: clean-up")
     c["_number"], c["current_revision"] = number, rev
