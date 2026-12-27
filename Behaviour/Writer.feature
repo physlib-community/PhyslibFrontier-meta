@@ -37,6 +37,8 @@ Feature: What the writer does
     A goal (a question, direction or paper) is chosen 90% of the time, and a general task (a clean-up or an
     attribution) 10% of the time, split equally between them. Every open goal no other writer has claimed is
     as likely as any other, whatever its kind, with one more chance for each net upvote on PhyslibArena.
+    A writer with two clean-up or attribution changes open starts no more, even when told to: it revises the
+    ones it has, takes a goal if it may, or waits.
 
     Scenario: Goals get 90% of the choice, shared equally between them, and general tasks 10%
       Given 2 open directions, 1 open question and no paper, none of them claimed
@@ -53,6 +55,30 @@ Feature: What the writer does
       Given the only question, direction and paper are all finished
       When the writer weighs the tasks
       Then a clean-up and an attribution have a 50% chance each
+
+    Scenario: A writer with two clean-up or attribution changes open chooses only goals
+      Given there is an open question, a direction and a paper, none of them claimed
+      And I already have 2 clean-up or attribution changes open
+      When the writer chooses a task
+      Then it never chooses a clean-up or an attribution
+
+    Scenario: With one open, it may still do a general task
+      Given I already hold 8 claims
+      And I already have 1 clean-up or attribution change open
+      When the writer weighs the tasks
+      Then a clean-up and an attribution have a 50% chance each
+
+    Scenario: With no goal to take and two general changes open, the writer waits
+      Given I already hold 8 claims
+      And I already have 2 clean-up or attribution changes open
+      When the writer starts a round of new work
+      Then it waits without starting a task, saying it has 2 open
+
+    Scenario: Told to do an attribution, a writer with two general changes open waits
+      Given there is an open question, a direction and a paper, none of them claimed
+      And I already have 2 clean-up or attribution changes open
+      When I start an attribution
+      Then it waits without starting a task, saying it has 2 open
 
     Scenario: A task is chosen at random among those with free work
       Given there is an open question, a direction and a paper, none of them claimed

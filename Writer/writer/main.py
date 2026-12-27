@@ -51,7 +51,8 @@ work-in-progress change that the real work later replaces; while it is open no
 other writer takes it. (Other tasks, such as clean-up, claim nothing.) The
 claim lasts an hour, and the writer asks for more time (up to three times)
 while the agent works. With --loop, while the change is in review the writer
-goes on with other work, holding at most two claims at once; without --loop, `work`
+goes on with other work, holding at most eight claims at once and at most two open
+clean-up or attribution changes; without --loop, `work`
 looks after its one change, revising it after each review until it merges or is
 abandoned. With --loop and --question (or --direction, or --paper), the writer works
 on that one question, direction or paper: it sees each change through like that, then
@@ -872,7 +873,8 @@ CARRY_ON = prompts.text("carrying-on.md")   # Writer/prompts/carrying-on.md
 # What `work` chooses from: a goal (a question, direction or paper) 90% of the time, each open, unclaimed goal
 # equally likely, with one more chance for each net upvote on the Arena; and a general task 10% of the time,
 # split equally between them. With no goal to take (none free, or the writer holds as many claims as it may), a
-# general task. (Bumping versions is left to people.)
+# general task. A writer with `general_per_writer` (2) clean-up or attribution changes already open starts no
+# more, however it was started: it revises its open changes, or waits. (Bumping versions is left to people.)
 GOAL_TASKS = ("question", "direction", "paper")
 GENERAL_TASKS = ("clean-up", "attribution")
 GENERAL_SHARE = 0.1
@@ -883,12 +885,34 @@ def vote_weight(votes: dict[str, int], kind: str, item_id: str) -> int:
     return 1 + min(max(votes.get(f"{kind}/{item_id}", 0), 0), 100)
 
 
+def task_of(change: dict) -> str | None:
+    """The task a change is for, from the last `Task:` line of its current commit message."""
+    revision = (change.get("revisions") or {}).get(change.get("current_revision") or "") or {}
+    found = TASK_LINE.findall((revision.get("commit") or {}).get("message", ""))
+    return found[-1] if found else None
+
+
+def general_changes(changes: list[dict], me: int) -> list[dict]:
+    """Your open clean-up and attribution changes (GENERAL_TASKS), which count toward `general_per_writer`."""
+    return [c for c in changes if (c.get("owner") or {}).get("_account_id") == me and task_of(c) in GENERAL_TASKS]
+
+
+def too_many_general(changes: list[dict], reviewer_cfg: dict) -> str:
+    """Why the writer starts no new general task now: it already has as many open as it may."""
+    return (f"You already have {len(changes)} clean-up or attribution changes open ("
+            + ", ".join(str(c.get("_number")) for c in changes)
+            + f"), as many as a writer may at once (`general_per_writer`, "
+            f"{changelog.settings(reviewer_cfg)['general_per_writer']}). Waiting for one to merge or close; "
+            "`work` revises them if they're sent back.")
+
+
 def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict, taken: set[tuple[str, str]],
-              full: bool, votes: dict[str, int] | None = None) -> str:
+              full: bool, votes: dict[str, int] | None = None, general_ok: bool = True) -> str | None:
     """A task chosen at random (GOAL_TASKS, GENERAL_TASKS): a question, direction or paper only if one is free
-    (ongoing, and not claimed by another writer) and you may claim another. A goal kind's chance is its free
-    goals' chances added up, so that each goal, whatever its kind, is as likely as any other (choose then picks
-    the goal with the same chances)."""
+    (ongoing, and not claimed by another writer) and you may claim another; a clean-up or an attribution only if
+    `general_ok` (you have fewer open than `general_per_writer`). A goal kind's chance is its free goals' chances
+    added up, so that each goal, whatever its kind, is as likely as any other (choose then picks the goal with
+    the same chances). None if there is nothing you may take."""
     votes = votes or {}
     ongoing = lambda kind, ids: [i for i in ids if not is_finished(workspace, rev, kind, i)]  # noqa: E731
     free = {"question": ongoing("question", questions_in(workspace, rev)),
@@ -896,11 +920,13 @@ def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict, tak
     goals = {} if full else {kind: sum(vote_weight(votes, kind, i) for i in ids if (kind, i) not in taken)
                              for kind, ids in free.items() if kind in tasks}
     goals = {kind: chances for kind, chances in goals.items() if chances}
-    general = [name for name in GENERAL_TASKS if name in tasks]
+    general = [name for name in GENERAL_TASKS if name in tasks] if general_ok else []
     total = sum(goals.values())
     names = [*goals, *general]
-    weights = [(1 - GENERAL_SHARE) * chances / total for chances in goals.values()] + \
-        [(GENERAL_SHARE if goals else 1) / len(general)] * len(general)
+    if not names:
+        return None
+    weights = [(1 - GENERAL_SHARE if general else 1) * chances / total for chances in goals.values()] + \
+        [(GENERAL_SHARE if goals else 1) / len(general) for _ in general]
     return random.choices(names, weights=weights)[0]
 
 
@@ -1245,11 +1271,11 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
     claims_on = not args.no_upload
     # Who holds what (taken), and this writer's own claims (mine): needed only to choose new work. A
     # revision already holds its item, and doesn't count against the limit.
-    taken, mine = {}, []
+    taken, mine, general_open = {}, [], []
     if revision and claims_on and changelog.is_claim(revision) and changelog.item_of(revision):
         held["claim"] = Claim(cfg, env, reviewer_cfg, revision, changelog.item_of(revision), new=False)
     elif claims_on and not revision and (task_id == "auto" or works_on in changelog.ITEM_LINES
-                                         or task_id in changelog.SINGLE_ITEMS):
+                                         or task_id in changelog.SINGLE_ITEMS or task_id in GENERAL_TASKS):
         now_open, me = open_changes(cfg, env), my_account(cfg, env)
         # Each item with an open change, and the change opened first for it (which holds it).
         taken = {}
@@ -1257,14 +1283,25 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
             if changelog.item_of(change):
                 taken[changelog.item_of(change)] = change
         mine = [c for c in now_open if counts_toward_limit(c, me)]
+        general_open = general_changes(now_open, me)
     full = len(mine) >= int(changelog.settings(reviewer_cfg)["per_writer"])
+    # A writer with as many clean-up and attribution changes open as it may starts no more, even when told to.
+    general_ok = len(general_open) < int(changelog.settings(reviewer_cfg)["general_per_writer"])
+    if task_id in GENERAL_TASKS and not general_ok:
+        log(too_many_general(general_open, reviewer_cfg))
+        return 1
     # The version bump: claimed like a goal, so two writers never bump the versions at once.
     if task_id in changelog.SINGLE_ITEMS and claims_on and not revision:
         held["claim"] = claim_task(cfg, env, reviewer_cfg, task_id, task.get("name", task_id), taken)
     votes: dict[str, int] = {}
     if task_id == "auto":
         votes = arena_votes(cfg)
-        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full, votes)
+        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full, votes, general_ok)
+        if task_id is None:
+            log(("No goal is free for you to take. " if not full else
+                 f"You hold {len(mine)} claims, as many as a writer may at once. ")
+                + too_many_general(general_open, reviewer_cfg))
+            return 1
         task, works_on = resolve_task(tasks, task_id, args)
         log(f"Chose the task `{task_id}`: {task.get('name', '')}")
     log(f"Agent: {agents.backend(agent).label(cfg)}.")

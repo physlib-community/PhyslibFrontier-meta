@@ -133,6 +133,7 @@ def free_work(world, question_taken=False, full=False):
     world.finished = set()
     world.taken = {("question", "q")} if question_taken else set()
     world.full = full
+    world.general_open = []
 
 
 @steps.step("there is an open question, a direction and a paper, none of them claimed")
@@ -167,6 +168,63 @@ def questions_taken(world):
 def full(world, n):
     assert int(n) >= int(changelog.settings(CONFIG)["per_writer"])
     free_work(world, full=True)
+
+
+@steps.step("I already have {n} clean-up or attribution change open")
+@steps.step("I already have {n} clean-up or attribution changes open")
+def general_open(world, n):
+    if not hasattr(world, "general_open"):
+        free_work(world)
+    world.general_open = []
+    for i in range(int(n)):
+        one = change([verdict(1, SENT_BACK)], 1, task=("Task: attribution" if i % 2 else "Task: clean-up"))
+        world.general_open.append({**one, "_number": 60 + i})
+
+
+def general_ok(world):
+    return len(getattr(world, "general_open", [])) < int(changelog.settings(CONFIG)["general_per_writer"])
+
+
+def start_round(world, task_id):
+    """Run a round of new work up to choosing its task: Gerrit, git and the agent replaced."""
+    workspace = mock.MagicMock()
+    workspace.reset.return_value = "rev"
+    mine = [claimed([], 1) for _ in range(int(changelog.settings(CONFIG)["per_writer"]))] if world.full else []
+    lines = []
+    with mock.patch.object(main, "Workspace", return_value=workspace), \
+            mock.patch.object(main, "directions_in", return_value=world.directions), \
+            mock.patch.object(main, "questions_in", lambda ws, rev: world.questions), \
+            mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
+            mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
+            mock.patch.object(main, "open_changes", return_value=[*mine, *world.general_open]), \
+            mock.patch.object(main, "my_account", return_value=ME), \
+            mock.patch.object(main, "arena_votes", return_value={}), \
+            mock.patch.object(main, "resolve_task", side_effect=AssertionError("a task was started")), \
+            mock.patch.object(main.agents, "backend", side_effect=AssertionError("the agent was started")), \
+            mock.patch.object(main, "log", side_effect=lines.append):
+        task = TASKS.get(task_id)
+        world.result = main._round(types.SimpleNamespace(no_upload=False), task_id, True, CORE, CONFIG, TASKS,
+                                   "https://frontier.example/PhyslibFrontier", CORE["core"], "claude", {}, task,
+                                   None)
+    world.lines = lines
+
+
+@steps.step("the writer starts a round of new work")
+def round_of_new_work(world):
+    start_round(world, "auto")
+
+
+@steps.step("I start an attribution")
+def start_attribution(world):
+    start_round(world, "attribution")
+
+
+@steps.step("it waits without starting a task, saying it has {n} open")
+def waits(world, n):
+    assert world.result == 1, world.result
+    said = "\n".join(world.lines)
+    assert f"You already have {n} clean-up or attribution changes open" in said, said
+    assert "Waiting for one to merge or close" in said, said
 
 
 @steps.step("no one is doing the version bump")
@@ -229,7 +287,7 @@ def choose(world):
             mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
             mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
             mock.patch.object(random, "choices", choices):
-        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full)
+        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, None, general_ok(world))
     world.choosable = set(seen)
 
 
@@ -257,7 +315,8 @@ def weighs(world):
             mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
             mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
             mock.patch.object(random, "choices", choices):
-        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, getattr(world, "votes", {}))
+        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, getattr(world, "votes", {}),
+                       general_ok(world))
     total = sum(seen.values())
     world.chances = {name: weight / total for name, weight in seen.items() if weight}
 
@@ -306,6 +365,11 @@ def may_choose_all(world):
 @steps.step("it never chooses a question")
 def no_question(world):
     assert "question" not in world.choosable and world.choosable, world.choosable
+
+
+@steps.step("it never chooses a clean-up or an attribution")
+def no_general(world):
+    assert not world.choosable & {"clean-up", "attribution"} and world.choosable, world.choosable
 
 
 @steps.step("it never chooses a question, a direction or a paper")
