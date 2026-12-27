@@ -37,8 +37,9 @@ Feature: What the writer does
     A goal (a question, direction or paper) is chosen 90% of the time, and a general task (a clean-up or an
     attribution) 10% of the time, split equally between them. Every open goal no other writer has claimed is
     as likely as any other, whatever its kind, with one more chance for each net upvote on PhyslibArena.
-    A writer with two clean-up or attribution changes open starts no more, even when told to: it revises the
-    ones it has, takes a goal if it may, or waits.
+    A writer with two clean-up or attribution changes open starts no more: it revises the ones it has, takes a
+    goal if it may, or waits. Told to do one task (`--task clean-up`), it does only that: it revises its own
+    changes for it, starts a new one while it has fewer than two open for it, and otherwise waits.
 
     Scenario: Goals get 90% of the choice, shared equally between them, and general tasks 10%
       Given 2 open directions, 1 open question and no paper, none of them claimed
@@ -74,11 +75,22 @@ Feature: What the writer does
       When the writer starts a round of new work
       Then it waits without starting a task, saying it has 2 open
 
-    Scenario: Told to do an attribution, a writer with two general changes open waits
+    Scenario: Told to do clean-up, a writer with two clean-up changes open waits
       Given there is an open question, a direction and a paper, none of them claimed
-      And I already have 2 clean-up or attribution changes open
-      When I start an attribution
-      Then it waits without starting a task, saying it has 2 open
+      And I already have 2 clean-up changes open
+      When I start a clean-up
+      Then it waits without starting a task, saying it has 2 clean-up changes open
+
+    Scenario: Told to do clean-up, its attribution changes don't stop it
+      Given there is an open question, a direction and a paper, none of them claimed
+      And I already have 2 attribution changes open
+      When I start a clean-up
+      Then it starts a clean-up
+
+    Scenario: Told to do clean-up, it revises only its own clean-up changes
+      Given my clean-up change and my attribution change were both sent back
+      When the writer looks for a change to work on, told to do clean-up
+      Then it picks the clean-up change
 
     Scenario: A task is chosen at random among those with free work
       Given there is an open question, a direction and a paper, none of them claimed
