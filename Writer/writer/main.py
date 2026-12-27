@@ -445,7 +445,8 @@ class Watcher:
                     log(f"Couldn't ask for more time on change {change['_number']}: {error}")
 
 
-def find_revision(cfg: dict, env: dict, tasks: dict, number: int | None = None, come_back: bool = True) -> dict | None:
+def find_revision(cfg: dict, env: dict, tasks: dict, number: int | None = None, come_back: bool = True,
+                  only_task: str | None = None) -> dict | None:
     """An open change that a writer may revise, or None: one the reviewers sent back, or one that passed
     review but can no longer merge because main has moved on (the reviewer's `conflict` message), which
     the writer brings up to date.
@@ -457,6 +458,8 @@ def find_revision(cfg: dict, env: dict, tasks: dict, number: int | None = None, 
     patch set got Code-Review or Verified -1 (never one the security check
     blocked) or passed but can't merge, it was made for a writer task, and it has revisions (or,
     once it has passed review, updates) left under the configured limits.
+
+    With `only_task` (`work --task clean-up`, say), only your own changes for that task.
     """
     core = cfg["core"]
     options = "o=CURRENT_REVISION&o=CURRENT_COMMIT&o=MESSAGES&o=DETAILED_ACCOUNTS"
@@ -476,6 +479,8 @@ def find_revision(cfg: dict, env: dict, tasks: dict, number: int | None = None, 
         random.shuffle(found)
         return found
 
+    if only_task:
+        return first_revisable([c for c in query("owner:self") if task_of(c) == only_task], tasks, me)
     return (first_revisable(query("owner:self"), tasks, me) or (come_back and return_to_lapsed(cfg, env))
             or first_revisable(query(f"-owner:self age:{OTHERS_IDLE_DAYS}d label:Security-Check>0"), tasks, me))
 
@@ -874,7 +879,9 @@ CARRY_ON = prompts.text("carrying-on.md")   # Writer/prompts/carrying-on.md
 # equally likely, with one more chance for each net upvote on the Arena; and a general task 10% of the time,
 # split equally between them. With no goal to take (none free, or the writer holds as many claims as it may), a
 # general task. A writer with `general_per_writer` (2) clean-up or attribution changes already open starts no
-# more, however it was started: it revises its open changes, or waits. (Bumping versions is left to people.)
+# more: it revises its open changes, or waits. `work --task clean-up` (or attribution) does only that task: it
+# revises its own changes for it, starts a new one while it has fewer than two open, and otherwise waits.
+# (Bumping versions is left to people.)
 GOAL_TASKS = ("question", "direction", "paper")
 GENERAL_TASKS = ("clean-up", "attribution")
 GENERAL_SHARE = 0.1
@@ -897,9 +904,10 @@ def general_changes(changes: list[dict], me: int) -> list[dict]:
     return [c for c in changes if (c.get("owner") or {}).get("_account_id") == me and task_of(c) in GENERAL_TASKS]
 
 
-def too_many_general(changes: list[dict], reviewer_cfg: dict) -> str:
+def too_many_general(changes: list[dict], reviewer_cfg: dict, task_id: str | None = None) -> str:
     """Why the writer starts no new general task now: it already has as many open as it may."""
-    return (f"You already have {len(changes)} clean-up or attribution changes open ("
+    what = f"{task_id} changes" if task_id else "clean-up or attribution changes"
+    return (f"You already have {len(changes)} {what} open ("
             + ", ".join(str(c.get("_number")) for c in changes)
             + f"), as many as a writer may at once (`general_per_writer`, "
             f"{changelog.settings(reviewer_cfg)['general_per_writer']}). Waiting for one to merge or close; "
@@ -1196,6 +1204,9 @@ def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, task
         if revision is None and task_id == "revise":
             log("No change needs revising right now.")
             return 1
+    elif task_id in GENERAL_TASKS and not getattr(args, "no_upload", False):
+        # `work --task clean-up` (or attribution) does only that: first its own changes for it sent back.
+        revision = find_revision(cfg, env, tasks, only_task=task_id)
     if revision:
         message = revision["revisions"][revision["current_revision"]]["commit"]["message"]
         task_id = TASK_LINE.findall(message)[-1]
@@ -1285,11 +1296,15 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
         mine = [c for c in now_open if counts_toward_limit(c, me)]
         general_open = general_changes(now_open, me)
     full = len(mine) >= int(changelog.settings(reviewer_cfg)["per_writer"])
-    # A writer with as many clean-up and attribution changes open as it may starts no more, even when told to.
-    general_ok = len(general_open) < int(changelog.settings(reviewer_cfg)["general_per_writer"])
-    if task_id in GENERAL_TASKS and not general_ok:
-        log(too_many_general(general_open, reviewer_cfg))
-        return 1
+    # A writer with as many clean-up and attribution changes open as it may starts no more. Told to do one
+    # (`--task clean-up`), it does only that, so only its changes for that task count, and it waits.
+    limit = int(changelog.settings(reviewer_cfg)["general_per_writer"])
+    general_ok = len(general_open) < limit
+    if task_id in GENERAL_TASKS and not revision:
+        same = [c for c in general_open if task_of(c) == task_id]
+        if len(same) >= limit:
+            log(too_many_general(same, reviewer_cfg, task_id))
+            return 1
     # The version bump: claimed like a goal, so two writers never bump the versions at once.
     if task_id in changelog.SINGLE_ITEMS and claims_on and not revision:
         held["claim"] = claim_task(cfg, env, reviewer_cfg, task_id, task.get("name", task_id), taken)

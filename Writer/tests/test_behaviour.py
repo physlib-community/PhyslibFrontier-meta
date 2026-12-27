@@ -181,6 +181,32 @@ def general_open(world, n):
         world.general_open.append({**one, "_number": 60 + i})
 
 
+@steps.step("I already have {n} {kind} changes open")
+def some_open(world, n, kind):
+    if not hasattr(world, "general_open"):
+        free_work(world)
+    world.general_open = [{**change([verdict(1, SENT_BACK)], 1, task=f"Task: {kind}"), "_number": 60 + i}
+                          for i in range(int(n))]
+
+
+@steps.step("my clean-up change and my attribution change were both sent back")
+def both_sent_back(world):
+    world.changes = [{**change([verdict(1, SENT_BACK)], 1, task="Task: attribution"), "_number": 61},
+                     {**change([verdict(1, SENT_BACK)], 1, task="Task: clean-up"), "_number": 62}]
+
+
+@steps.step("the writer looks for a change to work on, told to do clean-up")
+def look_for_clean_up(world):
+    with mock.patch.object(main, "gerrit_get", return_value=list(world.changes)), \
+            mock.patch.object(main, "my_account", return_value=ME):
+        world.picked = main.find_revision(CORE, {}, TASKS, only_task="clean-up")
+
+
+@steps.step("it picks the clean-up change")
+def picks_clean_up(world):
+    assert world.picked is not None and world.picked["_number"] == 62, world.picked and world.picked["_number"]
+
+
 def general_ok(world):
     return len(getattr(world, "general_open", [])) < int(changelog.settings(CONFIG)["general_per_writer"])
 
@@ -203,9 +229,13 @@ def start_round(world, task_id):
             mock.patch.object(main.agents, "backend", side_effect=AssertionError("the agent was started")), \
             mock.patch.object(main, "log", side_effect=lines.append):
         task = TASKS.get(task_id)
-        world.result = main._round(types.SimpleNamespace(no_upload=False), task_id, True, CORE, CONFIG, TASKS,
-                                   "https://frontier.example/PhyslibFrontier", CORE["core"], "claude", {}, task,
-                                   None)
+        world.started = None
+        try:
+            world.result = main._round(types.SimpleNamespace(no_upload=False), task_id, True, CORE, CONFIG, TASKS,
+                                       "https://frontier.example/PhyslibFrontier", CORE["core"], "claude", {},
+                                       task, None)
+        except AssertionError as started:
+            world.started, world.result = str(started), None
     world.lines = lines
 
 
@@ -214,17 +244,27 @@ def round_of_new_work(world):
     start_round(world, "auto")
 
 
-@steps.step("I start an attribution")
-def start_attribution(world):
-    start_round(world, "attribution")
+@steps.step("I start a clean-up")
+def start_clean_up(world):
+    start_round(world, "clean-up")
+
+
+@steps.step("it starts a clean-up")
+def starts_clean_up(world):
+    assert world.started == "the agent was started", (world.started, world.lines)
 
 
 @steps.step("it waits without starting a task, saying it has {n} open")
-def waits(world, n):
-    assert world.result == 1, world.result
+def waits(world, n, what="clean-up or attribution"):
+    assert world.result == 1 and world.started is None, (world.result, world.started)
     said = "\n".join(world.lines)
-    assert f"You already have {n} clean-up or attribution changes open" in said, said
+    assert f"You already have {n} {what} changes open" in said, said
     assert "Waiting for one to merge or close" in said, said
+
+
+@steps.step("it waits without starting a task, saying it has {n} {kind} changes open")
+def waits_for(world, n, kind):
+    waits(world, n, kind)
 
 
 @steps.step("no one is doing the version bump")
