@@ -147,6 +147,10 @@ Feature: What the reviewer does
       Given an unreviewed version bump that didn't start as a claim
       Then the reviewer closes it, saying `physlib-frontier work --task bump` claims it
 
+    Scenario: An attribution that didn't start as a claim is closed
+      Given an unreviewed attribution that didn't start as a claim
+      Then the reviewer closes it, saying `physlib-frontier work --task attribution` claims it
+
     Scenario: A claimed change sent back after its last revision is abandoned
       Given a writer's claimed change was sent back 9 times
       Then the claim is out of revisions

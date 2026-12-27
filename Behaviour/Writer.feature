@@ -37,9 +37,10 @@ Feature: What the writer does
     A goal (a question, direction or paper) is chosen 90% of the time, and a general task (a clean-up or an
     attribution) 10% of the time, split equally between them. Every open goal no other writer has claimed is
     as likely as any other, whatever its kind, with one more chance for each net upvote on PhyslibArena.
-    A writer with two clean-up or attribution changes open starts no more: it revises the ones it has, takes a
-    goal if it may, or waits. Told to do one task (`--task clean-up`), it does only that: it revises its own
-    changes for it, starts a new one while it has fewer than two open for it, and otherwise waits.
+    A clean-up or an attribution is claimed like a goal, one writer at a time for each, and counts toward
+    the claims a writer may hold. Told to do one task (`--task clean-up`), the writer does only that: it
+    revises its own changes for it, then claims it, or waits if another writer holds it or it holds as many
+    claims as it may.
 
     Scenario: Goals get 90% of the choice, shared equally between them, and general tasks 10%
       Given 2 open directions, 1 open question and no paper, none of them claimed
@@ -57,35 +58,41 @@ Feature: What the writer does
       When the writer weighs the tasks
       Then a clean-up and an attribution have a 50% chance each
 
-    Scenario: A writer with two clean-up or attribution changes open chooses only goals
+    Scenario: A clean-up another writer holds is never chosen
       Given there is an open question, a direction and a paper, none of them claimed
-      And I already have 2 clean-up or attribution changes open
+      And another writer holds the clean-up, in change 70
       When the writer chooses a task
-      Then it never chooses a clean-up or an attribution
+      Then it never chooses a clean-up
 
-    Scenario: With one open, it may still do a general task
-      Given I already hold 8 claims
-      And I already have 1 clean-up or attribution change open
-      When the writer weighs the tasks
-      Then a clean-up and an attribution have a 50% chance each
-
-    Scenario: With no goal to take and two general changes open, the writer waits
-      Given I already hold 8 claims
-      And I already have 2 clean-up or attribution changes open
+    Scenario: With no goal free and both general tasks held, the writer waits
+      Given the only question, direction and paper are all finished
+      And another writer holds the clean-up, in change 70
+      And another writer holds the attribution, in change 71
       When the writer starts a round of new work
-      Then it waits without starting a task, saying it has 2 open
+      Then it waits without starting a task, saying nothing is free to claim
 
-    Scenario: Told to do clean-up, a writer with two clean-up changes open waits
+    Scenario: A claim on a clean-up counts toward the claims a writer may hold
       Given there is an open question, a direction and a paper, none of them claimed
-      And I already have 2 clean-up changes open
-      When I start a clean-up
-      Then it waits without starting a task, saying it has 2 clean-up changes open
+      And I hold 7 claims on directions and the claim on the attribution
+      When the writer starts a round of new work
+      Then it waits without starting a task, saying it holds 8 claims
 
-    Scenario: Told to do clean-up, its attribution changes don't stop it
+    Scenario: Told to do clean-up, the writer claims it
       Given there is an open question, a direction and a paper, none of them claimed
-      And I already have 2 attribution changes open
       When I start a clean-up
-      Then it starts a clean-up
+      Then the writer claims the clean-up, then starts the agent
+
+    Scenario: Told to do clean-up while another writer holds it, the writer waits
+      Given there is an open question, a direction and a paper, none of them claimed
+      And another writer holds the clean-up, in change 70
+      When I start a clean-up
+      Then it waits without starting a task, saying change 70 is doing the clean-up
+
+    Scenario: A clean-up made before clean-ups were claimed holds nothing
+      Given there is an open question, a direction and a paper, none of them claimed
+      And another writer's clean-up change 69, made before clean-ups were claimed, is open
+      When I start a clean-up
+      Then the writer claims the clean-up, then starts the agent
 
     Scenario: Told to do clean-up, it revises only its own clean-up changes
       Given my clean-up change and my attribution change were both sent back
@@ -120,7 +127,7 @@ Feature: What the writer does
     Scenario: A writer holding as many claims as it may takes no more
       Given I already hold 8 claims
       When the writer chooses a task
-      Then it never chooses a question, a direction or a paper
+      Then it chooses nothing
 
   Rule: One writer at a time on the version bump
 

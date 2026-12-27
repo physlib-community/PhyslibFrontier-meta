@@ -370,12 +370,18 @@ def unclaimed_bump(world):
     world.change = change([], task="Task: bump")
 
 
-@steps.step("the reviewer closes it, saying `physlib-frontier work --task bump` claims it")
-def closes_bump(world):
-    assert changelog.item_of(world.change) == changelog.BUMP
+@steps.step("an unreviewed attribution that didn't start as a claim")
+def unclaimed_attribution(world):
+    world.change = change([], task="Task: attribution")
+
+
+@steps.step("the reviewer closes it, saying `physlib-frontier work --task {task}` claims it")
+def closes_single(world, task):
+    assert changelog.item_of(world.change) == (task, changelog.SINGLE_ITEMS[task])
     why = reviewer(world)._unclaimed_problem(world.change, changelog.settings(CFG))
-    assert why and why.startswith("Closed automatically: the version bump must start as a claim"), why
-    assert "`physlib-frontier work --task bump` claims it" in why, why
+    what = changelog.describe((task, changelog.SINGLE_ITEMS[task]))
+    assert why and why.startswith(f"Closed automatically: {what} must start as a claim"), why
+    assert f"`physlib-frontier work --task {task}` claims it" in why, why
 
 
 @steps.step("the reviewer closes it")
@@ -982,6 +988,7 @@ def desk_world(world, answer):
     r.gerrit = mock.Mock()
     r.gerrit.get.return_value = {"messages": []}
     r.gerrit.change_id.side_effect = lambda c: str(c["_number"])
+    r.gerrit.query.return_value = []   # no other open changes: nothing holds what a change works on
     r.repo = mock.Mock()
     r.repo.changed_files.return_value = ["PhyslibFrontier/Optics/Mirror.lean"]
     r.repo.diff.return_value = "+lemma mirror : True := trivial"
