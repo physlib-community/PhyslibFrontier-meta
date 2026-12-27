@@ -8,6 +8,10 @@ const question = {
 };
 const answers = {
   activity: { changes: [], submissions: [] }, questions: { questions: [question] }, directions: { directions: [] }, papers: { papers: [] },
+  leaderboard: { periods: [
+    { name: "week", label: "This week", writing: [{ login: "ada", count: 3 }], reviewing: [] },
+    { name: "all", label: "All time", writing: [{ login: "ada", count: 9 }, { login: "grace", count: 1 }], reviewing: [{ login: "alan", count: 4 }] },
+  ] },
   votes: { votes: {}, mine: {}, folders: {} }, comments: { comments: [] }, "questions/ice": question,
   "submissions/mine": { submissions: [] }, "reviewer-keys/mine": { keys: [] },
   "reviewer-keys/setup": { servers: [], max_keys: 5, max_daily: 50, consent: {}, consent_version: 1 },
@@ -69,6 +73,17 @@ test("proposing a goal", async ({ page }) => {
   await expect(page.getByRole("status").first()).toHaveText("Thank you. Your submission is waiting for a maintainer.");
   await expect(page).toHaveURL(/#mine$/);
   expect(posts).toEqual([["submissions", { kind: "question", title: "Why is the sky blue?", text: "Scattering.\n\nPhyslib folder: electromagnetism" }]]);
+});
+
+test("the top contributors for the period chosen", async ({ page }) => {
+  await open(page, "home");
+  const writing = page.getByRole("list", { name: "Writing" });
+  await expect(writing.getByRole("listitem")).toHaveText(["@ada3 changes"]);
+  await expect(page.getByRole("heading", { name: "Reviewing" })).toBeVisible();
+  await expect(page.getByText("No one yet.")).toBeVisible();
+  await page.getByRole("button", { name: "All time" }).click();
+  await expect(writing.getByRole("listitem")).toHaveText(["@ada9 changes", "@grace1 change"]);
+  await expect(page.getByRole("list", { name: "Reviewing" }).getByRole("link", { name: "@alan" })).toHaveAttribute("href", "https://github.com/alan");
 });
 
 test("light and dark are remembered", async ({ page }) => {

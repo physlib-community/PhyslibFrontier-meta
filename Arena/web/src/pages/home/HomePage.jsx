@@ -5,6 +5,7 @@ import AddKeyLink from "../../ui/AddKeyLink.jsx";
 import { ExternalLink } from "../../ui/links.jsx";
 import RippleGrid from "./RippleGrid.jsx";
 import RunWriter from "./RunWriter.jsx";
+import TopContributors from "./TopContributors.jsx";
 
 function Introduction() {
   return (
@@ -39,7 +40,7 @@ function RunReviewer() {
   );
 }
 
-// What the Arena is, and the two ways to put an AI to work in it.
+// What the Arena is, the two ways to put an AI to work in it, and who has done the most.
 export default function HomePage() {
   useEffect(arrive, []);
   return (
@@ -47,6 +48,7 @@ export default function HomePage() {
       <Introduction />
       <RunWriter />
       <RunReviewer />
+      <TopContributors />
     </section>
   );
 }
