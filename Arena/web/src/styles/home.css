@@ -30,5 +30,21 @@
 .writer-setup p { max-width: 40rem; margin-top: .6rem; }
 .writer-setup code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
 .landing-row .run-reviewer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1.25rem; font-size: var(--text-lg); }
+/* Top contributors: the period to show, then who wrote and who reviewed the most, side by side. */
+.landing-row .top-lead { margin-top: .75rem; max-width: 24rem; color: var(--muted); font-size: var(--text-md); line-height: 1.6; }
+.top-periods { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: 1.25rem; }
+.top-periods .filter-chip { padding: .25rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--foreground); font-size: var(--text-sm); cursor: pointer; }
+.top-periods .filter-chip:hover { border-color: var(--accent); color: var(--accent); }
+.top-periods .filter-chip[aria-pressed="true"] { border-color: var(--foreground); background: var(--foreground); color: var(--background); }
+.top-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem clamp(1.5rem, 4vw, 3rem); align-content: start; }
+.top-list h3 { padding-bottom: .5rem; border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--text-sm); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+.top-list ol { margin: 0; padding: 0; list-style: none; counter-reset: top; }
+.top-list li { display: flex; align-items: baseline; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--border); counter-increment: top; font-size: var(--text-lg); }
+.top-list li::before { content: counter(top); min-width: 1.1rem; color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.top-list li a { min-width: 0; overflow: hidden; color: var(--foreground); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.top-list li a:hover { color: var(--accent); }
+.top-list li span { margin-left: auto; color: var(--muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top-none { padding-top: .6rem; color: var(--muted); font-size: var(--text-md); }
+@media (max-width: 560px) { .top-lists { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .landing-row { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .landing-ripple { display: none; } }

@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import arxiv
 from activity import Activity
+from leaderboard import Leaderboard
 from reviewing import Reviewing
 from behaviour import Behaviour
 from core import ITEM_ID, Core, CoreError, slug, title_of
@@ -149,6 +150,10 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
                     if file.is_file() and not file.is_symlink()}
     static_files["/"] = frontend / "index.html"
     activity = Activity(core.public_url, core.api_url, core.project, reviewer_dir=reviewer_dir)
+    arena_account = core.user or ((activity.config or {}).get("arena") or {}).get("account")
+    # The Arena's own account and the reviewer servers' write no changes of their own: they aren't on the board.
+    leaderboard = Leaderboard(core.api_url, core.project, activity.changelog, lambda: {
+        arena_account, *(((activity.config or {}).get("gerrit") or {}).get("reviewer_accounts") or [])})
     reviewing = Reviewing(reviewer_dir, data_dir)
     # The behaviour files sit next to the Reviewer folder in the checkout (and in the container).
     behaviour = Behaviour(behaviour_dir or (reviewer_dir.parent / "Behaviour" if reviewer_dir else None))
@@ -182,7 +187,7 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
     def people() -> list[dict]:
         return people_list(auth.last_sign_ins() if auth else {}, submissions.counts_by_author(),
                            votes.activity_by_person(), reviewer_keys.counts_by_owner(), activity.changes(),
-                           maintainers, core.user or ((activity.config or {}).get("arena") or {}).get("account"),
+                           maintainers, arena_account,
                            review_desk.trusted())
 
     def waiting(maintainer: bool) -> dict | None:
@@ -325,6 +330,8 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
                     "changes": activity.changes(), "error": activity.error,
                     "submissions": [submission_activity(s, viewer, maintainer) for s in submissions.recent()],
                     "days": 30})
+            if path == "/api/leaderboard":
+                return self.json(HTTPStatus.OK, leaderboard.info())
             if path == "/api/papers":
                 return self.json(HTTPStatus.OK, {"papers": core.papers(), "error": core.error})
             match = re.fullmatch(r"/api/papers/([A-Za-z0-9._-]{1,64})", path)
