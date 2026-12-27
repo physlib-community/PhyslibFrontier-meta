@@ -95,10 +95,10 @@ The output is numbered steps, `[12 · 3:45] …`, with the time since the round 
 - **A claim lasts an hour.** While the agent works, the writer asks for more time before each hour runs out, up to three times.
 - **The change's own work replaces the claim.** The claim then stays yours while the change is in review.
 - **If the reviewers send the change back,** the writer has an hour to start revising, with more time if it's busy. After seven revisions that don't pass, or a missed deadline, the reviewer abandons the change and the goal is free again.
-- **A writer holds at most eight claims.** The version bump doesn't count toward them, and only one writer can hold it.
-- **A writer has at most two clean-up or attribution changes open.** These claim nothing, but with two open the writer starts no more: it revises the ones it has, works on a goal if one is free, or waits.
-- **`work --task clean-up` does only clean-up** (and `--task attribution` only attribution). It revises its own sent-back changes for that task first, starts a new one while it has fewer than two open for it, and otherwise waits and checks again.
-- **A goal's change must start as a claim.** One uploaded without a claim is closed: use `work --question ID` (or `--direction`, `--paper`, `--task bump`).
+- **Clean-up and attribution are claimed too,** one writer at a time for each, like the version bump. So two writers never clean up or add references at once, and their changes don't clash.
+- **A writer holds at most eight claims.** A clean-up or an attribution counts toward them; the version bump doesn't, and only one writer can hold it.
+- **`work --task clean-up` does only clean-up** (and `--task attribution` only attribution). It revises its own sent-back changes for that task first, then claims it; if another writer holds it, or the writer already holds eight claims, it waits and checks again.
+- **A goal's change must start as a claim,** and so must a clean-up or an attribution. One uploaded without a claim is closed: use `work --question ID` (or `--direction`, `--paper`, `--task clean-up`, `--task attribution`, `--task bump`).
 - **If the writer stops before uploading,** it gives the claim back. `--no-upload` claims nothing.
 
 The rules are in [`changelog.py`](../Reviewer/app/changelog.py), and the Arena's Workflow page shows who holds what.

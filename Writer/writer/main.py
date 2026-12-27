@@ -48,11 +48,12 @@ your Gerrit account. Run ./Writer/setup once first.
 A question, direction or paper is worked on by one writer at a time. Before
 starting on one, the writer claims it on the Core server, with a
 work-in-progress change that the real work later replaces; while it is open no
-other writer takes it. (Other tasks, such as clean-up, claim nothing.) The
+other writer takes it. A clean-up, an attribution and the version bump are each
+claimed the same way: one writer at a time does each. The
 claim lasts an hour, and the writer asks for more time (up to three times)
 while the agent works. With --loop, while the change is in review the writer
-goes on with other work, holding at most eight claims at once and at most two open
-clean-up or attribution changes; without --loop, `work`
+goes on with other work, holding at most eight claims at once (a clean-up or an
+attribution counts; the version bump doesn't); without --loop, `work`
 looks after its one change, revising it after each review until it merges or is
 abandoned. With --loop and --question (or --direction, or --paper), the writer works
 on that one question, direction or paper: it sees each change through like that, then
@@ -343,17 +344,17 @@ class Claim:
 
 
 def counts_toward_limit(change: dict, me: int) -> bool:
-    """One of your claims on a question, direction or paper, which count toward `per_writer`. A claim on the
-    version bump doesn't: only one writer can hold it at all."""
+    """One of your claims on a question, direction, paper, clean-up or attribution, which count toward
+    `per_writer`. A claim on the version bump doesn't: it is rare, and left to people."""
     item = changelog.item_of(change)
-    return bool(changelog.is_claim(change) and item and item[0] not in changelog.SINGLE_ITEMS
+    return bool(changelog.is_claim(change) and item and item != changelog.BUMP
                 and (change.get("owner") or {}).get("_account_id") == me)
 
 
 def claim_task(cfg: dict, env: dict, reviewer_cfg: dict, task_id: str, title: str, taken: dict) -> Claim:
-    """Claim a task that is one item in itself (the version bump), before the agent starts on it: stop if another
-    writer's change holds it (`taken`: each item with an open change, and that change). It doesn't count toward
-    the claims a writer may hold: only one writer can hold it at all."""
+    """Claim a task that is one item in itself (the version bump, a clean-up or an attribution), before the agent
+    starts on it: stop if another writer's change holds it (`taken`: each item with an open change, and that
+    change)."""
     item = (task_id, changelog.SINGLE_ITEMS[task_id])
     what = changelog.describe(item)
     if item in taken:
@@ -505,9 +506,12 @@ def first_revisable(candidates: list[dict], tasks: dict, me: int, number: int | 
                 raise SystemExit(f"Change {number} is {whose}, and that patch set hasn't passed the security "
                                  "check, so the writer won't run it on this computer.")
             continue
-        # A change for a question, direction or paper is only ever revised by the writer holding it,
-        # and a claimed one only while its claim stands (the reviewer abandons it once the claim lapses).
-        if changelog.item_of(change) and (change.get("owner") or {}).get("_account_id") != me:
+        # A change for a question, direction or paper (or a claimed clean-up, attribution or version bump) is only
+        # ever revised by the writer holding it, and a claimed one only while its claim stands (the reviewer
+        # abandons it once the claim lapses). A clean-up or attribution made before those were claimed holds nothing.
+        item = changelog.item_of(change)
+        holds = item and (item[0] not in changelog.SINGLE_ITEMS or changelog.is_claim(change))
+        if holds and (change.get("owner") or {}).get("_account_id") != me:
             if number is not None:
                 raise SystemExit(f"Change {number} works on {changelog.describe(changelog.item_of(change))}, held "
                                  f"by {changelog.holder(change)}: only its own writer revises it.")
@@ -877,13 +881,13 @@ CARRY_ON = prompts.text("carrying-on.md")   # Writer/prompts/carrying-on.md
 
 # What `work` chooses from: a goal (a question, direction or paper) 90% of the time, each open, unclaimed goal
 # equally likely, with one more chance for each net upvote on the Arena; and a general task 10% of the time,
-# split equally between them. With no goal to take (none free, or the writer holds as many claims as it may), a
-# general task. A writer with `general_per_writer` (2) clean-up or attribution changes already open starts no
-# more: it revises its open changes, or waits. `work --task clean-up` (or attribution) does only that task: it
-# revises its own changes for it, starts a new one while it has fewer than two open, and otherwise waits.
+# split equally between them. With no goal free, a general task. Each general task is claimed, one writer at a
+# time, and counts toward the claims a writer may hold: one another writer holds, or any when the writer holds
+# as many claims as it may, isn't chosen; with nothing to choose, the writer waits. `work --task clean-up` (or
+# attribution) does only that task: it revises its own changes for it, and otherwise claims it or waits.
 # (Bumping versions is left to people.)
 GOAL_TASKS = ("question", "direction", "paper")
-GENERAL_TASKS = ("clean-up", "attribution")
+GENERAL_TASKS = changelog.GENERAL_TASKS
 GENERAL_SHARE = 0.1
 
 
@@ -899,26 +903,18 @@ def task_of(change: dict) -> str | None:
     return found[-1] if found else None
 
 
-def general_changes(changes: list[dict], me: int) -> list[dict]:
-    """Your open clean-up and attribution changes (GENERAL_TASKS), which count toward `general_per_writer`."""
-    return [c for c in changes if (c.get("owner") or {}).get("_account_id") == me and task_of(c) in GENERAL_TASKS]
-
-
-def too_many_general(changes: list[dict], reviewer_cfg: dict, task_id: str | None = None) -> str:
-    """Why the writer starts no new general task now: it already has as many open as it may."""
-    what = f"{task_id} changes" if task_id else "clean-up or attribution changes"
-    return (f"You already have {len(changes)} {what} open ("
-            + ", ".join(str(c.get("_number")) for c in changes)
-            + f"), as many as a writer may at once (`general_per_writer`, "
-            f"{changelog.settings(reviewer_cfg)['general_per_writer']}). Waiting for one to merge or close; "
-            "`work` revises them if they're sent back.")
+def held_by(item: tuple[str, str], taken: dict) -> str:
+    """'The clean-up is being done by X in change N.' for a log line."""
+    what = changelog.describe(item)
+    return (f"{what[0].upper()}{what[1:]} is being done by {changelog.holder(taken[item])} in change "
+            f"{taken[item]['_number']}: one writer does it at a time.")
 
 
 def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict, taken: set[tuple[str, str]],
-              full: bool, votes: dict[str, int] | None = None, general_ok: bool = True) -> str | None:
-    """A task chosen at random (GOAL_TASKS, GENERAL_TASKS): a question, direction or paper only if one is free
-    (ongoing, and not claimed by another writer) and you may claim another; a clean-up or an attribution only if
-    `general_ok` (you have fewer open than `general_per_writer`). A goal kind's chance is its free goals' chances
+              full: bool, votes: dict[str, int] | None = None) -> str | None:
+    """A task chosen at random (GOAL_TASKS, GENERAL_TASKS), only among those you may claim: a question, direction
+    or paper that is ongoing and not claimed by another writer, or a clean-up or attribution no writer holds, and
+    only while you hold fewer claims than you may (not `full`). A goal kind's chance is its free goals' chances
     added up, so that each goal, whatever its kind, is as likely as any other (choose then picks the goal with
     the same chances). None if there is nothing you may take."""
     votes = votes or {}
@@ -928,7 +924,8 @@ def pick_task(workspace: Workspace, rev: str, directions: dict, tasks: dict, tak
     goals = {} if full else {kind: sum(vote_weight(votes, kind, i) for i in ids if (kind, i) not in taken)
                              for kind, ids in free.items() if kind in tasks}
     goals = {kind: chances for kind, chances in goals.items() if chances}
-    general = [name for name in GENERAL_TASKS if name in tasks] if general_ok else []
+    general = [] if full else [name for name in GENERAL_TASKS
+                               if name in tasks and (name, changelog.SINGLE_ITEMS[name]) not in taken]
     total = sum(goals.values())
     names = [*goals, *general]
     if not names:
@@ -1282,43 +1279,49 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
     claims_on = not args.no_upload
     # Who holds what (taken), and this writer's own claims (mine): needed only to choose new work. A
     # revision already holds its item, and doesn't count against the limit.
-    taken, mine, general_open = {}, [], []
+    taken, mine = {}, []
     if revision and claims_on and changelog.is_claim(revision) and changelog.item_of(revision):
         held["claim"] = Claim(cfg, env, reviewer_cfg, revision, changelog.item_of(revision), new=False)
     elif claims_on and not revision and (task_id == "auto" or works_on in changelog.ITEM_LINES
-                                         or task_id in changelog.SINGLE_ITEMS or task_id in GENERAL_TASKS):
+                                         or task_id in changelog.SINGLE_ITEMS):
         now_open, me = open_changes(cfg, env), my_account(cfg, env)
         # Each item with an open change, and the change opened first for it (which holds it).
         taken = {}
         for change in sorted(now_open, key=lambda c: (c.get("created", ""), c.get("_number", 0)), reverse=True):
-            if changelog.item_of(change):
-                taken[changelog.item_of(change)] = change
+            item = changelog.item_of(change)
+            # A clean-up or attribution made before those were claimed holds nothing (changelog.holders).
+            if item and (item[0] not in changelog.SINGLE_ITEMS or changelog.is_claim(change)):
+                taken[item] = change
         mine = [c for c in now_open if counts_toward_limit(c, me)]
-        general_open = general_changes(now_open, me)
     full = len(mine) >= int(changelog.settings(reviewer_cfg)["per_writer"])
-    # A writer with as many clean-up and attribution changes open as it may starts no more. Told to do one
-    # (`--task clean-up`), it does only that, so only its changes for that task count, and it waits.
-    limit = int(changelog.settings(reviewer_cfg)["general_per_writer"])
-    general_ok = len(general_open) < limit
-    if task_id in GENERAL_TASKS and not revision:
-        same = [c for c in general_open if task_of(c) == task_id]
-        if len(same) >= limit:
-            log(too_many_general(same, reviewer_cfg, task_id))
-            return 1
-    # The version bump: claimed like a goal, so two writers never bump the versions at once.
-    if task_id in changelog.SINGLE_ITEMS and claims_on and not revision:
-        held["claim"] = claim_task(cfg, env, reviewer_cfg, task_id, task.get("name", task_id), taken)
     votes: dict[str, int] = {}
     if task_id == "auto":
         votes = arena_votes(cfg)
-        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full, votes, general_ok)
+        task_id = pick_task(workspace, main_rev, directions, tasks, set(taken), full, votes)
         if task_id is None:
-            log(("No goal is free for you to take. " if not full else
-                 f"You hold {len(mine)} claims, as many as a writer may at once. ")
-                + too_many_general(general_open, reviewer_cfg))
+            log(f"You hold {len(mine)} claims, as many as a writer may at once: waiting for one to merge or close; "
+                "`work` revises them if they're sent back." if full else
+                "No goal, clean-up or attribution is free for you to claim right now: waiting.")
             return 1
         task, works_on = resolve_task(tasks, task_id, args)
         log(f"Chose the task `{task_id}`: {task.get('name', '')}")
+    # The version bump, a clean-up or an attribution: claimed like a goal, so two writers never do one at once.
+    # Told to do a clean-up or an attribution that is taken, or holding as many claims as it may, the writer waits.
+    if task_id in changelog.SINGLE_ITEMS and claims_on and not revision:
+        item = (task_id, changelog.SINGLE_ITEMS[task_id])
+        if task_id in GENERAL_TASKS and item in taken:
+            log(held_by(item, taken) + " Waiting.")
+            return 1
+        if task_id in GENERAL_TASKS and full:
+            log(f"You hold {len(mine)} claims, as many as a writer may at once: waiting for one to merge or close.")
+            return 1
+        try:
+            held["claim"] = claim_task(cfg, env, reviewer_cfg, task_id, task.get("name", task_id), taken)
+        except SystemExit as taken_now:
+            if task_id not in GENERAL_TASKS:
+                raise
+            log(f"{taken_now} Waiting.")
+            return 1
     log(f"Agent: {agents.backend(agent).label(cfg)}.")
     question = direction = paper = None
     document = None

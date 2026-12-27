@@ -32,9 +32,9 @@ reviewer_accounts = ["reviewer-1"]
 # (it may ask for `more_time` more, `hours` each), hasn't started revising
 # within `hours` of a review that sent it back (again with up to `more_time`
 # more, when it is busy with another change), or after `revisions` revisions
-# that still didn't pass. A writer holds at most `per_writer` claims at once,
-# and has at most `general_per_writer` clean-up or attribution changes open
-# (these claim nothing): with that many open, it starts no more.
+# that still didn't pass. A writer holds at most `per_writer` claims at once;
+# a clean-up or an attribution is claimed too (one writer at a time does each)
+# and counts toward them, the version bump doesn't.
 # A change that passed review but can't merge, because main moved on, is
 # brought up to date by its writer as a new patch set, reviewed in full again:
 # these updates don't count toward `revisions`, but a change gets at most
@@ -46,7 +46,6 @@ more_time = 3
 revisions = 7
 per_writer = 8
 updates = 4
-general_per_writer = 2
 
 # Reviewer keys: Anthropic or OpenAI API keys people add on PhyslibArena for
 # reviewing (Reviewer/app/reviewer_keys.py). The reviewer has no API key of its

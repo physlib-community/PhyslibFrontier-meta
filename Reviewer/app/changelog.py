@@ -64,8 +64,7 @@ CLAIM, MORE_TIME, WORKING_AGAIN, RELEASED = (f"{WRITER}:{kind}" for kind in
                                              ("claim", "more-time", "working-again", "released"))
 STARTED, STAGE, CLAIM_ENDED = f"{REVIEWER}:started", f"{REVIEWER}:stage", f"{REVIEWER}:claim"
 CONFLICT = f"{REVIEWER}:conflict"   # a change that passed review can't merge: it needs bringing up to date
-DEFAULTS = {"hours": 1.0, "more_time": 3, "revisions": 7, "per_writer": 8, "updates": 4,
-            "general_per_writer": 2}
+DEFAULTS = {"hours": 1.0, "more_time": 3, "revisions": 7, "per_writer": 8, "updates": 4}
 # The reviewer ends its message with this when it abandons a claimed change whose deadline passed;
 # its writer may then come back to it (see can_return).
 LAPSED = "Its writer may come back to it later, if no one else has claimed it by then."
@@ -81,9 +80,12 @@ ITEM_LINES = {"question": QUESTION_LINE,
               "direction": re.compile(r"^Direction:\s*(\S+)\s*$", re.MULTILINE),
               "paper": re.compile(r"^Paper:\s*(\S+)\s*$", re.MULTILINE)}
 # Tasks that are one item in themselves, claimed like a goal but with nothing to choose: their item is
-# (task, SINGLE_ITEMS[task]), and their changes need no line naming it.
-SINGLE_ITEMS = {"bump": "versions"}
+# (task, SINGLE_ITEMS[task]), and their changes need no line naming it. One writer at a time does each. A claim
+# on a clean-up or an attribution (GENERAL_TASKS) counts toward a writer's `per_writer`; one on the version
+# bump doesn't.
+SINGLE_ITEMS = {"bump": "versions", "clean-up": "clean-up", "attribution": "attribution"}
 BUMP = ("bump", "versions")
+GENERAL_TASKS = ("clean-up", "attribution")
 VOTE = re.compile(r"\b(Security-Check|Verified|Code-Review)([+-]\d)")
 
 
@@ -116,7 +118,8 @@ OLD_ITEM_LINES = {"goal": ("question", re.compile(r"^Goal:\s*(\S+)\s*$", re.MULT
 
 def item_of(change: dict) -> tuple[str, str] | None:
     """What a change for the `question`, `direction` or `paper` task works on, as ("question", id),
-    ("direction", id) or ("paper", arXiv id); BUMP for the `bump` task; None for other tasks."""
+    ("direction", id) or ("paper", arXiv id); (task, SINGLE_ITEMS[task]) for the version bump, a clean-up or an
+    attribution; None for other tasks."""
     message = commit_message(change)
     tasks = TASK_LINE.findall(message)
     if not tasks:
@@ -138,7 +141,8 @@ def question_of(change: dict) -> str | None:
 
 
 # What people call each kind of goal.
-WORDS = {"question": "question", "direction": "direction", "paper": "paper", "bump": "version bump"}
+WORDS = {"question": "question", "direction": "direction", "paper": "paper", "bump": "version bump",
+         "clean-up": "clean-up", "attribution": "attribution"}
 
 
 def word(kind: str | None) -> str:
@@ -146,7 +150,8 @@ def word(kind: str | None) -> str:
 
 
 def describe(item: tuple[str, str] | None) -> str:
-    """'question `q`', 'direction `d`', 'paper `2501.01234`' or 'the version bump', for messages."""
+    """'question `q`', 'direction `d`', 'paper `2501.01234`', or 'the version bump', 'the clean-up' or 'the
+    attribution', for messages."""
     if item and item[0] in SINGLE_ITEMS:
         return f"the {word(item[0])}"
     return f"{word(item[0])} `{item[1]}`" if item else "what it works on"
@@ -465,6 +470,9 @@ def holders(changes: list[dict], item: tuple[str, str], besides: dict | None = N
     for change in changes:
         if change.get("status") != "NEW" or item_of(change) != tuple(item):
             continue
+        if item[0] in SINGLE_ITEMS and not is_claim(change):
+            continue   # a clean-up or attribution made before those were claimed holds nothing
+
         if besides is not None:
             if change.get("_number") == besides.get("_number"):
                 continue

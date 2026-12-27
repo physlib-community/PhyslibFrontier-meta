@@ -133,7 +133,7 @@ def free_work(world, question_taken=False, full=False):
     world.finished = set()
     world.taken = {("question", "q")} if question_taken else set()
     world.full = full
-    world.general_open = []
+    world.open = []
 
 
 @steps.step("there is an open question, a direction and a paper, none of them claimed")
@@ -170,23 +170,27 @@ def full(world, n):
     free_work(world, full=True)
 
 
-@steps.step("I already have {n} clean-up or attribution change open")
-@steps.step("I already have {n} clean-up or attribution changes open")
-def general_open(world, n):
-    if not hasattr(world, "general_open"):
-        free_work(world)
-    world.general_open = []
-    for i in range(int(n)):
-        one = change([verdict(1, SENT_BACK)], 1, task=("Task: attribution" if i % 2 else "Task: clean-up"))
-        world.general_open.append({**one, "_number": 60 + i})
+def held_change(number: int, owner: int, task: str) -> dict:
+    """An open change that claimed the clean-up or the attribution."""
+    claim = message(0, changelog.CLAIM, f"Working on the {task}.", 1, "2026-12-26")
+    return {**change([claim], 1, owner=owner, task=f"Task: {task}"), "_number": number,
+            "created": "2026-12-26 10:00:00.000000000"}
 
 
-@steps.step("I already have {n} {kind} changes open")
-def some_open(world, n, kind):
-    if not hasattr(world, "general_open"):
-        free_work(world)
-    world.general_open = [{**change([verdict(1, SENT_BACK)], 1, task=f"Task: {kind}"), "_number": 60 + i}
-                          for i in range(int(n))]
+@steps.step("another writer holds the {task}, in change {n}")
+def other_holds(world, task, n):
+    world.open.append(held_change(int(n), OTHER, task))
+    world.taken = set(world.taken) | {(task, changelog.SINGLE_ITEMS[task])}
+
+
+@steps.step("I hold {n} claims on directions and the claim on the {task}")
+def hold_with_general(world, n, task):
+    world.open += [claimed([], 1) for _ in range(int(n))] + [held_change(80, ME, task)]
+
+
+@steps.step("another writer's clean-up change {n}, made before clean-ups were claimed, is open")
+def old_clean_up(world, n):
+    world.open.append({**change([verdict(1, PASSED)], 1, owner=OTHER, task="Task: clean-up"), "_number": int(n)})
 
 
 @steps.step("my clean-up change and my attribution change were both sent back")
@@ -207,24 +211,25 @@ def picks_clean_up(world):
     assert world.picked is not None and world.picked["_number"] == 62, world.picked and world.picked["_number"]
 
 
-def general_ok(world):
-    return len(getattr(world, "general_open", [])) < int(changelog.settings(CONFIG)["general_per_writer"])
-
-
 def start_round(world, task_id):
-    """Run a round of new work up to choosing its task: Gerrit, git and the agent replaced."""
+    """Run a round of new work up to the agent starting: Gerrit, git and the agent replaced."""
     workspace = mock.MagicMock()
     workspace.reset.return_value = "rev"
     mine = [claimed([], 1) for _ in range(int(changelog.settings(CONFIG)["per_writer"]))] if world.full else []
-    lines = []
+    lines, world.claimed_task = [], None
+
+    def claim_task(cfg, env, reviewer_cfg, task_id, title, taken):
+        world.claimed_task = task_id
+        return mock.Mock()
     with mock.patch.object(main, "Workspace", return_value=workspace), \
             mock.patch.object(main, "directions_in", return_value=world.directions), \
             mock.patch.object(main, "questions_in", lambda ws, rev: world.questions), \
             mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
             mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
-            mock.patch.object(main, "open_changes", return_value=[*mine, *world.general_open]), \
+            mock.patch.object(main, "open_changes", return_value=[*mine, *world.open]), \
             mock.patch.object(main, "my_account", return_value=ME), \
             mock.patch.object(main, "arena_votes", return_value={}), \
+            mock.patch.object(main, "claim_task", side_effect=claim_task), \
             mock.patch.object(main, "resolve_task", side_effect=AssertionError("a task was started")), \
             mock.patch.object(main.agents, "backend", side_effect=AssertionError("the agent was started")), \
             mock.patch.object(main, "log", side_effect=lines.append):
@@ -249,22 +254,32 @@ def start_clean_up(world):
     start_round(world, "clean-up")
 
 
-@steps.step("it starts a clean-up")
-def starts_clean_up(world):
-    assert world.started == "the agent was started", (world.started, world.lines)
+@steps.step("the writer claims the clean-up, then starts the agent")
+def claims_clean_up(world):
+    assert world.claimed_task == "clean-up" and world.started == "the agent was started", \
+        (world.claimed_task, world.started, world.lines)
 
 
-@steps.step("it waits without starting a task, saying it has {n} open")
-def waits(world, n, what="clean-up or attribution"):
-    assert world.result == 1 and world.started is None, (world.result, world.started)
+def waits(world, words):
+    assert world.result == 1 and world.started is None and world.claimed_task is None, \
+        (world.result, world.started, world.claimed_task)
     said = "\n".join(world.lines)
-    assert f"You already have {n} {what} changes open" in said, said
-    assert "Waiting for one to merge or close" in said, said
+    assert all(w in said for w in words), said
 
 
-@steps.step("it waits without starting a task, saying it has {n} {kind} changes open")
-def waits_for(world, n, kind):
-    waits(world, n, kind)
+@steps.step("it waits without starting a task, saying nothing is free to claim")
+def waits_nothing_free(world):
+    waits(world, ["No goal, clean-up or attribution is free for you to claim", "waiting"])
+
+
+@steps.step("it waits without starting a task, saying it holds {n} claims")
+def waits_full(world, n):
+    waits(world, [f"You hold {n} claims, as many as a writer may at once"])
+
+
+@steps.step("it waits without starting a task, saying change {n} is doing the {task}")
+def waits_taken(world, n, task):
+    waits(world, [f"The {task} is being done by", f"in change {n}: one writer does it at a time", "Waiting."])
 
 
 @steps.step("no one is doing the version bump")
@@ -327,7 +342,7 @@ def choose(world):
             mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
             mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
             mock.patch.object(random, "choices", choices):
-        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, None, general_ok(world))
+        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full)
     world.choosable = set(seen)
 
 
@@ -355,8 +370,7 @@ def weighs(world):
             mock.patch.object(main, "papers_in", lambda ws, rev: world.papers), \
             mock.patch.object(main, "is_finished", lambda ws, rev, kind, i: (kind, i) in world.finished), \
             mock.patch.object(random, "choices", choices):
-        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, getattr(world, "votes", {}),
-                       general_ok(world))
+        main.pick_task(None, "rev", world.directions, TASKS, world.taken, world.full, getattr(world, "votes", {}))
     total = sum(seen.values())
     world.chances = {name: weight / total for name, weight in seen.items() if weight}
 
@@ -407,9 +421,14 @@ def no_question(world):
     assert "question" not in world.choosable and world.choosable, world.choosable
 
 
-@steps.step("it never chooses a clean-up or an attribution")
-def no_general(world):
-    assert not world.choosable & {"clean-up", "attribution"} and world.choosable, world.choosable
+@steps.step("it never chooses a clean-up")
+def no_clean_up(world):
+    assert "clean-up" not in world.choosable and world.choosable, world.choosable
+
+
+@steps.step("it chooses nothing")
+def chooses_nothing(world):
+    assert not world.choosable, world.choosable
 
 
 @steps.step("it never chooses a question, a direction or a paper")
