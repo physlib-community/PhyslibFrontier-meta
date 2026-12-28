@@ -35,7 +35,7 @@ export function isHousekeeping(change) {
 
 // A claim let go before anything was uploaded: it holds no work.
 export function isReleasedClaim(change) {
-  return change.status === "abandoned" && !change.events.some((event) => event.kind === "upload");
+  return change.status === "abandoned" && !change.uploaded;
 }
 
 // What a change is for, in a word or two: the kind of goal, the task, or the Arena's own change.

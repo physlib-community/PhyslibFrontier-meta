@@ -23,7 +23,8 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | `GET /api/questions`, `GET /api/questions/<id>` | anyone | approved questions, and one question with its evidence files |
 | `GET /api/directions` | anyone | approved directions |
 | `GET /api/reviewing` | anyone | the review handbooks with every page's text and GitHub links, the CI checks, the reviewers' instructions |
-| `GET /api/activity` | anyone | the last 30 days of changes (status, votes, log, claim, review progress) and submissions; a pending or rejected submission's title is shown only to maintainers and its author |
+| `GET /api/activity` | anyone | the last 30 days of changes (status, votes, claim, review progress, and the log of those still open) and submissions; a pending or rejected submission's title is shown only to maintainers and its author |
+| `GET /api/activity/<number>` | anyone | one of those changes' log |
 | `GET /api/papers`, `GET /api/papers/<id>` | anyone | papers with counts of their links, and one paper with every link |
 | `POST /api/submissions` | signed in | submit `{kind: "question" \| "direction", title, text}`, or `{kind: "paper", arxiv, text?}` |
 | `GET /api/submissions/mine` | signed in | your submissions and their status |

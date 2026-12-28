@@ -1,8 +1,8 @@
 """The Activity dashboard: what is happening to changes on the Core server.
 
 Reads the changes of the last DAYS days from the Core's REST API, as an
-anonymous visitor (everything shown is public on the Core anyway), at most
-once a minute. Each change gets a status, its three votes and its events,
+anonymous visitor (everything shown is public on the Core anyway): all of
+them once, then only those updated since. Each change gets a status, its three votes and its events,
 shaped for the page. Names come from the commits, which are public, so the
 Core's account visibility settings don't matter.
 
@@ -30,6 +30,8 @@ import urllib.request
 
 DAYS = 30
 CACHE_SECONDS = 20
+PAGE = 100
+OVERLAP_SECONDS = 600   # how far each read reaches back before the last one, so none is missed
 LABELS = (("Security-Check", "Security check"), ("Verified", "CI"), ("Code-Review", "Code review"))
 TASK_LINE = re.compile(r"^Task:\s*(\S+)\s*$", re.MULTILINE)
 # A question's line; changes from before questions were renamed name it with "Goal:".
@@ -217,6 +219,8 @@ def shape(change: dict, public_url: str, project: str, changelog=None, config: d
         "votes": votes,
         "created": gerrit_time(change["created"]),
         "updated": gerrit_time(change["updated"]),
+        # When it merged, or None. "updated" also moves when someone comments on it afterwards.
+        "merged": gerrit_time(change.get("submitted") or change["updated"]) if change.get("status") == "MERGED" else None,
         "events": events_of(change, changelog),
         "claim": claim,
         "progress": progress,
@@ -242,42 +246,88 @@ def person_needed(change: dict, changelog) -> str | None:
     return (" ".join(lines[:2]) or "The reviewer couldn't vote on it.")[:400]
 
 
+def listed(change: dict) -> dict:
+    """A change as the list of all of them has it. A finished one comes without its log, which is most of its
+    size: "events" is None, and the page asks for the log when someone opens it (Activity.log)."""
+    uploaded = any(event["kind"] == "upload" for event in change["events"])
+    finished = change["status"] in ("merged", "abandoned")
+    return {**change, "uploaded": uploaded, "events": None if finished else change["events"]}
+
+
 class Activity:
-    def __init__(self, public_url: str, api_url: str, project: str, clock=time.monotonic,
-                 reviewer_dir: Path | None = None):
+    def __init__(self, public_url: str, api_url: str, project: str, clock=time.time,
+                 reviewer_dir: Path | None = None, fetch=None):
         self.public_url = public_url.rstrip("/") + "/"
         self.api_url = api_url.rstrip("/") + "/"
         self.project = project
         self.clock = clock
+        self.fetch = fetch or self._fetch
         self._lock = threading.Lock()
-        self._fetched_at: float | None = None
+        self._tried_at: float | None = None   # the last read, whether or not it worked
+        self._read_at: float | None = None    # the last read that worked
+        self._open: dict[int, dict] = {}      # open changes as the Core gives them: how they stand depends on the time
+        self._finished: dict[int, dict] = {}  # merged and abandoned ones, shaped for the page
         self._changes: list[dict] = []
         self.error: str | None = None
         self.changelog, self.config = load_changelog(reviewer_dir)
 
     def changes(self) -> list[dict]:
+        """The changes updated in the last DAYS days, the latest first."""
         with self._lock:
-            if self._fetched_at is None or self.clock() - self._fetched_at > CACHE_SECONDS:
+            now = self.clock()
+            if self._tried_at is None or now - self._tried_at > CACHE_SECONDS:
                 try:
-                    self._changes = self._fetch()
+                    self._read(now)
                     self.error = None
                 except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
                     self.error = f"Couldn't read the changes from the Core server ({error})."
-                self._fetched_at = self.clock()
+                self._tried_at = self.clock()
             return self._changes
 
-    def refresh(self) -> None:
-        """Read the changes afresh on the next request (after the Arena changed one)."""
-        with self._lock:
-            self._fetched_at = None
+    def log(self, number: int) -> list[dict] | None:
+        """One change's events, or None if it isn't among the changes."""
+        return next((change["events"] for change in self.changes() if change["number"] == number), None)
 
-    def _fetch(self) -> list[dict]:
-        params = [("q", f"project:{self.project} -age:{DAYS}d"), ("n", "100"), ("o", "LABELS"),
-                  ("o", "MESSAGES"), ("o", "CURRENT_REVISION"), ("o", "CURRENT_COMMIT"),
-                  ("o", "DETAILED_ACCOUNTS")]   # messages' authors' usernames, for changelog.trusted
-        url = self.api_url + "changes/?" + urllib.parse.urlencode(params)
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as response:
-            body = response.read(20_000_000).decode().removeprefix(")]}'")
-        now = time.time()
-        return [shape(change, self.public_url, self.project, self.changelog, self.config, now)
-                for change in json.loads(body)]
+    def refresh(self) -> None:
+        """Read what changed on the next request (after the Arena changed something)."""
+        with self._lock:
+            self._tried_at = None
+
+    def _read(self, now: float) -> None:
+        """Every change of the last DAYS days the first time, then only those updated since the last read."""
+        age = f"{DAYS}d" if self._read_at is None else f"{int(now - self._read_at) + OVERLAP_SECONDS}s"
+        still_open, finished = dict(self._open), dict(self._finished)
+        for change in self.fetch(f"project:{self.project} -age:{age}"):
+            number = change["_number"]
+            still_open.pop(number, None)
+            finished.pop(number, None)
+            if change.get("status") in ("MERGED", "ABANDONED"):
+                finished[number] = self._shape(change, now)
+            else:
+                still_open[number] = change
+        oldest = now - DAYS * 86_400
+        still_open = {n: c for n, c in still_open.items() if gerrit_time(c["updated"]) >= oldest}
+        finished = {n: c for n, c in finished.items() if c["updated"] >= oldest}
+        changes = [*(self._shape(change, now) for change in still_open.values()), *finished.values()]
+        self._changes = sorted(changes, key=lambda change: -change["updated"])
+        self._open, self._finished, self._read_at = still_open, finished, now
+
+    def _shape(self, change: dict, now: float) -> dict:
+        return shape(change, self.public_url, self.project, self.changelog, self.config, now)
+
+    def _fetch(self, query: str) -> list[dict]:
+        """Every change the query finds, a page at a time."""
+        found: dict[int, dict] = {}
+        start = 0
+        while True:
+            params = [("q", query), ("n", str(PAGE)), ("S", str(start)), ("o", "LABELS"),
+                      ("o", "MESSAGES"), ("o", "CURRENT_REVISION"), ("o", "CURRENT_COMMIT"),
+                      ("o", "DETAILED_ACCOUNTS")]   # messages' authors' usernames, for changelog.trusted
+            url = self.api_url + "changes/?" + urllib.parse.urlencode(params)
+            with urllib.request.urlopen(urllib.request.Request(url), timeout=60) as response:
+                page = json.loads(response.read(50_000_000).decode().removeprefix(")]}'"))
+            for change in page:   # one updated while reading can move the rest along, onto two pages
+                found.setdefault(change["_number"], change)
+            start += len(page)
+            if not page or not page[-1].get("_more_changes"):
+                return list(found.values())

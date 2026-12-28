@@ -6,7 +6,7 @@ import { choose, searchWork, sortWork, writersAtWork } from "./board.js";
 const NOW = Math.floor(Date.now() / 1000);
 const change = (number, status, extra = {}) => ({
   number, status, subject: `Change ${number}`, task: "question", url: "u", author: "Ada", updated: NOW - number, created: NOW - 100,
-  events: [{ kind: "upload", at: NOW, text: "" }], ...extra,
+  merged: status === "merged" ? NOW - number : null, uploaded: true, events: [{ kind: "upload", at: NOW, text: "" }], ...extra,
 });
 const question = (id, extra = {}) => ({ id, title: `Question ${id}`, text: `# ${id}\n\nText`, status: "ongoing", evidence: {}, ...extra });
 
@@ -16,7 +16,7 @@ const data = {
   activity: {
     changes: [
       change(1, "working", { claim: { kind: "goal", item: "held" } }), change(2, "in_review", { question: "gone" }),
-      change(3, "merged", { task: "bump" }), change(4, "merged", { task: "bump", updated: NOW - 20 * 86400 }),
+      change(3, "merged", { task: "bump" }), change(4, "merged", { task: "bump", merged: NOW - 20 * 86400 }),
       change(5, "in_review", { task: "add-question", subject: "Add question: New" }),
     ],
     submissions: [{ id: "s", kind: "paper", author: "bo", status: "pending", title: null, created_at: NOW }],
