@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../../lib/api.js";
 import { useArena } from "../../lib/arena.jsx";
 import { eventIcon } from "../../lib/changes.js";
+import { useLoad } from "../../lib/useLoad.js";
 import Icon from "../../ui/Icon.jsx";
 import { ExternalLink } from "../../ui/links.jsx";
 import When from "../../ui/When.jsx";
@@ -90,6 +91,15 @@ function LogEntry({ event }) {
   );
 }
 
+const Log = ({ events }) => <ol className="activity-feed">{events.map((event, index) => <LogEntry key={index} event={event} />)}</ol>;
+
+// A finished change's log, asked for when it is opened: the list of changes leaves it out.
+function FinishedLog({ number }) {
+  const { data, failed } = useLoad(`log-${number}`, () => api(`/api/activity/${number}`));
+  if (data) return <Log events={data.events} />;
+  return <p className="muted">{failed ? "The log couldn't be loaded." : "Loading…"}</p>;
+}
+
 export function ChangeLog({ change }) {
-  return <ol className="activity-feed">{change.events.map((event, index) => <LogEntry key={index} event={event} />)}</ol>;
+  return change.events ? <Log events={change.events} /> : <FinishedLog number={change.number} />;
 }

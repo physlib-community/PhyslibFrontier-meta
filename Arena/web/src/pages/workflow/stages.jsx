@@ -23,7 +23,7 @@ const waitingColumns = (votes, onVoted) => [
   { head: "Goal", name: "main", cell: (row) => <Title href={row.href} external={row.external} title={row.title}>{row.detail}</Title> },
   { head: "Type", name: "type", cell: (row) => row.tag },
   { head: "Merged in 30 days", name: "merged", cell: ({ merged }) => (merged.length
-    ? <>{merged.length}<span className="phone-only"> merged</span> · <When at={merged[0].updated} /></> : <span className="cell-none">None</span>) },
+    ? <>{merged.length}<span className="phone-only"> merged</span> · <When at={merged[0].merged} /></> : <span className="cell-none">None</span>) },
   { head: "Votes", name: "votes", cell: (row) => row.item && <VoteControl item={row.item} title={row.title} votes={votes} onVoted={onVoted} /> },
   { head: "Work on this", name: "action", hidden: true, cell: (row, state) => row.command && <WorkButton row={row} {...state} /> },
 ];
@@ -70,12 +70,11 @@ const log = (change) => <ChangeLog change={change} />;
 const Status = ({ children }) => <span className="stage-status">{children}</span>;
 
 export function Working({ work, query }) {
-  const uploaded = (change) => change.events.some((event) => event.kind === "upload");
   const revising = (change) => change.status === "sent_back";
   const columns = [
     // Once something is uploaded, the change has code to look at on the Core.
     ...changeColumns(work?.titles, (change, titled) => (
-      <>{titled && uploaded(change) && <ChangeLink change={change} />}{revising(change) && ` ${sentBackReason(change)}`}</>)),
+      <>{titled && change.uploaded && <ChangeLink change={change} />}{revising(change) && ` ${sentBackReason(change)}`}</>)),
     { head: "Now", name: "now", cell: (change) => <Status>{revising(change) ? "Revising after review" : "Writing"}</Status> },
     { head: "For", name: "time", cell: (change) => duration(revising(change) ? change.updated : change.created) },
     LOG,
@@ -114,7 +113,7 @@ export function Merged({ work, query }) {
     { head: "Change", name: "main", cell: (change) => <ChangeLink change={change} className="stage-title" /> },
     { head: "Goal", name: "goal", cell: goalOf },
     { head: "Writer", name: "writer", cell: (change) => change.author || "someone" },
-    { head: "Merged", name: "time", cell: (change) => <When at={change.updated} /> },
+    { head: "Merged", name: "time", cell: (change) => <When at={change.merged} /> },
     LOG,
   ];
   return (

@@ -119,10 +119,11 @@ test("the workflow's stages, a page at a time", async ({ page }) => {
   const now = Date.now() / 1000;
   const changes = Array.from({ length: 25 }, (_, index) => ({
     number: 100 + index, subject: `Change ${index}`, url: "https://core.test/c", status: "merged", task: "bump", author: "Ada",
-    created: now - index * 60, updated: now - index * 60, events: [{ at: now, kind: "merged", text: "Merged by the reviewer" }],
+    created: now - index * 60, updated: now - index * 60, merged: now - index * 60, uploaded: true, events: null,
   }));
   await open(page, "workflow");
   await page.route("**/api/activity", (route) => route.fulfill({ json: { changes, submissions: [] } }));
+  await page.route("**/api/activity/*", (route) => route.fulfill({ json: { events: [{ at: now, kind: "merged", text: "Merged by the reviewer" }] } }));
   await page.reload();
   await expect(page.getByRole("link", { name: "Why does ice float?" })).toBeVisible();
   await page.getByRole("button", { name: /Merged this week/ }).click();

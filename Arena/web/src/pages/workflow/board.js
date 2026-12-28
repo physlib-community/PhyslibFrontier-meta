@@ -5,6 +5,7 @@ import { DAY, ago, now, plural } from "../../lib/format.js";
 import { KIND_WORDS, creditFacts, paperByline, parts } from "../../lib/goals.js";
 
 const newestFirst = (a, b) => b.updated - a.updated;
+const lastMergedFirst = (a, b) => b.merged - a.merged;
 const NOT_STARTED = "Not started yet";
 
 // A goal nobody has touched, added in the last 30 days, hasn't started; the rest are ongoing.
@@ -39,7 +40,7 @@ export function goalsWithWork(data) {
       status: goalStatus(goal, changes),
       live: changes.find((change) => LIVE.has(change.status)),
       text: goal.text,
-      merged: changes.filter((change) => change.status === "merged").sort(newestFirst),
+      merged: changes.filter((change) => change.status === "merged").sort(lastMergedFirst),
       latest: Math.max(0, ...changes.map((change) => change.updated)),
       search: [goal.entry.title, goal.byline, goal.text, ...changes.map((change) => `${change.subject} ${change.author || ""}`)].join(" ").toLowerCase(),
     };
@@ -101,14 +102,14 @@ function waitingRows(goals, votes, merged, activity, maintainer) {
 export function sortWork(data, maintainer) {
   const goals = goalsWithWork(data);
   const work = data.activity.changes.filter((change) => !isHousekeeping(change)).sort(newestFirst);
-  const merged = work.filter((change) => change.status === "merged");
+  const merged = work.filter((change) => change.status === "merged").sort(lastMergedFirst);
   return {
     titles: Object.fromEntries(goals.map((goal) => [goal.item, goal.title])),
     waiting: waitingRows(goals, data.votes.votes, merged, data.activity, maintainer),
     working: work.filter((change) => change.status === "working" || change.status === "sent_back"),
     review: work.filter((change) => change.status === "in_review" || change.status === "approved"),
-    merged: merged.filter((change) => change.updated > now() - 7 * DAY),
-    lastMerged: merged[0]?.updated,
+    merged: merged.filter((change) => change.merged > now() - 7 * DAY),
+    lastMerged: merged[0]?.merged,
     finished: goals.filter((goal) => goal.status === "Finished").map((goal) => ({ ...goalRow(goal), votes: data.votes.votes[goal.item] || 0 })),
   };
 }

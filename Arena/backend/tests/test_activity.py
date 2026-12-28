@@ -3,12 +3,15 @@
 Run from the repository root: python3 -m unittest discover -s Arena/backend/tests
 """
 
+import io
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from activity import events_of, shape  # noqa: E402
+from activity import Activity, events_of, gerrit_time, listed, shape  # noqa: E402
 
 
 def review(text: str) -> dict:
@@ -50,6 +53,72 @@ class WhatAChangeIsForTest(unittest.TestCase):
         self.assertEqual((shown["task"], shown["question"], shown["kind"]), ("question", "q1", "Question"))
         shown = shape(change("Add\n\nTask: add-goal\nGoal: q1\n"), "https://core/", "p")
         self.assertEqual(shown["kind"], "New question")
+
+
+NOW = gerrit_time("2026-12-28 12:00:00.000000000")
+
+
+def at(number: int, status: str = "MERGED", updated: str = "2026-12-28 10:00:00.000000000", **extra) -> dict:
+    return {**change("Task: clean-up"), "_number": number, "status": status, "updated": updated, **extra}
+
+
+class ReadingTest(unittest.TestCase):
+    def activity(self, *answers):
+        self.queries, self.now, left = [], [NOW], list(answers)
+
+        def fetch(query):
+            self.queries.append(query)
+            answer = left.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return Activity("https://core/", "https://core/", "p", clock=lambda: self.now[0], fetch=fetch)
+
+    def test_reads_only_what_changed_after_the_first_time(self):
+        activity = self.activity([at(1), at(2, "NEW")], [at(2, updated="2026-12-28 12:00:30.000000000"), at(3, "NEW")])
+        self.assertEqual({c["number"]: c["status"] for c in activity.changes()}, {1: "merged", 2: "in_review"})
+        self.now[0] += 60
+        self.assertEqual({c["number"]: c["status"] for c in activity.changes()}, {1: "merged", 2: "merged", 3: "in_review"})
+        self.assertEqual(activity.changes()[0]["number"], 2)   # the latest first
+        self.assertEqual(self.queries, ["project:p -age:30d", "project:p -age:660s"])
+
+    def test_a_failed_read_keeps_what_was_read_and_is_made_up_for(self):
+        activity = self.activity([at(1)], OSError("down"), [at(2)])
+        activity.changes()
+        self.now[0] += 60
+        self.assertEqual(len(activity.changes()), 1)
+        self.assertIn("down", activity.error)
+        self.now[0] += 60
+        self.assertEqual(len(activity.changes()), 2)
+        self.assertEqual((activity.error, self.queries[-1]), (None, "project:p -age:720s"))
+
+    def test_changes_leave_after_30_days(self):
+        activity = self.activity([at(1), at(2, "NEW")], [])
+        activity.changes()
+        self.now[0] += 31 * 86_400
+        self.assertEqual(activity.changes(), [])
+
+    def test_every_page_is_read(self):
+        pages = [[at(1), at(2, _more_changes=True)], [at(2), at(3)]]   # 2 moved along onto the next page
+        activity = Activity("https://core/", "https://core/", "p")
+        bodies = [io.BytesIO((")]}'\n" + json.dumps(page)).encode()) for page in pages]
+        with mock.patch("activity.urllib.request.urlopen", side_effect=bodies) as opened:
+            self.assertEqual([c["_number"] for c in activity._fetch("q")], [1, 2, 3])
+        self.assertIn("S=2", opened.call_args.args[0].full_url)
+
+    def test_when_it_merged_isnt_when_it_was_last_commented_on(self):
+        shown = shape(at(1, submitted="2026-12-20 10:00:00.000000000"), "https://core/", "p")
+        self.assertEqual(shown["merged"], gerrit_time("2026-12-20 10:00:00.000000000"))
+        self.assertIsNone(shape(at(1, "NEW"), "https://core/", "p")["merged"])
+
+    def test_a_finished_changes_log_is_asked_for_by_itself(self):
+        upload = [{"date": "2026-12-28 09:00:00.000000000", "message": "Uploaded patch set 1.", "_revision_number": 1}]
+        activity = self.activity([at(1, messages=upload), at(2, "NEW", messages=upload), at(3, "ABANDONED")])
+        shown = {c["number"]: listed(c) for c in activity.changes()}
+        self.assertEqual([shown[n]["uploaded"] for n in (1, 2, 3)], [True, True, False])
+        self.assertEqual((shown[1]["events"], len(shown[2]["events"])), (None, 1))
+        self.assertEqual([e["text"] for e in activity.log(1)], ["Uploaded"])
+        self.assertIsNone(activity.log(99))
 
 
 if __name__ == "__main__":

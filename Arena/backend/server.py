@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import arxiv
-from activity import Activity
+from activity import Activity, listed
 from leaderboard import Leaderboard
 from reviewing import Reviewing
 from behaviour import Behaviour
@@ -327,9 +327,15 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
             if path == "/api/activity":
                 viewer = user.login if user else None
                 return self.json(HTTPStatus.OK, {
-                    "changes": activity.changes(), "error": activity.error,
+                    "changes": [listed(change) for change in activity.changes()], "error": activity.error,
                     "submissions": [submission_activity(s, viewer, maintainer) for s in submissions.recent()],
                     "days": 30})
+            match = re.fullmatch(r"/api/activity/(\d{1,9})", path)
+            if match:
+                events = activity.log(int(match[1]))
+                if events is None:
+                    return self.json(HTTPStatus.NOT_FOUND, {"error": "That change isn't among the last 30 days' changes."})
+                return self.json(HTTPStatus.OK, {"events": events})
             if path == "/api/leaderboard":
                 return self.json(HTTPStatus.OK, leaderboard.info())
             if path == "/api/papers":
