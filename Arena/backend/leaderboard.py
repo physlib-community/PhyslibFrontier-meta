@@ -4,7 +4,7 @@ Read from the Core's REST API as an anonymous visitor, like the Activity log (ac
 is public there anyway.
 
 - Writing: a merged change counts for its owner on the Core (Gerrit usernames are GitHub logins), on the day it
-  merged. The Arena's own account and the reviewer servers' accounts aren't people, so they don't count.
+  merged. The Arena's own account, the reviewer servers' and setup's `admin` aren't people, so they don't count.
 - Reviewing: a review that voted counts for whoever its last line credits: the trusted reviewer who did the AI
   checks on their own computer ("on the computer of trusted reviewer @bob"), or each named owner of the reviewer
   keys it used ("on a key from @alice"). A key whose owner chose not to be named credits no one. Only the reviewer
@@ -104,7 +104,7 @@ class Leaderboard:
         self.api_url = api_url.rstrip("/") + "/"
         self.project = project
         self.changelog = changelog
-        self.not_people = not_people   # the logins that aren't people: the Arena's and the reviewer servers'
+        self.not_people = not_people   # the logins that aren't people: setup's, the Arena's and the reviewer servers'
         self.clock = clock
         self.fetch = fetch or self._fetch
         self._lock = threading.Lock()
