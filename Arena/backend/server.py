@@ -49,14 +49,19 @@ LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 ARENA_TASK = re.compile(r"^(?:add|edit|remove)-|-to-")
 
 
+# Gerrit's built-in account, which setup uses (Core/setup/configure.py).
+SETUP_ACCOUNT = "admin"
+
+
 def people_list(sign_ins: dict, proposals: dict, voting: dict, keys: dict, changes: list[dict], maintainers: set[str],
-                arena_account: str | None, trusted: dict | None = None) -> list[dict]:
+                not_people: set[str], trusted: dict | None = None) -> list[dict]:
     """Everyone the Arena knows of, for the maintainers: who has signed in, made a proposal, voted, commented or
     added a reviewer key here, and who owns a change on the Core server in the activity feed's 30 days (a writer:
     Gerrit usernames are GitHub logins), with their roles and how much of each they have done. Logins match
-    whatever their case; the Arena's own Gerrit account isn't a person. A role is Maintainer or User for someone
+    whatever their case; `not_people` are the Core's accounts that aren't anyone's. A role is Maintainer or User for someone
     who has signed in (a maintainer always counts as one), then Writer and Reviewer key for what they do."""
     found: dict[str, dict] = {}
+    not_people = {login.lower() for login in not_people}
 
     def person(login: str) -> dict:
         key = login.lower()
@@ -80,7 +85,7 @@ def people_list(sign_ins: dict, proposals: dict, voting: dict, keys: dict, chang
         entry["computers_online"] = about.get("computers_online", 0)
     for change in changes:
         owner = change.get("owner")
-        if owner and owner.lower() != (arena_account or "").lower():
+        if owner and owner.lower() not in not_people:
             person(owner)["changes"] += 1
     lowered = {login.lower() for login in maintainers}
     for entry in found.values():
@@ -151,9 +156,12 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
     static_files["/"] = frontend / "index.html"
     activity = Activity(core.public_url, core.api_url, core.project, reviewer_dir=reviewer_dir)
     arena_account = core.user or ((activity.config or {}).get("arena") or {}).get("account")
-    # The Arena's own account and the reviewer servers' write no changes of their own: they aren't on the board.
-    leaderboard = Leaderboard(core.api_url, core.project, activity.changelog, lambda: {
-        arena_account, *(((activity.config or {}).get("gerrit") or {}).get("reviewer_accounts") or [])})
+    # The Core's accounts that aren't anyone's: setup's, the Arena's own and the reviewer servers'. They aren't
+    # writers, so they are neither on the board nor among the people.
+    not_people = {login for login in (
+        SETUP_ACCOUNT, arena_account,
+        *(((activity.config or {}).get("gerrit") or {}).get("reviewer_accounts") or [])) if login}
+    leaderboard = Leaderboard(core.api_url, core.project, activity.changelog, lambda: not_people)
     reviewing = Reviewing(reviewer_dir, data_dir)
     # The behaviour files sit next to the Reviewer folder in the checkout (and in the container).
     behaviour = Behaviour(behaviour_dir or (reviewer_dir.parent / "Behaviour" if reviewer_dir else None))
@@ -187,7 +195,7 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
     def people() -> list[dict]:
         return people_list(auth.last_sign_ins() if auth else {}, submissions.counts_by_author(),
                            votes.activity_by_person(), reviewer_keys.counts_by_owner(), activity.changes(),
-                           maintainers, arena_account,
+                           maintainers, not_people,
                            review_desk.trusted())
 
     def waiting(maintainer: bool) -> dict | None:

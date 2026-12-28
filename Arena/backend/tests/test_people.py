@@ -21,8 +21,9 @@ class People(unittest.TestCase):
             proposals={"bob": {"proposals": 3, "approved": 1}},
             voting={"alice": {"votes": 4, "comments": 2}},
             keys={"carol": 1},
-            changes=[{"owner": "carol"}, {"owner": "carol"}, {"owner": "physlib-arena"}, {"owner": None}],
-            maintainers={"alice"}, arena_account="physlib-arena")
+            changes=[{"owner": "carol"}, {"owner": "carol"}, {"owner": "physlib-arena"}, {"owner": "Admin"},
+                     {"owner": None}],
+            maintainers={"alice"}, not_people={"physlib-arena", server.SETUP_ACCOUNT})
         by = {p["login"].lower(): p for p in listed}
         self.assertEqual(listed[0]["login"], "Alice")   # maintainers first; logins match whatever their case
         self.assertEqual(by["alice"]["roles"], ["Maintainer"])
@@ -31,7 +32,8 @@ class People(unittest.TestCase):
         self.assertEqual((by["bob"]["proposals"], by["bob"]["approved"]), (3, 1))
         self.assertEqual(by["carol"]["roles"], ["Writer", "Reviewer key"])   # never signed in, but writes
         self.assertEqual(by["carol"]["changes"], 2)
-        self.assertNotIn("physlib-arena", by)   # the Arena's own account isn't a person
+        self.assertNotIn("physlib-arena", by)   # the Arena's own account isn't a person, nor is setup's
+        self.assertNotIn("admin", by)
 
     def test_the_stores_count_by_person(self):
         folder = Path(tempfile.mkdtemp())
