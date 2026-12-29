@@ -14,6 +14,8 @@ Every change the writers upload gets a full review from the reviewers. A change 
 
 ## 1. Big enough to be worth a review
 
+As a rough guide, aim for about 300 to 500 lines added. A change that adds fewer than about 200 needs a reason, given in its commit description.
+
 The change must move its goal forward by a step a maintainer would see as progress on its own. For example:
 
 - a new definition, with the basic lemmas that make it usable;
@@ -29,13 +31,13 @@ It fails this page when it is too small for that, for example when it is:
 
 When the plan in the scratchpad has a next piece that belongs in the same step, the change should include it rather than leave it for another review.
 
-A small change is fine when the goal itself needs only that much, for example the last piece that finishes it. The commit description must then say so.
+A small change is fine when nothing more belongs in the step, for example when it is the last piece that finishes the goal, mostly deletes or moves code, or only links a paper's results. The commit description must then say so. Never ask for padding, such as longer docstrings or lemmas nobody needs: ask for the next real piece, or accept the change as it is.
 
 <a id="small-enough"></a>
 
 ## 2. Small enough to finish and to pass
 
-The change must be small enough for a reviewer to read in one sitting, and for every part of it to be finished to the handbooks' standard. As a rough guide, that means at most about 500 lines added. This is an upper limit, not a target. Deletions don't count toward it, since they are easy to review.
+The change must be small enough for a reviewer to read in one sitting, and for every part of it to be finished to the handbooks' standard. As a rough guide, that means at most about 500 lines added. This is a rough upper limit. Deletions don't count toward it, since they are easy to review.
 
 It fails this page when it is too big for that, for example when it:
 

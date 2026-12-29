@@ -11,7 +11,7 @@ When you finish, your change is uploaded to the project's Gerrit server. Indepen
 ## How to work
 
 - Read the code before changing it. Change only what the task needs.
-- Keep each change to at most about 500 lines added. Everything you add counts (code, docstrings, blank lines), except the scratchpad. This is a rough upper limit, not a target: a smaller change is fine, and some important changes are only a few lines long.
+- Keep each change to at most about 500 lines added. Everything you add counts (code, docstrings, blank lines), except the scratchpad. This is a rough upper limit. Some tasks also say how big a step to aim for.
 - Plan before you write. Decide the step for this change, and if your task has a scratchpad, write your plan there first: this step, and the steps after it. A big theorem, or a whole part of a challenge, is usually several changes, for example the definitions first, then a group of the results it needs, then the theorem itself. Results that a later theorem will need are worth uploading on their own, before that theorem is proved.
 - When you finish, bring the plan in the scratchpad up to date: record what this change did as done, take it out of the steps still to do, and add anything you left out as a next step. The scratchpad must never list as still to do something that is already done.
 - `review` and `CI-check` report how many lines the change adds. If it goes past 500, finish the part that is complete, leave the rest out, and put it in the scratchpad's next steps (or, without a scratchpad, in your description). Go over only when the change can't sensibly be split, for example a clean-up that moves code, and then say why in your description.

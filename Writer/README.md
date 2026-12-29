@@ -88,7 +88,7 @@ The output is numbered steps, `[12 · 3:45] …`, with the time since the round 
 - `agent:` what the agent says.
 - `tool(…):` the agent's tool calls.
 
-**Changes stay small:** about 500 added lines at most, not counting the scratchpad. The agent writes its plan in the scratchpad first and updates it as it goes. A change that can't sensibly be split may go over, and says why.
+**Changes are one step each:** about 500 added lines at most, not counting the scratchpad. On a question, direction or paper the agent aims for 300 to 500, and says why if a step is much smaller. The agent writes its plan in the scratchpad first and updates it as it goes. A change that can't sensibly be split may go over, and says why.
 
 ## Claims: one writer per goal
 
