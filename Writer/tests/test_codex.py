@@ -172,7 +172,7 @@ class CodexTests(unittest.TestCase):
             if schema == local_review.ai.SECURITY_SCHEMA:
                 return '{"decision":"pass","reason":"ok"}'
             if schema == local_review.ai.PAGE_SCHEMA:
-                return '{"applies":true,"score":4,"points":[{"path":"a","line":1,"point":"fix"}]}'
+                return '{"applies":true,"score":4,"points":[{"path":"a","line":1,"rule":"§1","point":"fix"}]}'
             return '{"points":[{"number":1,"fixed":true,"note":"fixed"}]}'
         with patch.object(codex_cli, "_exec", answer):
             full = reviewer.run("diff")

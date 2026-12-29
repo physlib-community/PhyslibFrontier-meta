@@ -27,7 +27,8 @@ except ImportError:
     PACKAGES = False
 
 CFG = tomllib.loads((ROOT / "Reviewer" / "reviewer.toml").read_text()) if PACKAGES else {}
-PAGE = {"applies": True, "score": 4, "points": [{"path": "A.lean", "line": 3, "point": "Name it better."}]}
+PAGE = {"applies": True, "score": 4, "points": [{"path": "A.lean", "line": 3, "rule": '§2 "Use clear names."',
+                                                 "point": "Name it better."}]}
 
 
 class Response(io.BytesIO):
@@ -79,7 +80,9 @@ class OpenAIReviews(unittest.TestCase):
     def test_a_page_is_asked_with_the_same_schema_and_effort(self):
         self.replies = [answer(json.dumps(PAGE))]
         result = self.reviewer.review_page("Review it.", "Code", "Names", "Use good names.", "<change>diff</change>")
-        self.assertEqual(result, PAGE)
+        # The rule it quotes is part of the point's text from here on.
+        self.assertEqual(result, {"applies": True, "score": 4, "points": [
+            {"path": "A.lean", "line": 3, "point": 'Name it better. (Rule: §2 "Use clear names.")'}]})
         url, authorization, body = self.sent[0]
         self.assertEqual(url, "https://api.openai.com/v1/responses")
         self.assertEqual(authorization, "Bearer sk-proj-test-key-not-real")
@@ -92,6 +95,20 @@ class OpenAIReviews(unittest.TestCase):
         # The change first, then the page: the same order as on Anthropic, so the change's prefix is shared.
         self.assertEqual([part["text"] for part in body["input"][0]["content"]][0], "<change>diff</change>")
         self.assertIn('<handbook_page handbook="Code" name="Names">', body["input"][0]["content"][1]["text"])
+
+    def test_a_point_that_quotes_no_rule_is_asked_for_again(self):
+        unquoted = {**PAGE, "points": [{**PAGE["points"][0], "rule": " "}]}
+        empty = {**PAGE, "points": []}
+
+        def ask(*replies):
+            self.replies, self.sent[:] = [answer(json.dumps(reply)) for reply in replies], []
+            points = self.reviewer.review_page("Review it.", "Code", "Names", "Use good names.", "<change/>")["points"]
+            return points[0]["point"], len(self.sent)
+
+        self.assertEqual(ask(unquoted, PAGE), ('Name it better. (Rule: §2 "Use clear names.")', 2))
+        # Never lost for want of a quote: the author still hears what to change.
+        self.assertEqual(ask(unquoted, unquoted), ("Name it better.", 2))
+        self.assertEqual(ask(unquoted, empty), ("Name it better.", 2))
 
     def test_the_security_check(self):
         self.replies = [answer('{"decision": "pass", "reason": "fine"}')]
