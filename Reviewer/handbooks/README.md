@@ -17,6 +17,7 @@ Each handbook is the `.md` files in its folder, apart from `README.md`. To add a
 
 | Page in `Code/` | Why |
 | --- | --- |
+| [`Basic.md`](Code/Basic.md) | Replaces Physlib's: a copy without its section on author lists, which asks for a person to contact. Changes to Physlib's page have to be copied over by hand |
 | [`CopyrightAndAuthors.md`](Code/CopyrightAndAuthors.md) | Replaces Physlib's: copyright and authors are always "Physlib Frontier Contributors" |
 | [`Task.md`](Code/Task.md) | Added: the change names a task, makes real progress on it, and changes only what the task needs |
 | [`Location.md`](Code/Location.md) | Added: each file goes where Physlib would put it, with `PhyslibFrontier/` in place of `Physlib/`; nothing directly in `PhyslibFrontier/` |
