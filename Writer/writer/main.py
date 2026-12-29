@@ -232,6 +232,8 @@ def papers_in(workspace: Workspace, rev: str) -> dict[str, tuple[str, str | None
 # ------------------------------------------------------------ revising changes after review
 
 TASK_LINE = re.compile(r"^Task:\s*(\S+)\s*$", re.MULTILINE)
+# The lines the writer adds to every commit message itself (`commit_message`), when the agent writes them too.
+ADDED_LINE = re.compile(r"^(?:Task|Question|Direction|Paper|Change-Id):[ \t]*\S+[ \t]*$\n?", re.MULTILINE)
 OTHERS_IDLE_DAYS = 3     # someone else's change is revised only after this long without activity
 # (A claimed change for a question, direction or paper follows the claim rules instead: Reviewer/app/changelog.py.)
 reviewer_cfg_cache: dict = {}
@@ -896,6 +898,12 @@ def vote_weight(votes: dict[str, int], kind: str, item_id: str) -> int:
     return 1 + min(max(votes.get(f"{kind}/{item_id}", 0), 0), 100)
 
 
+def without_added_lines(description: str) -> str:
+    """The agent's description without a `Task:`, `Direction:` (and so on) line of its own: the writer adds those,
+    and the reviewers' Task page wants exactly one."""
+    return re.sub(r"\n{3,}", "\n\n", ADDED_LINE.sub("", description)).strip()
+
+
 def task_of(change: dict) -> str | None:
     """The task a change is for, from the last `Task:` line of its current commit message."""
     revision = (change.get("revisions") or {}).get(change.get("current_revision") or "") or {}
@@ -1483,7 +1491,7 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
                            scratchpad)
 
     def commit_message(title: str, description: str) -> str:
-        message = f"{title}\n\n{description}\n\nTask: {task_id}"
+        message = f"{title}\n\n{without_added_lines(description)}\n\nTask: {task_id}"
         if question:
             message += f"\nQuestion: {question[0]}"
         if direction:
