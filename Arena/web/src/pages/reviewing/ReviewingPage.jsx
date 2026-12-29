@@ -10,9 +10,9 @@ const STEPS = [
   { name: "Vote and merge", text: "Three +1 votes, or back with what to fix." },
 ];
 const SCORES = [
-  ["5", "Follows every rule on the page that applies. The only score that lets a change merge."],
-  ["4", "One or two small departures from the page, quick to fix."],
-  ["3", "Several departures, or one that matters."],
+  ["5", "Follows every rule on the page that applies, up to matters of taste. The only score that lets a change merge."],
+  ["4", "Breaks one or two rules in small ways, quick to fix."],
+  ["3", "Breaks several rules, or one that matters."],
   ["2", "Goes against the page in a way that needs real rework."],
   ["1", "Ignores the page, or what it claims is wrong."],
   ["n/a", "Nothing on the page applies to the change. Counts as a 5."],

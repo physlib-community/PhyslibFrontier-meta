@@ -27,9 +27,9 @@ Each page's reviewer answers whether the page applies to the change, a score, an
 
 | Score | Means |
 | --- | --- |
-| 5 | Follows every rule on the page that applies. The only score that lets a change merge. |
-| 4 | One or two small departures, quick to fix |
-| 3 | Several departures, or one that matters |
+| 5 | Follows every rule on the page that applies, up to matters of taste. The only score that lets a change merge. |
+| 4 | Breaks one or two rules in small ways, quick to fix |
+| 3 | Breaks several rules, or one that matters |
 | 2 | Needs real rework to follow the page |
 | 1 | Ignores the page, or what it claims is wrong |
 | n/a | Nothing on the page applies to the change; counts as a 5 |

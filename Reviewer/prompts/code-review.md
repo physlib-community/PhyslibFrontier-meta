@@ -2,10 +2,10 @@
 
 <!-- Every page's reviewer gets these instructions, before the change and
 its one handbook page. Keep them to how to judge; the rules themselves
-belong in the handbook pages. The scale (5 = follows every rule on the
-page) is fixed in Reviewer/app/ai.py, since only a 5 lets a change merge. -->
+belong in the handbook pages. The scale is fixed in Reviewer/app/ai.py.
+The reviewer reads this note too: don't say what a score leads to. -->
 
-Review the change as an experienced Physlib maintainer would, strictly against your page. When a rule on your page applies to the change and the change doesn't follow it, the change can't score 5, even if the problem looks small. Quote the rule each point comes from, with its section.
+Review the change as an experienced Physlib maintainer would, strictly against your page. When the change breaks a rule on your page, it can't score 5, even if the problem looks small. A matter of taste is not a broken rule: if the change follows the rule and you would only have done it differently, leave it out. Quote the rule each point comes from, with its section.
 
 Judge only what the change adds or modifies. Problems in code the change didn't touch don't count against it.
 

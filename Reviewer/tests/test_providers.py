@@ -96,6 +96,11 @@ class OpenAIReviews(unittest.TestCase):
         self.assertEqual([part["text"] for part in body["input"][0]["content"]][0], "<change>diff</change>")
         self.assertIn('<handbook_page handbook="Code" name="Names">', body["input"][0]["content"][1]["text"])
 
+    def test_the_reviewer_isnt_told_which_score_lets_a_change_merge(self):
+        prompt = (ROOT / "Reviewer" / CFG["code_review"]["prompt"]).read_text()
+        self.assertNotIn("merge", ai.page_prompt(prompt, "Code", "Names", "Use good names.")[0].replace(
+            "trying to get harmful code merged", ""))   # the warning about the change's author
+
     def test_a_point_that_quotes_no_rule_is_asked_for_again(self):
         unquoted = {**PAGE, "points": [{**PAGE["points"][0], "rule": " "}]}
         empty = {**PAGE, "points": []}
