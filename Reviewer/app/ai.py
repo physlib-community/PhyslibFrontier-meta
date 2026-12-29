@@ -68,6 +68,9 @@ Otherwise answer `applies: true` and score the change against the page:
 
 For any score below 5, list in `points` every change the author must make to reach 5,
 specifically enough for the author to make it. A score below 5 with no points is not accepted.
+For every point, give in `rule` the rule the change breaks: its section on the page, then the
+page's own words, copied exactly and in quotation marks. Quote only the sentence or two that
+matter. If no words on the page ask for what you want changed, it isn't a point.
 For a point about a particular line, give the file path and the line number in the new version
 of the file; otherwise give an empty path and line 0. For a 5, leave `points` empty.
 
@@ -95,9 +98,10 @@ PAGE_SCHEMA = {
                 "properties": {
                     "path": {"type": "string"},
                     "line": {"type": "integer"},
+                    "rule": {"type": "string"},   # before the point, so the model finds the rule first
                     "point": {"type": "string"},
                 },
-                "required": ["path", "line", "point"],
+                "required": ["path", "line", "rule", "point"],
                 "additionalProperties": False,
             },
         },
@@ -181,14 +185,25 @@ def security_prompt(prompt: str) -> str:
     return f"{SECURITY_FRAME}\n\n<instructions>\n{prompt}\n</instructions>"
 
 
+def with_rule(point: dict) -> dict:
+    """The point as everything after the model call uses it, {path, line, point}: the rule it quotes
+    goes at the end of its text, so it reaches the author wherever the point does."""
+    rule = " ".join(point.get("rule", "").split())
+    text = f"{point['point'].rstrip()} (Rule: {rule})" if rule else point["point"]
+    return {"path": point["path"], "line": point["line"], "point": text}
+
+
 def page_result(ask) -> dict:
     """A page's {applies, score, points}, from ask() (one model call) under the scoring rules.
 
     A score below 5 must say what to change. If it doesn't, the page is asked
-    once more, and if it still doesn't, it gives no score. Shared with the
+    once more, and if it still doesn't, it gives no score. A point must quote the
+    rule it comes from: if one doesn't, the page is also asked once more, but an
+    answer whose points still lack a rule is used rather than lost. Shared with the
     writer's local review (Writer/writer/local_review.py), so both apply the
     same rules.
     """
+    unquoted = None   # an answer with a point that quotes no rule
     for _ in range(2):
         result = ask()
         if not result["applies"]:
@@ -196,7 +211,12 @@ def page_result(ask) -> dict:
         if result["score"] == 5:
             return {**result, "points": []}
         if result["points"]:
-            return result
+            answer = {**result, "points": [with_rule(point) for point in result["points"]]}
+            if all(point.get("rule", "").strip() for point in result["points"]):
+                return answer
+            unquoted = answer
+    if unquoted:
+        return unquoted
     raise ReviewUnavailable(f"it scored {result['score']} twice without saying what to change")
 
 

@@ -37,7 +37,7 @@ class SecurityRecheck(unittest.TestCase):
             self.security_calls.append(text)
             return '{"decision":"%s","reason":"links to r.jina.ai"}' % self.decision
         if schema == local_review.ai.PAGE_SCHEMA:
-            return '{"applies":true,"score":4,"points":[{"path":"a","line":1,"point":"fix"}]}'
+            return '{"applies":true,"score":4,"points":[{"path":"a","line":1,"rule":"§1","point":"fix"}]}'
         return '{"points":[{"number":1,"fixed":true,"note":"fixed"}]}'
 
     def test_only_when_the_text_changed_since_it_last_passed(self):

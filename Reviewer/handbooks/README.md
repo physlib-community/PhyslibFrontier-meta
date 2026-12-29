@@ -34,7 +34,7 @@ Each page's reviewer answers whether the page applies to the change, a score, an
 | 1 | Ignores the page, or what it claims is wrong |
 | n/a | Nothing on the page applies to the change; counts as a 5 |
 
-Any score below 5 must list every change the author needs to make to reach 5. A score below 5 with no points is asked again, and if it still has none, the page gets no score and a person reviews the change against it, so an author is never blocked without being told what to fix. The scale is fixed in [`app/ai.py`](../app/ai.py).
+Any score below 5 must list every change the author needs to make to reach 5. A score below 5 with no points is asked again, and if it still has none, the page gets no score and a person reviews the change against it, so an author is never blocked without being told what to fix. Every point also quotes the rule it comes from, with its section, so the author can see that the handbook asks for it. The scale is fixed in [`app/ai.py`](../app/ai.py).
 
 The review message lists every page's score, grouped by handbook, then the points for each page below 5. Points about a particular line are also posted as line comments.
 
