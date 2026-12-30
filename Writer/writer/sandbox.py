@@ -383,15 +383,19 @@ class Sandbox:
                     and type(size) is int and 0 < size <= MAIN_BUILD_LIMIT):
                 raise ValueError("its description isn't one the writer understands")
             if manifest["key"] != self.deps_volume.removeprefix(f"{PREFIX}-deps-"):
-                return      # built with other versions of Lean or the packages: no use here
+                log("Not downloading the reviewers' build of `main`: it was made with other versions of Lean or the "
+                    "packages.")
+                return
             shared = workspace.lean_files(commit)
             saving = ""
             if (self.workspace / ".lake" / "build" / "lib").is_dir():
-                if shared is None:
-                    return      # of a commit newer than this workspace's: it can't be compared
                 tree = workspace.snapshot()
-                saved = workspace.to_compile(tree, self._built()) - workspace.to_compile(tree, shared)
-                if saved < min_files:
+                left = workspace.to_compile(tree, self._built())
+                # One of a commit newer than this workspace's can't be compared, so it isn't taken.
+                saved = 0 if shared is None else left - workspace.to_compile(tree, shared)
+                if shared is None or saved < min_files:
+                    log(f"Using the build already here, not the reviewers' build of `main`. Lean files to compile: "
+                        f"about {left}.")
                     return
                 saving = f": about {saved} fewer files for Lean to compile"
             log(f"Downloading the reviewers' build of `main` ({size / 1e6:.0f} MB){saving}.")
