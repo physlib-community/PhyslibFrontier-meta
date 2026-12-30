@@ -287,7 +287,7 @@ if [ -n "$BUILDS_HOST" ]; then
       sleep 1
     done
   else
-    warn "Couldn't start it (are ports 80 and 443 free?). Reviewing isn't affected."
+    warn "Couldn't start it (is port 443 free?). Reviewing isn't affected."
   fi
 else
   "${COMPOSE[@]}" --profile builds rm -sf builds >/dev/null 2>&1 || true

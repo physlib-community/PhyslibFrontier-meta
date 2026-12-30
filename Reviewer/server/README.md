@@ -37,7 +37,7 @@ To try it against a local Core server (`./Core/initial-setup --local`), run `./R
 The reviewer already keeps the build output of `main`. It can share it over HTTPS, so writers compile only what differs from it instead of the whole library. This is off until you turn it on:
 
 1. Point a DNS name, such as `builds.example.org`, at this server.
-2. Open ports 80 and 443 in its firewall. Port 80 is only for getting the certificate and redirecting to HTTPS.
+2. Make sure port 443 can be reached from outside, if the server or its provider has a firewall. Port 80 isn't used.
 3. Add `BUILDS_HOST=builds.example.org` to `Reviewer/server/.env` and run `./Reviewer/server/setup`.
 4. Check that `https://builds.example.org/main-build.json` answers. The reviewer packs the build when its build queue is next empty.
 5. Set `url` under `[main_build]` in [`Writer/writer.toml`](../../Writer/writer.toml) by pull request.
@@ -46,7 +46,7 @@ After each build of `main`, the reviewer packs the output and describes it in `m
 
 The web server is a separate container (`builds` in [`../compose.yaml`](../compose.yaml)). It sees only the packed builds, read-only: not the Docker socket, the secrets, the reviewer's data or its network. If it can't start, reviewing carries on.
 
-To turn it off, remove `BUILDS_HOST`, run `setup` again and close the ports. Writers go back to building for themselves.
+To turn it off, remove `BUILDS_HOST` and run `setup` again. Writers go back to building for themselves.
 
 ## Automatic updates
 

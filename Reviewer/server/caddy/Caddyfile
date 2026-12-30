@@ -2,6 +2,7 @@
 # and renews the certificate itself. It serves two kinds of file and nothing else, and keeps no access logs.
 {
 	admin localhost:2019
+	auto_https disable_redirects   # only port 443 is open, so there is nothing to redirect
 	servers {
 		# Drop clients that send their request too slowly.
 		timeouts {
@@ -13,6 +14,11 @@
 }
 
 {$BUILDS_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge   # proves the name is ours over port 443 instead of 80
+		}
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
