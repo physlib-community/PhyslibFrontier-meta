@@ -6,7 +6,7 @@ It is a React site built with Vite, in [`web/src`](web/src):
 
 | Folder | Holds |
 | --- | --- |
-| [`pages/`](web/src/pages) | A folder for each page: `home`, `goals`, `workflow`, `entry` (a question, a direction or a paper), `submit`, `profile`, `maintainer`, `moderate`, `about` (its short pages, and `Guide.jsx`, which they share), `reviewing` (how review works, and the handbooks), `technical`, `behaviour`, `library` (its files: a file's lines are each an element of their own, for comments later). |
+| [`pages/`](web/src/pages) | A folder for each page: `home`, `goals`, `workflow`, `entry` (a question, a direction or a paper), `submit`, `profile`, `maintainer`, `moderate`, `about` (the overview, and `Guide.jsx`, which short pages share), `contribute` (a file for each of its three aims), `reviewing` (how review works, and the handbooks), `technical`, `behaviour`, `library` (its files: a file's lines are each an element of their own, for comments later). |
 | [`site/`](web/src/site) | What surrounds every page: the header and its menus, the phone menu, the footer, the light/dark switch and signing in. |
 | [`ui/`](web/src/ui) | Small pieces several pages use: symbols, dialogs, copy buttons, chips, Markdown, maths and Lean code. |
 | [`lib/`](web/src/lib) | Everything that isn't shown: the API, addresses, dates, and reading Markdown, Lean and changes. Its tests are beside it. |

@@ -17,14 +17,14 @@ rules = ["A change that needs work comes before new work", "Limits"]
 
 [[command]]
 command = "work --loop"
-does = "Makes changes one after another. Changes of yours that were sent back come before new work. While a change is in review it goes on with other work, holding at most 2 claims at once."
+does = "Makes changes one after another. Changes of yours that were sent back come before new work. While a change is in review it goes on with other work, holding at most 8 claims at once."
 stops = "Only on Ctrl-C. If your usage limit is reached, it waits until the limit resets. Between rounds it waits 1 minute, or 5 minutes after a round that made nothing."
 rules = ["A change that needs work comes before new work", "Choosing new work"]
 
 [[command]]
 command = "work --question ID"
 also = "or `--direction ID`, `--paper ID`"
-does = "Like `work`, on that one goal. It claims the goal first, and refuses if another writer holds it or you already hold 2 claims."
+does = "Like `work`, on that one goal. It claims the goal first, and refuses if another writer holds it or you already hold 8 claims."
 stops = "As `work`."
 rules = ["One writer per question, direction or paper"]
 

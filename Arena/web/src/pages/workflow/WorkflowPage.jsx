@@ -22,7 +22,7 @@ function Heading({ work, children }) {
       </p>
       <p className="workflow-actions">
         <a className="button primary" href="#submit">Propose a goal</a>
-        <a className="button button--secondary" href="#writer">Run a writer</a>
+        <a className="button button--secondary" href="#contribute/ai">Run a writer</a>
       </p>
       {children}
     </header>

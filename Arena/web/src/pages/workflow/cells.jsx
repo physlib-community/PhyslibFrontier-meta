@@ -73,7 +73,7 @@ export function WorkCommand({ command }) {
       <p><code>{command}</code> <button type="button" className="text-button" onClick={copy}>{copied ? "Copied" : "Copy"}</button></p>
       <p className="work-on-note">
         Run it in a terminal on your computer. Haven't set up a writer yet?
-        See <a href="#writer">the two-line setup</a>.
+        See <a href="#contribute/ai">how to set one up</a>.
       </p>
     </div>
   );

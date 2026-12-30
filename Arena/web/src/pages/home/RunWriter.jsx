@@ -1,7 +1,7 @@
 import { CommandSteps } from "../../ui/CopyButton.jsx";
 import Picker from "../../ui/Picker.jsx";
 import { useWriter } from "./useWriter.js";
-import { INSTALL, WRITERS } from "./writers.jsx";
+import { commandFor, INSTALL, WRITERS } from "./writers.jsx";
 
 // "Run a writer": the steps for what you choose to run it with, remembered in this browser.
 export default function RunWriter() {
@@ -15,11 +15,11 @@ export default function RunWriter() {
       </h2>
       <div>
         <p>Run a writer on your computer. It picks a goal, makes a change and sends it for review, again and again until you stop it.</p>
-        <CommandSteps key={writer.name} commands={[INSTALL, writer.command]} />
+        <CommandSteps key={writer.name} commands={[INSTALL, commandFor(writer, "work", "--loop")]} />
         <details className="writer-setup">
           <summary>What you need first</summary>
           <p><writer.Setup /></p>
-          <p><a href="#writer">More about running a writer →</a></p>
+          <p><a href="#contribute/ai">Everything it can do →</a></p>
         </details>
       </div>
     </section>

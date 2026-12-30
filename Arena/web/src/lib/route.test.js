@@ -18,12 +18,19 @@ test("addresses from before the Workflow page still open it", () => {
   for (const old of ["activity", "board", "progress", "directions", "papers"]) assert.equal(at(`#${old}`)[0], "workflow", old);
 });
 
+test("the pages Contribute replaced still open it", () => {
+  assert.deepEqual(at("#contribute/ai"), ["contribute", "contribute", "ai"]);
+  for (const old of ["propose", "writer"]) assert.equal(at(`#${old}`)[0], "contribute", old);
+});
+
 test("a goal and the form to propose one belong to the list the reader came from", () => {
   const from = (origin, hash) => { const { page, area } = withOrigin(parseRoute(hash), origin); return [page, area]; };
   assert.deepEqual(from("goals", "#question/a"), ["entry", "goals"]);
   assert.deepEqual(from("goals", "#submit"), ["goals", "goals"]);
   assert.deepEqual(from(undefined, "#submit"), ["workflow", "workflow"]);
   assert.equal(withOrigin(parseRoute("#workflow"), "goals").origin, "workflow");
+  assert.deepEqual(from("contribute", "#submit/paper"), ["contribute", "contribute"]);
+  assert.deepEqual(from("contribute", "#question/a"), ["entry", "goals"]);
   assert.equal(at("#review")[0], "maintainer");
 });
 

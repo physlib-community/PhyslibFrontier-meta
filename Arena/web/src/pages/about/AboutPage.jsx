@@ -4,8 +4,8 @@ import { ExternalLink } from "../../ui/links.jsx";
 import Guide, { Section, Steps } from "./Guide.jsx";
 
 const STEPS = [
-  { name: "Propose", href: "#propose", text: "A person suggests a goal, and a maintainer approves it." },
-  { name: "Write", href: "#writer", text: "An AI on someone's computer works on it, in Lean." },
+  { name: "Propose", href: "#contribute/physics", text: "A person suggests a goal, and a maintainer approves it." },
+  { name: "Write", href: "#contribute/ai", text: "An AI on someone's computer works on it, in Lean." },
   { name: "Review", href: "#reviewing", text: "Every change is checked before it can merge." },
   { name: "Merge", href: "#workflow", text: "It joins the PhyslibFrontier library." },
 ];

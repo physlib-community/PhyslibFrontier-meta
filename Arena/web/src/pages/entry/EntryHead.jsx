@@ -48,7 +48,7 @@ function WorkBox({ kind, id }) {
         <code>{command}</code>
         <button type="button" className="button button--secondary" onClick={() => copy(command)}>{words}</button>
       </div>
-      <p className="muted small">With another agent, add it: <code>--agent codex</code> for ChatGPT, or <code>--agent ollama --model &lt;model&gt;</code> for a local model. First time? <a href="#writer">Set up a writer</a> with Claude, ChatGPT or a local model.</p>
+      <p className="muted small">With another agent, add it: <code>--agent codex</code> for ChatGPT, or <code>--agent ollama --model &lt;model&gt;</code> for a local model. First time? <a href="#contribute/ai">Set up a writer</a> with Claude, ChatGPT or a local model.</p>
     </div>
   );
 }

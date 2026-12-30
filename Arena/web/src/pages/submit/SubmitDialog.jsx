@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../lib/api.js";
 import { useArena } from "../../lib/arena.jsx";
 import { FOLDERS } from "../../lib/goals.js";
@@ -54,23 +54,26 @@ function GoalFields({ kind, onKind }) {
   );
 }
 
-// Proposing a goal (#submit): the form opens over the list the reader came from, Goals or Workflow.
+// Proposing a goal (#submit, or #submit/<kind> to start with that kind): the form opens over the page
+// the reader came from.
 export default function SubmitDialog() {
   const { state, ready, route, carryNotice, askToSignIn } = useArena();
   const [kind, setKind] = useState("question");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const open = ready && route.view === "submit";
+  const asked = open && KINDS.some((entry) => entry.kind === route.argument) ? route.argument : null;
+  useEffect(() => { if (asked) setKind(asked); }, [asked]);
   // Signed out, the form is shown but locked, with the way to sign in beside its button.
   const locked = !state.submissions_open || !state.user;
 
   const close = () => {
     setError("");
-    if (window.location.hash === "#submit") window.location.hash = `#${route.origin}`;
+    if (open) window.location.hash = route.origin === "contribute" ? "#contribute/physics" : `#${route.origin}`;
   };
   const signIn = () => {
     close();
-    askToSignIn("#submit");
+    askToSignIn(`#submit/${kind}`);
   };
   const submit = async (event) => {
     event.preventDefault();
