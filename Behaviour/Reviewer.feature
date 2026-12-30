@@ -166,6 +166,16 @@ Feature: What the reviewer does
       When the reviewer keeps the claims
       Then it abandons the restored change again, saying change 80 claims "q" now
 
+    Scenario: A claim that lapsed twice with no new patch set isn't held again by restoring it
+      Given a writer's claim on the question "q" lapsed twice on the same patch set
+      When its writer restores it and says it is working again, but uploads nothing for 5 minutes
+      Then the reviewer abandons it again, saying only a new patch set gets it back
+
+    Scenario: Uploading a new patch set gets it back
+      Given a writer's claim on the question "q" lapsed twice on the same patch set
+      When its writer restores it and uploads a new patch set
+      Then it is in review, with no deadline
+
   Rule: Trusted reviewers do the AI checks on their own computer
 
     A maintainer can make someone a trusted reviewer. While their writer runs `physlib-frontier review`, it is

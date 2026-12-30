@@ -67,7 +67,7 @@ title = "If you press Ctrl-C, or it crashes"
 text = [
   "**While the agent is working:** the writer stops, and a goal it claimed for this change is released at once.",
   "**While it is waiting for a review:** the change stays open, and `work --change N` carries on with it.",
-  "**If you don't come back to a change that was sent back:** its claim lapses after an hour, and the next `work` comes back to it, as long as no one has claimed that goal since.",
+  "**If you don't come back to a change that was sent back:** its claim lapses after an hour, and the next `work` comes back to it, as long as no one has claimed that goal since. If it lapses a second time with no new patch set, the goal is yours again only once you upload one; until then anyone may claim it.",
   "**If it crashes,** or the computer turns off, it is the same as Ctrl-C, except a claim isn't released at once: it lapses after an hour.",
 ]
 rules = ["Coming back to a claim that lapsed"]

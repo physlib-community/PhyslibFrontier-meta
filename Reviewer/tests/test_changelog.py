@@ -111,6 +111,43 @@ class ClaimState(unittest.TestCase):
         c = change([CLAIM, lapse, message(200, changelog.RESTORE), message(201, changelog.WORKING_AGAIN)])
         self.assertEqual(self.state(c, 210)["deadline"], START + 201 * 60 + HOUR)
 
+    def lapsed(self, minutes, patch_set=2, author=None):
+        found = message(minutes, changelog.ABANDON, "Abandoned\n\nThe claim lapsed. " + changelog.LAPSED, patch_set)
+        return {**found, "author": author} if author else found
+
+    def test_after_two_lapses_working_again_or_more_time_doesnt_hold_it(self):
+        log = [CLAIM, verdict(10, 2, "Verified-1"), self.lapsed(70)]
+        once = change([*log, message(80, changelog.RESTORE, "", 2), message(81, changelog.WORKING_AGAIN, "", 2)], 2)
+        self.assertFalse(changelog.upload_only(once))
+        self.assertEqual(self.state(once, 90)["deadline"], START + 81 * 60 + HOUR)
+        self.assertEqual(changelog.after_lapse(once), changelog.LAPSED_AGAIN)
+        twice = [*log, self.lapsed(141), message(200, changelog.RESTORE, "", 2),
+                 message(201, changelog.WORKING_AGAIN, "", 2), message(202, changelog.MORE_TIME, "", 2),
+                 message(204, changelog.RESTORE, "", 2)]
+        for wip in (True, False):
+            c = change(twice, 2, wip=wip)
+            self.assertEqual((self.state(c, 203)["deadline"], self.state(c, 203)["more_time_left"]),
+                             (START + 205 * 60, 0))
+            self.assertTrue(self.state(c, 206)["lapsed"])
+
+    def test_a_new_patch_set_starts_the_count_of_lapses_afresh(self):
+        log = [CLAIM, verdict(10, 2, "Verified-1"), self.lapsed(70), self.lapsed(141),
+               message(200, changelog.RESTORE, "", 2)]
+        self.assertEqual(self.state(change(log, 3, wip=False), 900)["state"], "in_review")
+        c = change([*log, verdict(210, 3, "Verified-1")], 3, wip=False)
+        self.assertEqual(self.state(c, 220)["deadline"], START + 210 * 60 + HOUR)
+        self.assertEqual(changelog.after_lapse(c), changelog.LAPSED)
+
+    def test_only_a_reviewer_server_or_the_owner_makes_it_lapse(self):
+        changelog.trust({"gerrit": {"reviewer_accounts": ["reviewer-1"]}})
+        try:
+            for author, counts in (({"_account_id": 99, "username": "reviewer-1"}, 1),
+                                   ({"_account_id": 1, "username": "writer"}, 1),
+                                   ({"_account_id": 5, "username": "mallory"}, 0)):
+                self.assertEqual(len(changelog.lapses(change([self.lapsed(70, author=author)], 2))), counts, author)
+        finally:
+            changelog._reviewer_accounts = None
+
     def test_only_a_reviewer_servers_message_lets_the_clock_restart(self):
         changelog.trust({"gerrit": {"reviewer_accounts": ["reviewer-1"]}})
         try:

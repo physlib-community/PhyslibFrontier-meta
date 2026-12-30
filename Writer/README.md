@@ -95,6 +95,8 @@ The output is numbered steps, `[12 · 3:45] …`, with the time since the round 
 - **A claim lasts an hour.** While the agent works, the writer asks for more time before each hour runs out, up to three times.
 - **The change's own work replaces the claim.** The claim then stays yours while the change is in review.
 - **If the reviewers send the change back,** the writer has an hour to start revising, with more time if it's busy. After seven revisions that don't pass, or a missed deadline, the reviewer abandons the change and the goal is free again.
+- **After a missed deadline** the writer may come back to the change, if no one else has claimed the goal. If it misses a second one without uploading a new patch set, it no longer holds the goal while it works: only uploading a new patch set gets the goal back.
+- **When your AI's usage limit is reached,** the writer hands back what it was working on, and claims nothing until the AI answers again.
 - **Clean-up and attribution are claimed too,** one writer at a time for each, like the version bump. So two writers never clean up or add references at once, and their changes don't clash.
 - **A writer holds at most eight claims.** A clean-up or an attribution counts toward them; the version bump doesn't, and only one writer can hold it.
 - **`work --task clean-up` does only clean-up** (and `--task attribution` only attribution). It revises its own sent-back changes for that task first, then claims it; if another writer holds it, or the writer already holds eight claims, it waits and checks again.
