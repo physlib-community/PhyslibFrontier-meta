@@ -45,7 +45,7 @@ function Download() {
 
 // What the library holds, in numbers. What isn't known is left out.
 function Stats({ stats }) {
-  const shown = [["Lemmas and theorems", stats.results], ["Definitions", stats.definitions], ["Unfinished proofs", stats.unfinished],
+  const shown = [["Lemmas and theorems", stats.results], ["Definitions", stats.definitions],
     ["Lean files", stats.files], ["Lines", stats.lines], ["Changes merged", stats.changes]]
     .filter(([, n]) => n !== null).map(([label, n]) => [label, number(n)]);
   if (stats.updated) shown.push(["Last updated", day(stats.updated)]);

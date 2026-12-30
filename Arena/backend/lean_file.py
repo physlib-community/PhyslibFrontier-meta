@@ -26,7 +26,6 @@ HELD = re.compile(r"(?:@\[[^\]]*\]\s*|(?:noncomputable|private|protected|public)
 HELD_IN = re.compile(r"\A(?:(?:open|variable|omit|include|set_option)[^\n]*(?:\n\s[^\n]*)*?\sin\n)+")
 GOES_ON = re.compile(r"\s|\||(?:deriving|termination_by|decreasing_by|where|with)\b")
 TITLE = re.compile(r"^#\s+(.+)$", re.M)
-SORRY = re.compile(r"\bsorry\b")
 LET = re.compile(r"(?:let|have)\s")
 BODY = re.compile(r"\swhere(?:\s|\Z)|\n\s*\|\s")
 OPEN, CLOSE = "([{⟨⦃", ")]}⟩⦄"
@@ -172,25 +171,6 @@ def _command(text: str, scopes: list[tuple[bool, str]], doc: tuple[str, int] | N
     return None
 
 
-def _code_only(source: str) -> str:
-    """The source without its comments and strings."""
-    kept, at = [], 0
-    for mark in re.finditer(r'/-|--|"', source):
-        if mark.start() < at:
-            continue
-        kept.append(source[at:mark.start()])
-        if mark[0] == "/-":
-            depth, at = 0, len(source)
-            for edge in re.finditer(r"/-|-/", source[mark.start():]):
-                depth += 1 if edge[0] == "/-" else -1
-                if not depth:
-                    at = mark.start() + edge.end()
-                    break
-        else:
-            at = _skip(source, mark.start())
-    return "".join([*kept, source[at:]])
-
-
 def summary(source: str) -> dict:
     """What a list of files shows of this one: its title, and how much it proves and defines."""
     found = blocks(source, split=False)
@@ -199,5 +179,4 @@ def summary(source: str) -> dict:
     return {"title": title and title.replace("`", "").strip(),
             "results": sum(b["kind"] in RESULTS for b in declared),
             "definitions": sum(b["kind"] in DEFINITIONS for b in declared),
-            "unfinished": len(SORRY.findall(_code_only(source))) if "sorry" in source else 0,
             "names": [[b["full"], b["at"], b["kind"]] for b in declared if b["name"] and not b["private"]]}

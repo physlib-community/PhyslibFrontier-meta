@@ -11,7 +11,7 @@
 .download-menu strong { font-weight: 500; font-size: var(--text-lg); }
 .download-clone { display: flex; gap: .75rem; align-items: center; margin: 0; }
 .download-clone code { overflow-wrap: anywhere; font: .75rem/1.4 var(--mono); }
-.code-stats { display: grid; grid-template-columns: repeat(7, auto); justify-content: space-between; gap: 1rem 1.5rem; margin: 1.25rem 0 0; padding: 1rem 0; border-block: 1px solid var(--border); }
+.code-stats { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 1rem 1.5rem; margin: 1.25rem 0 0; padding: 1rem 0; border-block: 1px solid var(--border); }
 .code-stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .code-stats dt { color: var(--muted); font-size: var(--text-sm); }
 .code-stats dd { margin: 0; font: 500 1.25rem/1.4 var(--font-sans); letter-spacing: -.015em; font-variant-numeric: tabular-nums; white-space: nowrap; }
