@@ -194,7 +194,7 @@ test("the library: its numbers, a file's source and lines, reading it, and searc
   const text = "/-! # Waves -/\n/-- A wave. -/\ntheorem wave : True := by\n  trivial\n";
   answers.code = { commit: "abc", error: null, names: [["Waves.wave", 0, 3, "theorem"]],
     files: [{ path, title: "Waves", size: 80, lines: 4, results: 1, definitions: 0, changed: 1760000000, commit: "abc" }],
-    stats: { lines: 4, results: 1, definitions: 0, unfinished: 0, files: 1, changes: null, updated: 1760000000 },
+    stats: { lines: 4, results: 1, definitions: 0, files: 1, changes: null, updated: 1760000000 },
     download: { packed: 1500000, unpacked: 7200000 } };
   answers["code/file"] = { path, commit: "abc", size: 80, text, blocks: [
     { type: "text", text: "# Waves\n\nSee `Waves.wave`.", line: 1, end: 1 },

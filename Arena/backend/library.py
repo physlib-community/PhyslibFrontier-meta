@@ -22,7 +22,7 @@ GAP = re.compile(r"[\s\-–—]+")
 HEADING = re.compile(r"^#\s+(.+)$", re.M)
 CHANGE_ID = re.compile(r"^Change-Id: (\S+)", re.M)
 SHOWN = ("title", "size", "lines", "results", "definitions")
-COUNTED = ("lines", "results", "definitions", "unfinished")
+COUNTED = ("lines", "results", "definitions")
 
 
 def plain(text: str) -> str:
@@ -33,7 +33,7 @@ def plain(text: str) -> str:
 def describe(path: str, size: int, text: str | None) -> dict:
     """What one file holds. `names` are what it declares: [full name, line, kind]."""
     about = {"title": None, "size": size, "lines": None if text is None else text.count("\n") + (text[-1:] not in ("", "\n")),
-             "results": 0, "definitions": 0, "unfinished": 0, "names": []}
+             "results": 0, "definitions": 0, "names": []}
     if text is None:
         return about
     if path.endswith(".lean"):

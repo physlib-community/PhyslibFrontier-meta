@@ -72,8 +72,8 @@ class LeanFileTest(unittest.TestCase):
 
     def test_summary(self):
         about = lean_file.summary(LEAN)
-        self.assertEqual((about["title"], about["results"], about["definitions"], about["unfinished"]),
-                         ("The Klein-Gordon equation", 4, 1, 1))
+        self.assertEqual((about["title"], about["results"], about["definitions"]),
+                         ("The Klein-Gordon equation", 4, 1))
         self.assertNotIn("Physics.hidden", [name for name, _, _ in about["names"]])   # private
 
 
@@ -109,7 +109,7 @@ class LibraryTest(unittest.TestCase):
         self.assertIsNone(files["picture.png"]["lines"])
         self.assertEqual(files["PhyslibFrontier/Waves.lean"]["commit"], index["commit"])
         stats = index["stats"]
-        self.assertEqual((stats["files"], stats["results"], stats["unfinished"], stats["changes"]), (1, 4, 1, 1))
+        self.assertEqual((stats["files"], stats["results"], stats["changes"]), (1, 4, 1))
         self.assertEqual(index["download"]["unpacked"], sum(file["size"] for file in index["files"]))
         self.assertGreater(index["download"]["packed"], 0)
 
