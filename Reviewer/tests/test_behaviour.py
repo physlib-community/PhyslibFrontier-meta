@@ -470,6 +470,49 @@ def claimed_since(world, item, number):
     keeping(world, [world.change, other])
 
 
+@steps.step('a writer\'s claim on the question "{item}" lapsed twice on the same patch set')
+def lapsed_twice(world, item):
+    lapse = lambda at, text: message(at, changelog.ABANDON, f"Abandoned\n\nThe claim lapsed. {text}", 2)  # noqa: E731
+    world.change = change([verdict(40, 2, SENT_BACK), lapse(100, changelog.LAPSED), message(110, changelog.RESTORE, "", 2),
+                           message(110, changelog.WORKING_AGAIN, "", 2, AUTHOR), lapse(170, changelog.LAPSED_AGAIN)],
+                          2, wip=True, claimed=True, task=f"Task: question\nQuestion: {item}")
+
+
+def keep_claims_at(world, minutes):
+    keeping(world, [world.change])
+    with mock.patch.object(main.time, "time", return_value=START + minutes * 60):
+        world.reviewer.keep_claims()
+
+
+@steps.step("its writer restores it and says it is working again, but uploads nothing for 5 minutes")
+def restores_and_waits(world):
+    world.change["messages"] += [message(200, changelog.RESTORE, "", 2),
+                                 message(201, changelog.WORKING_AGAIN, "", 2, AUTHOR)]
+    keep_claims_at(world, 204)
+    assert not world.abandoned, world.abandoned   # time for the upload to arrive
+    keep_claims_at(world, 206)
+
+
+@steps.step("the reviewer abandons it again, saying only a new patch set gets it back")
+def upload_only(world):
+    assert changelog.LAPSED_AGAIN in world.abandoned.get(world.change["_number"], ""), world.abandoned
+
+
+@steps.step("its writer restores it and uploads a new patch set")
+def restores_and_uploads(world):
+    world.change["messages"].append(message(200, changelog.RESTORE, "", 2))
+    world.change["revisions"]["abc"]["_number"], world.change["work_in_progress"] = 3, False
+    world.now = 900
+    keep_claims_at(world, 900)
+
+
+@steps.step("it is in review, with no deadline")
+def in_review_no_deadline(world):
+    assert not world.abandoned, world.abandoned
+    assert changelog.closed_for_good(world.change, CFG) is None
+    assert (state(world)["state"], state(world)["deadline"]) == ("in_review", None), state(world)
+
+
 @steps.step("the reviewer keeps the claims")
 def keeps_claims(world):
     world.reviewer.keep_claims()

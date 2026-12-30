@@ -173,6 +173,22 @@ Feature: What the writer does
       Given my claim on a direction lapsed after its change passed review but couldn't merge
       Then the writer may come back to it
 
+    Scenario: A claim lapses twice with no new patch set
+      Given my claim on a direction lapsed twice after its change was sent back
+      When the writer comes back to its lapsed changes
+      Then it revises the change without restoring it, so the direction stays free for others
+
+    Scenario: The new patch set gets the direction back
+      Given my claim on a direction lapsed twice after its change was sent back
+      When the new patch set is ready to upload
+      Then the writer restores the change and uploads it
+
+    Scenario: Someone else claimed the direction meanwhile
+      Given my claim on a direction lapsed twice after its change was sent back
+      And another writer has claimed the direction in change 90
+      When the new patch set is ready to upload
+      Then the writer doesn't restore the change, saying change 90 has it
+
   Rule: Limits
 
     Scenario: A change gets at most 8 patch sets before it passes review

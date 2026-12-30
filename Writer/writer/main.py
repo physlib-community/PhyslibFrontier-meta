@@ -332,6 +332,18 @@ class Claim:
     def stop(self) -> None:
         self._stop.set()
 
+    def hand_back(self, why: str) -> None:
+        """Abandon a change restored only to upload (reopen_to_upload) when the upload failed, so what it works on
+        is free again at once, saying how the writer may get it back. This counts as a lapse."""
+        self.stop()
+        try:
+            gerrit_request(self.cfg, self.env, f"changes/{self.change['id']}/abandon",
+                           {"message": f"Handed back by its writer: {why} {self.what[0].upper()}{self.what[1:]} is "
+                                       f"free for other writers. {changelog.after_lapse(self.change)}", "notify": "NONE"})
+            log(f"Handed back {self.what} (change {self.number}) for now.")
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            log(f"Couldn't hand back {self.what} (change {self.number}): {error}. It lapses by itself within the hour.")
+
     def release(self, why: str) -> None:
         """Give the item up: abandon the claim's change."""
         self.stop()
@@ -469,7 +481,8 @@ def find_revision(cfg: dict, env: dict, tasks: dict, number: int | None = None, 
     me = my_account(cfg, env)
     if number is not None:
         found = [gerrit_get(cfg, env, f"changes/{urllib.parse.quote(core['project'], safe='')}~{number}?{options}")]
-        change = first_revisable(found, tasks, me, number)
+        lapsed = found[0].get("status") == "ABANDONED" and come_back and return_to_lapsed(cfg, env, number)
+        change = lapsed or first_revisable(found, tasks, me, number)
         if change is None:
             raise SystemExit(f"Change {number} isn't one a writer can revise (open, made for a writer task, "
                              "and sent back by the reviewers, or approved but unable to merge).")
@@ -614,18 +627,33 @@ def stopped_again(revision_id: str) -> int:
     return counts[revision_id]
 
 
-def return_to_lapsed(cfg: dict, env: dict) -> dict | None:
+def my_lapsed(cfg: dict, env: dict) -> list[dict]:
+    """Your claimed changes that lapsed and that you may come back to (changelog.can_return), latest first."""
+    core, me = cfg["core"], my_account(cfg, env)
+    query = urllib.parse.quote(f"project:{core['project']} branch:{core['branch']} status:abandoned owner:self "
+                               f"-age:{LAPSED_DAYS}d")
+    skipped = given_up()
+    found = [c for c in gerrit_get(cfg, env, f"changes/?n=25&{CHANGE_OPTIONS}&q={query}") or []
+             if changelog.can_return(c, reviewer_cfg_cache.get("cfg")) and safe_to_run(c, me)
+             and c.get("current_revision") not in skipped]
+    return sorted(found, key=lambda c: c.get("updated", ""), reverse=True)
+
+
+def return_to_lapsed(cfg: dict, env: dict, number: int | None = None) -> dict | None:
     """Come back to one of your claimed changes that the reviewer abandoned because a deadline passed
     while it was sent back (changelog.can_return): restore it and start revising it at once, so the
     claim stands again. Only while no one else has an open change for what it works on, and while
-    you hold fewer claims than a writer may."""
+    you hold fewer claims than a writer may.
+
+    One whose claim lapsed twice on the same patch set (changelog.upload_only) isn't restored yet: it is
+    revised without holding what it works on, and restored only to upload the new patch set
+    (reopen_to_upload).
+
+    With `number`, only that change."""
     core, reviewer_cfg = cfg["core"], reviewer_cfg_cache.get("cfg")
-    query = urllib.parse.quote(f"project:{core['project']} branch:{core['branch']} status:abandoned owner:self "
-                               f"-age:{LAPSED_DAYS}d")
     try:
         me = my_account(cfg, env)
-        lapsed = [c for c in gerrit_get(cfg, env, f"changes/?n=25&{CHANGE_OPTIONS}&q={query}") or []
-                  if changelog.can_return(c, reviewer_cfg) and safe_to_run(c, me)]
+        lapsed = [c for c in my_lapsed(cfg, env) if number is None or c["_number"] == number]
     except (OSError, ValueError):
         return None
     if not lapsed:
@@ -635,11 +663,17 @@ def return_to_lapsed(cfg: dict, env: dict) -> dict | None:
     if len(mine) >= int(changelog.settings(reviewer_cfg)["per_writer"]):
         return None
     path = lambda c: f"changes/{c['id']}"  # noqa: E731
-    for change in sorted(lapsed, key=lambda c: c.get("updated", ""), reverse=True):
+    for change in lapsed:
         item = changelog.item_of(change)
         if [c for c in now_open if changelog.item_of(c) == item]:
             continue   # someone has claimed it since (or has another open change for it)
         what = changelog.describe(item)
+        if changelog.upload_only(change):
+            log(f"Coming back to change {change['_number']} on {what}. Its claim lapsed {changelog.LAPSES} times with "
+                "no new patch set, so you don't hold it while you work: it is yours again once the new patch set "
+                "is uploaded, if no one else has claimed it by then.")
+            change["_upload_only"] = True
+            return change
         try:
             gerrit_request(cfg, env, f"{path(change)}/restore",
                            {"message": f"Restored by its writer, to carry on revising it: no one else has claimed "
@@ -668,6 +702,23 @@ def return_to_lapsed(cfg: dict, env: dict) -> dict | None:
                                         f"?{CHANGE_OPTIONS}")
         restored["_came_back"] = True   # already marked "working again"
         return restored
+    return None
+
+
+def reopen_to_upload(cfg: dict, env: dict, change: dict) -> str | None:
+    """Restore a change whose writer gets it back only by uploading (changelog.upload_only), right before the
+    upload: Gerrit takes no patch set on an abandoned change. Returns why it can't be, or None once open."""
+    item = changelog.item_of(change)
+    what = changelog.describe(item)
+    rivals = [c for c in open_changes(cfg, env) if changelog.item_of(c) == item and c["_number"] != change["_number"]]
+    if rivals:
+        return f"{changelog.holder(rivals[0])} claimed {what} in change {rivals[0]['_number']} meanwhile"
+    try:
+        gerrit_request(cfg, env, f"changes/{change['id']}/restore",
+                       {"message": f"Restored by its writer, to upload a new patch set: no one else has claimed {what} "
+                                   "since its claim lapsed."})
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        return f"change {change['_number']} couldn't be restored ({error})"
     return None
 
 
@@ -1288,7 +1339,9 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
     # Who holds what (taken), and this writer's own claims (mine): needed only to choose new work. A
     # revision already holds its item, and doesn't count against the limit.
     taken, mine = {}, []
-    if revision and claims_on and changelog.is_claim(revision) and changelog.item_of(revision):
+    # One it gets back only by uploading isn't held meanwhile (return_to_lapsed).
+    unheld = bool(revision and revision.get("_upload_only"))
+    if revision and claims_on and not unheld and changelog.is_claim(revision) and changelog.item_of(revision):
         held["claim"] = Claim(cfg, env, reviewer_cfg, revision, changelog.item_of(revision), new=False)
     elif claims_on and not revision and (task_id == "auto" or works_on in changelog.ITEM_LINES
                                          or task_id in changelog.SINGLE_ITEMS):
@@ -1613,13 +1666,21 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
                 return 0
         # On top of the latest main (a revision too: see Workspace.onto), with the change's Change-Id.
         workspace.commit(files, message, env["GIT_NAME"], env["GIT_EMAIL"])
+        if unheld:
+            problem = reopen_to_upload(cfg, env, revision)
+            if problem:
+                log(f"\nNot uploaded: {problem}. The change is in {workspace.root}.")
+                return 1
         try:
             output = workspace.push(project_url, env["GERRIT_USER"], SECRETS / "gerrit-http-password",
-                                    core["branch"], ready=claim is not None)
+                                    core["branch"], ready=claim is not None or unheld)
         except RuntimeError as error:
             log(f"\n{error}\nThe change is in {workspace.root}."
                 + (f"\nIf the claim on {claim.what} lapsed, its change {claim.number} was abandoned."
                    if claim else ""))
+            if unheld:   # nothing arrived: free it again at once
+                Claim(cfg, env, reviewer_cfg, revision, changelog.item_of(revision), new=False).hand_back(
+                    "uploading the new patch set failed.")
             return 1
         if claim:
             claim.uploaded = True
@@ -1642,6 +1703,10 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
             return code
         if args.no_upload:
             log(f"Change {revision['_number']} not abandoned (--no-upload).")
+            return code
+        if unheld:
+            give_up_on(revision["current_revision"])
+            log(f"Change {revision['_number']} stays abandoned; this writer won't try it again.")
             return code
         if not own:
             give_up_on(revision["current_revision"])
@@ -1964,7 +2029,12 @@ def focused_round(args, item: tuple[str, str], cfg: dict, reviewer_cfg: dict, ta
         log(f"Carrying on with change {number} on {what}.")
     else:
         UPLOADED["number"] = None
-        code = run_round(args, getattr(args, "work_task", None) or "auto", True, cfg, reviewer_cfg, tasks, project_url)
+        # A change of yours for it that lapsed holds work: carry on with that one, rather than start another.
+        lapsed = [c for c in my_lapsed(cfg, env) if changelog.item_of(c) == tuple(item)]
+        this = copy.copy(args)
+        if lapsed:
+            this.change = lapsed[0]["_number"]
+        code = run_round(this, getattr(args, "work_task", None) or "auto", True, cfg, reviewer_cfg, tasks, project_url)
         if code != 0 or not UPLOADED.get("number"):
             return 1
         number = UPLOADED["number"]
@@ -1977,6 +2047,22 @@ def focused_round(args, item: tuple[str, str], cfg: dict, reviewer_cfg: dict, ta
     return 0 if outcome in ("merged", "abandoned") else 1
 
 
+def check_usage(args, cfg: dict, reviewer_cfg: dict) -> None:
+    """After a usage limit, before claiming anything: ask the AI for one word. Raises UsageLimit if the limit is
+    still reached; any other trouble is left for the round itself to report."""
+    backend = agents.backend(choose_agent(args.agent, cfg))
+    if not hasattr(backend, "ask_json"):
+        return
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"],
+              "additionalProperties": False}
+    try:
+        backend.ask_json(cfg, reviewer_cfg, "Answer in JSON.", 'Set "answer" to "yes".', schema, "low")
+    except UsageLimit:
+        raise
+    except Exception as error:  # noqa: BLE001
+        log(f"Couldn't check whether the usage limit has reset ({error}); carrying on.")
+
+
 def work(args, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> int:
     """Choose a useful task, make the change, check it and upload it. Without --loop, then look after
     that change until it merges or is abandoned; with --loop, go on to the next task meanwhile, or, on one
@@ -1986,9 +2072,13 @@ def work(args, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> 
         resolve_task(tasks, task_id, args)
     item = focus(args)
     RESUMABLE["on"] = bool(item)
+    limited = False
     try:
         while True:
             try:
+                if limited:
+                    check_usage(args, cfg, reviewer_cfg)
+                    limited = False
                 code = (focused_round(args, item, cfg, reviewer_cfg, tasks, project_url) if item else
                         run_round(args, task_id, True, cfg, reviewer_cfg, tasks, project_url))
             except StopLoop as stop:
@@ -2002,11 +2092,11 @@ def work(args, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> 
                 log(f"\n{message} Trying again in 5 minutes.")
             except UsageLimit as limit:
                 if not args.loop:
-                    log(f"\nYour Claude usage limit is reached ({limit}). Try again later.")
+                    log(f"\nYour AI's usage limit is reached ({limit}). Try again later.")
                     return 75
                 wait = max(600.0, limit.resets_at - time.time() + 120) if limit.resets_at else 1800.0
-                code = None
-                log(f"\nYour Claude usage limit is reached. Waiting until "
+                code, limited = None, True
+                log(f"\nYour AI's usage limit is reached ({limit}). Nothing new is claimed meanwhile. Waiting until "
                     f"{time.strftime('%H:%M', time.localtime(time.time() + wait))}, then carrying on.")
             except AgentError as error:
                 if not args.loop:

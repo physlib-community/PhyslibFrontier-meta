@@ -471,6 +471,60 @@ def lapsed_conflict(world):
     world.changes.append(c)
 
 
+@steps.step("my claim on a direction lapsed twice after its change was sent back")
+def lapsed_twice(world):
+    c = lapsed([verdict(2, SENT_BACK, CLAIM_DAY)], 2)
+    c["messages"].append(message(55, changelog.ABANDON, f"Abandoned\n\nThe claim lapsed. {changelog.LAPSED_AGAIN}", 2,
+                                 CLAIM_DAY))
+    c["messages"][-2]["tag"] = changelog.ABANDON
+    world.changes, world.open = [c], []
+
+
+@steps.step("another writer has claimed the direction in change {number}")
+def claimed_meanwhile(world, number):
+    rival = claimed([], 1)
+    rival["_number"], rival["owner"] = int(number), {"_account_id": OTHER, "name": "Someone"}
+    world.open.append(rival)
+
+
+def asking_gerrit(world, act):
+    """Run `act` with Gerrit replaced; what it asked Gerrit to do goes in world.asked."""
+    world.asked = []
+    with mock.patch.object(main, "gerrit_get", return_value=list(world.changes)), \
+            mock.patch.object(main, "my_account", return_value=ME), \
+            mock.patch.object(main, "open_changes", return_value=list(getattr(world, "open", []))), \
+            mock.patch.object(main, "gerrit_request",
+                              side_effect=lambda cfg, env, path, body=None: world.asked.append((path, body))):
+        return act()
+
+
+@steps.step("the writer comes back to its lapsed changes")
+def comes_back(world):
+    world.picked = asking_gerrit(world, lambda: main.return_to_lapsed(CORE, {}))
+
+
+@steps.step("it revises the change without restoring it, so the direction stays free for others")
+def revises_unheld(world):
+    assert world.picked is not None and world.picked["_upload_only"], world.picked
+    assert world.asked == [], world.asked
+
+
+@steps.step("the new patch set is ready to upload")
+def ready_to_upload(world):
+    world.problem = asking_gerrit(world, lambda: main.reopen_to_upload(CORE, {}, world.changes[-1]))
+
+
+@steps.step("the writer restores the change and uploads it")
+def restores_it(world):
+    assert world.problem is None, world.problem
+    assert [path.rsplit("/", 1)[-1] for path, _ in world.asked] == ["restore"], world.asked
+
+
+@steps.step("the writer doesn't restore the change, saying change {number} has it")
+def leaves_it(world, number):
+    assert f"in change {number}" in world.problem and world.asked == [], (world.problem, world.asked)
+
+
 @steps.step("the writer may not come back to it")
 def may_not_return(world):
     assert not changelog.can_return(world.changes[-1], CONFIG)

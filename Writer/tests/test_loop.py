@@ -47,6 +47,17 @@ class NetworkBlips(unittest.TestCase):
         code, waits, _ = self.run_work([ConnectionResetError("reset"), main.StopLoop(0)], paper=None)
         self.assertEqual((code, waits), (0, [300.0]))
 
+    def test_after_a_usage_limit_nothing_is_claimed_until_the_ai_answers(self):
+        backend = mock.Mock()
+        backend.ask_json.side_effect = [main.UsageLimit("still reached"), {"answer": "yes"}]
+        rounds = mock.Mock(side_effect=[main.UsageLimit("reached"), main.StopLoop(0)])
+        with mock.patch.object(main.agents, "backend", return_value=backend), \
+                mock.patch.object(main, "choose_agent", return_value="codex"):
+            code, waits, logged = self.run_work(rounds, paper=None)
+        self.assertEqual((code, waits), (0, [1800.0, 1800.0]))
+        self.assertEqual((backend.ask_json.call_count, rounds.call_count), (2, 2))
+        self.assertIn("Nothing new is claimed meanwhile", logged)
+
     def test_without_loop_it_stops_with_the_message(self):
         with self.assertRaises(main.Unreachable):
             self.run_work([main.Unreachable("Couldn't claim paper 2104.14555 (timed out).")], loop=False)

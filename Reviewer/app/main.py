@@ -490,13 +490,17 @@ class Reviewer:
             what = changelog.describe((state["kind"], state["item"]) if state["item"] else None)
             # A writer may come back to a change it lost to a deadline, if it holds work that was sent back,
             # or that passed review but couldn't merge (changelog.can_return decides).
-            come_back = f" {changelog.LAPSED}" if (state["sent_back"] or state["updates_made"]
+            come_back = f" {changelog.after_lapse(change)}" if (state["sent_back"] or state["updates_made"]
                                                    or state["state"] == "conflict") and state["state"] != "blocked" else ""
             if state["state"] == "out_of_revisions":
                 why = (f"The reviewers sent it back {state['sent_back']} times (the first review and "
                        f"{state['sent_back'] - 1} revisions), so it is abandoned and {what} is free again.")
             elif state["state"] == "out_of_updates":
                 why = self._out_of_updates(change, rules) + f" {what[0].upper()}{what[1:]} is free again."
+            elif state["lapsed"] and changelog.upload_only(change):
+                why = (f"The writer's claim on {what} had already lapsed {changelog.LAPSES} times on this patch set, and "
+                       f"no new one was uploaded within {changelog.UPLOAD_MINUTES} minutes of restoring the change. "
+                       f"The {changelog.word(state['kind'])} is free for other writers.{come_back}")
             elif state["lapsed"] and state["state"] == "conflict":
                 why = (f"The writer didn't start bringing it up to date within {rules['hours']:g} hour(s) of being "
                        f"told it can't merge, so the claim on {what} lapsed and it is free for other "
