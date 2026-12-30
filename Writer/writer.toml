@@ -19,6 +19,12 @@ branch = "main"
 [arena]
 url = "https://arena.physlib.io/"
 
+# Where the reviewer server shares its build of main (Reviewer/server/README.md),
+# so Lean here compiles only what differs from it. Used only inside the
+# sandbox. Empty: every writer builds main for itself.
+[main_build]
+url = ""
+
 [agent]
 # Who runs the agent (writer/agents/; --agent overrides it):
 #   "claude"    Claude Code, on your Claude subscription

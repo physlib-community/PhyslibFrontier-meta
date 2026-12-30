@@ -378,6 +378,7 @@ class Reviewer:
         by the build worker while nothing is queued for it, and only with a dependency set already downloaded for a
         change it reviewed (a new one is checked against GitHub then). A change's build output is never
         kept: only merged code's."""
+        self.share_main_build()   # what is kept already, if it isn't shared yet (sharing was just turned on, say)
         kept = self.state.data.get("main_build") or {}
         try:
             main_rev = self.repo.fetch_branch()
@@ -415,6 +416,23 @@ class Reviewer:
             self.state.data["main_build_failed"] = main_rev
             log(f"Building `{self.cfg['gerrit']['branch']}` at {main_rev[:12]} failed (see {LOGS / 'main-build'}); "
                 "it is tried again when it next moves on.")
+        self.state.save()
+        self.share_main_build()
+
+    def share_main_build(self) -> None:
+        """Pack the kept build output of the target branch for writers to download, once per build. Only when this
+        server has a web address for it (BUILDS_HOST in server/.env)."""
+        kept = self.state.data.get("main_build") or {}
+        if not os.environ.get("BUILDS_HOST") or not kept or self.state.data.get("main_build_shared") == kept["commit"]:
+            return
+        try:
+            shared = self.sandbox.share_main_build(kept["commit"], kept["key"], LOGS / "main-build")
+        except (subprocess.SubprocessError, OSError):
+            shared = False   # never in the way of building the branch itself
+        log(f"Shared the build of `{self.cfg['gerrit']['branch']}` at {kept['commit'][:12]} with writers." if shared else
+            f"Couldn't pack the build of `{self.cfg['gerrit']['branch']}` for writers (see {LOGS / 'main-build'}); "
+            "they keep the last one until the next build.")
+        self.state.data["main_build_shared"] = kept["commit"]   # or tried: one that failed waits for the next build
         self.state.save()
 
     def abandon_stale(self) -> None:

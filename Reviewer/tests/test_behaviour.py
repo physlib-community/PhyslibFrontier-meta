@@ -78,6 +78,40 @@ def setup(world):
         changelog._reviewer_accounts = None   # every message counts, until a scenario trusts reviewer.toml
 
 
+# ------------------------------------------------------------ sharing main's build
+
+@steps.step("this server has a web address for its builds")
+def has_builds_host(world):
+    world.builds_host = "builds.example.org"
+
+
+@steps.step("it has built main")
+def has_built_main(world):
+    world.reviewer = reviewer(world)
+    world.reviewer.state.data["main_build"] = {"commit": "c" * 40, "key": "k"}
+    world.reviewer.repo = mock.Mock()
+    world.reviewer.repo.fetch_branch.return_value = "c" * 40   # main hasn't moved on since
+    world.reviewer.sandbox = mock.Mock()
+
+
+@steps.step("the build worker has nothing to build, twice")
+def nothing_to_build(world):
+    with mock.patch.dict(main.os.environ, {"BUILDS_HOST": getattr(world, "builds_host", "")}), \
+            mock.patch.object(main, "log"):
+        world.reviewer.refresh_main_build()
+        world.reviewer.refresh_main_build()
+
+
+@steps.step("main's build is packed for writers once")
+def packed_once(world):
+    world.reviewer.sandbox.share_main_build.assert_called_once_with("c" * 40, "k", main.LOGS / "main-build")
+
+
+@steps.step("nothing is packed for writers")
+def not_packed(world):
+    world.reviewer.sandbox.share_main_build.assert_not_called()
+
+
 # ------------------------------------------------------------ what a change may touch
 
 def commit(world, message_text, files):

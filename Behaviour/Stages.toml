@@ -25,6 +25,7 @@ rules = [
   "Writer: Limits",
   "Writer: The size of a change",
   "Writer: Every new patch set is made on the latest main",
+  "Writer: Starting from the reviewers' build of main",
   "Writer: Check runs the reviewer's static security checks first",
   "Writer: Working on one question with --loop",
   "Writer: The agent reads feedback only from the reviewers, the change's owner and me",
@@ -41,6 +42,7 @@ rules = [
   "Reviewer: A question's challenge and solution are a pair",
   "Reviewer: Trusted reviewers do the AI checks on their own computer",
   "Reviewer: Builds have a queue of their own",
+  "Reviewer: Writers can start from this server's build of main",
   "Reviewer: One model reviews a change from start to finish",
   "Reviewer: Reviewer keys",
 ]

@@ -1461,6 +1461,7 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
         sandbox.prepare_dependencies(log)
     except DependencyError as error:
         raise SystemExit(f"The project's dependency files aren't allowed: {error}") from None
+    sandbox.fetch_main_build(cfg.get("main_build", {}).get("url", ""), log)
 
     passed_ci = {"fingerprint": None, "failing": set()}   # the last run that passed, which a run on the very same files would repeat
 
