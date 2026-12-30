@@ -3,7 +3,7 @@ import { api } from "../../lib/api.js";
 import { useCoreLinks } from "../../lib/arena.jsx";
 import { openLibrary, outsideLinks, parseAddress } from "../../lib/library.js";
 import { useLoad } from "../../lib/useLoad.js";
-import CodeHead from "./CodeHead.jsx";
+import LibraryHead from "./LibraryHead.jsx";
 import FilePage from "./FilePage.jsx";
 import FileTree from "./FileTree.jsx";
 import { FolderPage, HomePage } from "./Folder.jsx";
@@ -15,11 +15,11 @@ function Place({ library, at }) {
   if (!at.path) return <HomePage />;
   const folder = library.folders.get(at.path);
   if (folder) return <FolderPage folder={folder} />;
-  return <p>The library has no file called <code>{at.path}</code>. <a href="#code">See all of it</a></p>;
+  return <p>The library has no file called <code>{at.path}</code>. <a href="#library">See all of it</a></p>;
 }
 
 // The library's code: its files, and one file or folder of them. The address says which (lib/library.js).
-export default function CodePage({ route }) {
+export default function LibraryPage({ route }) {
   const { data, failed } = useLoad("code", () => api("/api/code"));
   const { core, mirror } = useCoreLinks();
   const library = useMemo(() => (data?.commit ? openLibrary(data) : null), [data]);
@@ -27,12 +27,12 @@ export default function CodePage({ route }) {
   const at = parseAddress(route.argument);
   if (!library) {
     const words = data || failed ? "The library's code couldn't be loaded. Try again in a moment." : "Loading the library…";
-    return <section data-view="code"><h1 className="view-title">The code</h1><p className="muted" role="status">{words}</p></section>;
+    return <section data-view="library"><h1 className="view-title">Library</h1><p className="muted" role="status">{words}</p></section>;
   }
   return (
     <LibraryContext value={shared}>
-      <section data-view="code" className={at.path ? "code-page code-page--inside" : "code-page"}>
-        <CodeHead />
+      <section data-view="library" className={at.path ? "code-page code-page--inside" : "code-page"}>
+        <LibraryHead />
         {library.error && <p className="notice" role="status">{library.error}</p>}
         <div className="code-layout">
           <FileTree path={at.path} />

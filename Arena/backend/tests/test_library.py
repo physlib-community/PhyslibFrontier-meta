@@ -1,4 +1,4 @@
-"""The Code page's data: Lean files as blocks to read, and the library's files from a clone of the Core."""
+"""The Library page's data: Lean files as blocks to read, and the library's files from a clone of the Core."""
 import subprocess
 import sys
 import tempfile

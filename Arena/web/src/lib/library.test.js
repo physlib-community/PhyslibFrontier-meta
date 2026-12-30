@@ -22,11 +22,11 @@ test("folders, and what they hold together", () => {
 });
 
 test("a name leads to its result, by its end only when no other ends so", () => {
-  const solution = "#code/PhyslibFrontier/Waves/KleinGordon.lean:Klein.solution_unique";
+  const solution = "#library/PhyslibFrontier/Waves/KleinGordon.lean:Klein.solution_unique";
   assert.equal(linkOf(library, "Klein.solution_unique"), solution);
   assert.equal(linkOf(library, "solution_unique"), solution);
   assert.equal(linkOf(library, "mass"), null);
-  assert.equal(linkOf(library, "PhyslibFrontier.Atoms.Hydrogen"), "#code/PhyslibFrontier/Atoms/Hydrogen.lean");
+  assert.equal(linkOf(library, "PhyslibFrontier.Atoms.Hydrogen"), "#library/PhyslibFrontier/Atoms/Hydrogen.lean");
   assert.equal(linkOf(library, "constructor"), null);
 });
 

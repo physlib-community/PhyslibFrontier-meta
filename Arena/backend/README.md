@@ -6,8 +6,8 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | --- | --- |
 | [`server.py`](server.py) | The web server: pages, the API below, and its command-line options. |
 | [`submissions.py`](submissions.py) | The holding area: submitted questions, directions and papers, in SQLite. |
-| [`core.py`](core.py) | The link to the Core: reads `Questions/`, `Directions/` and `Papers/` from a clone of the repository, and opens a change when a submission is approved. It also gives the Code page the files and their history. |
-| [`library.py`](library.py) | The Code page: every file of the library, what each holds, when it last changed, its text, and searching them all. |
+| [`core.py`](core.py) | The link to the Core: reads `Questions/`, `Directions/` and `Papers/` from a clone of the repository, and opens a change when a submission is approved. It also gives the Library page the files and their history. |
+| [`library.py`](library.py) | The Library page: every file of the library, what each holds, when it last changed, its text, and searching them all. |
 | [`lean_file.py`](lean_file.py) | Splits a Lean file into its explanations and declarations, by its text alone; Lean is not run. |
 | [`reviewing.py`](reviewing.py) | The Review process page: the reviewers' handbooks, instructions and CI checks, read from the `Reviewer/` folder of the same checkout (`--reviewer-dir`; mounted read-only on a server), with Physlib's handbook pages downloaded as the reviewers do. |
 | [`behaviour.py`](behaviour.py) | The How it behaves page: the feature files of the `Behaviour/` folder of the same checkout (next to `--reviewer-dir`, or `--behaviour-dir`; mounted read-only on a server), parsed into rules, scenarios and steps. |

@@ -3,11 +3,13 @@ import { useEffect, useEffectEvent, useState } from "react";
 // The address's #fragment names the page: "#question/<id>" is the question page, for that id.
 const PAGES = {
   home: "home", workflow: "workflow", about: "about", propose: "propose", writer: "writer", reviewing: "reviewing", handbooks: "handbooks",
-  code: "code", technical: "technical", behaviour: "behaviour",
+  library: "library", technical: "technical", behaviour: "behaviour",
   question: "entry", direction: "entry", paper: "entry",
   goals: "goals", submit: "workflow", mine: "mine", maintainer: "maintainer", review: "maintainer", moderate: "moderate",
   // Addresses from before the Workflow page brought these together.
   activity: "workflow", board: "workflow", progress: "workflow", directions: "workflow", papers: "workflow",
+  // The Library page's first address.
+  code: "library",
 };
 // The page the header marks as current, for the pages it has no link to.
 const AREAS = { entry: "workflow", mine: "workflow", moderate: "workflow", behaviour: "technical" };
@@ -27,7 +29,7 @@ export function parseRoute(hash) {
 
 // Which of a page's own pages is shown: a goal, a handbook's page, or a file, whichever of its lines is asked for.
 const shown = ({ page, argument }) => {
-  if (page === "code") return argument.split(":")[0];
+  if (page === "library") return argument.split(":")[0];
   return ["entry", "handbooks"].includes(page) ? argument : "";
 };
 export const isSamePlace = (a, b) => a.page === b.page && shown(a) === shown(b);

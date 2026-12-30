@@ -29,9 +29,10 @@ test("a goal and the form to propose one belong to the list the reader came from
 
 test("another file or goal is another place; another line of the same file isn't", () => {
   const same = (a, b) => isSamePlace(parseRoute(a), parseRoute(b));
-  assert.deepEqual(at("#code/A/B.lean:12"), ["code", "code", "A/B.lean:12"]);
-  assert.ok(same("#code/A/B.lean:12", "#code/A/B.lean:read"));
-  assert.ok(!same("#code/A/B.lean", "#code/A/C.lean"));
+  assert.deepEqual(at("#library/A/B.lean:12"), ["library", "library", "A/B.lean:12"]);
+  assert.deepEqual(at("#code/A/B.lean:12"), at("#library/A/B.lean:12"));   // its first address
+  assert.ok(same("#library/A/B.lean:12", "#library/A/B.lean:read"));
+  assert.ok(!same("#library/A/B.lean", "#library/A/C.lean"));
   assert.ok(!same("#question/a", "#question/b"));
   assert.ok(same("#behaviour/a", "#behaviour/b"));
 });
