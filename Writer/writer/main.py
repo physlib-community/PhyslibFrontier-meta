@@ -37,7 +37,6 @@ Options:
     --agent api     run it with your Anthropic API key (./Writer/setup --api; the default
                     when neither is ready and a key is stored)
     --task TASK     with work: the task to do, instead of one chosen for you
-    --note TEXT     extra directions for the agent
     --no-upload     stop before uploading, leaving the change in Writer/.data/workspace
     --yes           upload without asking first (work always does: the reviewers check it)
 
@@ -1123,7 +1122,6 @@ def main() -> int:
     parser.add_argument("--goal", help=argparse.SUPPRESS)   # the old name of --question
     parser.add_argument("--direction", help="a direction's ID (default: one at random)")
     parser.add_argument("--paper", help="a paper's folder in Papers/, its arXiv ID (default: one at random)")
-    parser.add_argument("--note", default="")
     parser.add_argument("--no-upload", action="store_true")
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--public-key", action="store_true",
@@ -1754,7 +1752,7 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
         if attempt == 1:
             log(f"The agent starts on task `{task_id}`.")
         ctx.steps = Steps(OUTPUT["timeline"] or log)
-        submission = agents.backend(agent).run(cfg, system, args.note, ctx, make_tools(ctx), document)
+        submission = agents.backend(agent).run(cfg, system, ctx, make_tools(ctx), document)
         if submission and not submission.get("abandon"):
             log(f"The agent submitted its change{' again' if attempt > 1 else ''}, after {ctx.steps.summary()}.")
         if submission is None:

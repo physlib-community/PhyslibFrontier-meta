@@ -298,7 +298,7 @@ def _paper_tool(document):
     return read_paper
 
 
-def run(cfg: dict, system: str, note: str, ctx, tools: list, document=None) -> dict | None:
+def run(cfg: dict, system: str, ctx, tools: list, document=None) -> dict | None:
     s = settings(cfg)
     check_login()
     verify_tools()
@@ -308,7 +308,7 @@ def run(cfg: dict, system: str, note: str, ctx, tools: list, document=None) -> d
     system += "\nUse Writer MCP tools for all project operations. Call submit when finished."
     server = ToolServer(tools, ctx.log, s.get("max_tool_calls", 300), getattr(ctx, "steps", None))
     try:
-        _exec(s, system, note or "Start on the task.", server=server)
+        _exec(s, system, "Start on the task.", server=server)
     finally:
         server.close()
     return ctx.submission

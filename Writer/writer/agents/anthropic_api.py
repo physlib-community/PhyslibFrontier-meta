@@ -40,13 +40,13 @@ def problem(cfg: dict) -> str | None:
         f"No Anthropic API key is stored: run {choice.setup_command('--api')}."
 
 
-def run(cfg: dict, system: str, note: str, ctx, tools: list,
+def run(cfg: dict, system: str, ctx, tools: list,
         document: tuple[str, bytes] | None = None) -> dict | None:
     """Run the agent until it submits. `document` is a PDF to read, as (title, bytes)."""
     agent = cfg["agent"]
     api_key = api_key_from(cfg)
     client = anthropic.Anthropic(api_key=api_key, max_retries=4, timeout=1800)
-    kickoff: str | list = "Start on the task." + (f"\n\nA note from the person running you:\n{note}" if note else "")
+    kickoff: str | list = "Start on the task."
     if document:
         title, data = document
         kickoff = [{"type": "document", "title": title,

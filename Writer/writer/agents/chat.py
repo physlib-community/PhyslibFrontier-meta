@@ -149,7 +149,7 @@ def _trim(messages: list[dict], limit: int) -> None:
             message["content"] = message["content"][:300] + "\n[This older output was shortened to save space.]"
 
 
-def _kickoff(note: str, document: tuple[str, bytes] | None) -> str:
+def _kickoff(document: tuple[str, bytes] | None) -> str:
     kickoff = "Start on the task."
     if document:
         title, data = document
@@ -160,8 +160,6 @@ def _kickoff(note: str, document: tuple[str, bytes] | None) -> str:
         else:
             kickoff += (f"\n\nThe paper is {title}. Its PDF couldn't be turned into text here (install poppler's "
                         "pdftotext to have it), so read it with fetch_url from arxiv.org.")
-    if note:
-        kickoff += f"\n\nA note from the person running you:\n{note}"
     return kickoff
 
 
@@ -169,12 +167,12 @@ def _strip_thinking(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
-def run_loop(protocol, settings: dict, system: str, note: str, ctx, tools: list,
+def run_loop(protocol, settings: dict, system: str, ctx, tools: list,
              document: tuple[str, bytes] | None) -> dict | None:
     box = ToolBox([*tools, fetch_tool()], ctx.log, settings["max_tool_calls"], getattr(ctx, "steps", None))
     functions = [{"type": "function", "function": {"name": t.name, "description": t.description,
                                                    "parameters": t.schema}} for t in box.tools.values()]
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": _kickoff(note, document)}]
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": _kickoff(document)}]
     deadline = time.monotonic() + settings["timeout_minutes"] * 60
     nudges = 0
     for _ in range(settings["max_turns"]):

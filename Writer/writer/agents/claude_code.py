@@ -116,7 +116,7 @@ def _usage_limit(text: str) -> UsageLimit | None:
     return UsageLimit(text.strip()[:300], float(epoch[1]) if epoch else resets_at(text))
 
 
-def run(cfg: dict, system: str, note: str, ctx, tools: list,
+def run(cfg: dict, system: str, ctx, tools: list,
               document: tuple[str, bytes] | None = None) -> dict | None:
     """Run the agent with Claude Code until it submits. `document` is a PDF, as (title, bytes)."""
     claude = shutil.which("claude")
@@ -146,8 +146,6 @@ def run(cfg: dict, system: str, note: str, ctx, tools: list,
                         "project.")
             allowed.append("Read(./paper.pdf)")
             builtin.append("Read")
-        if note:
-            kickoff += f"\n\nA note from the person running you:\n{note}"
         command = [claude, "-p", kickoff,
                    "--system-prompt-file", str(folder / "system-prompt.md"),
                    "--mcp-config", str(folder / "mcp.json"), *ISOLATION_FLAGS,
