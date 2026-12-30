@@ -1,5 +1,4 @@
-import { useArena, useCoreLinks } from "../lib/arena.jsx";
-import { META } from "./links.js";
+import { useArena } from "../lib/arena.jsx";
 
 // The pages of About.
 const ABOUT = [
@@ -12,18 +11,13 @@ const ABOUT = [
 
 // The header's tabs: a page, or a menu of links. The phone menu shows the same.
 export function useNav() {
-  const { code, mirror } = useCoreLinks();
   const { state: { user, waiting } } = useArena();
   const count = waiting ? waiting.proposals + waiting.stuck + (waiting.needs_person || 0) : 0;
   return [
     { label: "Goals", href: "#goals" },
     { label: "Workflow", href: "#workflow" },
     ...(user?.maintainer ? [{ label: "Maintainer", href: "#maintainer", count }] : []),
-    { label: "View the code", links: [
-      { label: "Browse the Physlib-Frontier library", note: "on Gerrit", href: code, external: true },
-      { label: "Browse the Physlib-Frontier library", note: "on GitHub", href: mirror, external: true },
-      { label: "See the infrastructure code", note: "on GitHub", href: META, external: true },
-    ] },
+    { label: "View the code", href: "#code" },
     { label: "About", href: "#about", links: ABOUT, also: "technical" },
   ];
 }

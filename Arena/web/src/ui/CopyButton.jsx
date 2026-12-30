@@ -16,9 +16,9 @@ export function useCopy(rest = 2000) {
   return [result, copy];
 }
 
-export default function CopyButton({ text, className = "text-button copy" }) {
+export default function CopyButton({ text, label = "Copy", className = "text-button copy" }) {
   const [result, copy] = useCopy();
-  const words = { copied: "Copied", refused: "Select and copy" }[result] || "Copy";
+  const words = { copied: "Copied", refused: "Select and copy" }[result] || label;
   return <button className={className} type="button" onClick={() => copy(text)}>{words}</button>;
 }
 

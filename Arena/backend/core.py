@@ -120,9 +120,10 @@ class Core:
     def can_write(self) -> bool:
         return bool(self.user and self.password)
 
-    def _git(self, *args: str) -> str:
-        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(self.checkout), *args],
-                                capture_output=True, text=True, timeout=120,
+    def _git(self, *args: str, folder: Path | None = None, timeout: float = 120, encoding: str | None = "utf-8") -> str | bytes:
+        """What a git command prints, in the clone or another repository; as bytes if `encoding` is None."""
+        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(folder or self.checkout), *args],
+                                capture_output=True, timeout=timeout, encoding=encoding, errors=encoding and "replace",
                                 env={"GIT_TERMINAL_PROMPT": "0", "PATH": "/usr/bin:/bin:/usr/local/bin",
                                      "HOME": str(self.checkout.parent)})
         if result.returncode:
@@ -149,6 +150,49 @@ class Core:
             except (CoreError, OSError, subprocess.TimeoutExpired):
                 # Keep showing the last good copy.
                 self.error = "The Core server couldn't be reached; showing the last copy."
+
+    def commit(self) -> str | None:
+        """The commit of main being shown, or None before the first fetch."""
+        self.refresh()
+        return self._commit
+
+    def files(self) -> tuple[str, dict[str, str]]:
+        """The commit of main being shown, and its files, each with Git's id for its contents. Links are left out."""
+        with self._lock:   # not while a fetch is replacing them
+            commit = self._git("rev-parse", "HEAD").strip()
+            listed = self._git("ls-tree", "-r", "-z", commit).split("\0")
+        rows = [row.split("\t", 1) for row in listed if row.startswith("100")]
+        return commit, {path: about.split()[2] for about, path in rows}
+
+    def contents(self, path: str) -> tuple[int, str | None]:
+        """The size of one of `files()`, and its text, if it is text and not too long to show."""
+        file = self.checkout / path
+        with self._lock:
+            size, text = file.lstat().st_size, _read(file)
+        return size, None if text is None or "\0" in text else text
+
+    def packed_size(self) -> int | None:
+        """How large main is to download, as a .tar.gz like the one the Core server gives."""
+        try:
+            return len(self._git("archive", "--format=tar.gz", "HEAD", encoding=None))
+        except (CoreError, OSError, subprocess.TimeoutExpired):
+            return None
+
+    def history(self) -> tuple[str, str]:
+        """Every commit of main with the files it changed, and every commit's message, newest first, as Git prints them.
+
+        The clone holds only the newest commit, so the history is kept in a repository of its own, next to it, without
+        the files' old contents."""
+        folder = self.checkout.with_name("history.git")
+        if not (folder / "HEAD").is_file():
+            folder.mkdir(parents=True, exist_ok=True)
+            self._git("init", "-q", "--bare", folder=folder)
+        url = self.api_url + urllib.parse.quote(self.project)
+        self._git("fetch", "-q", "--no-tags", "--filter=blob:none", url, f"+refs/heads/{self.branch}:refs/heads/main",
+                  folder=folder, timeout=60)
+        files = self._git("-c", "core.quotepath=off", "log", "--no-merges", "--no-renames", "--name-only",
+                          "--format=%x00%H %ct", "main", folder=folder)
+        return files, self._git("log", "--format=%B", "main", folder=folder)
 
     def _file_url(self, path: str) -> str:
         return (f"{self.public_url}plugins/gitiles/{urllib.parse.quote(self.project)}/+/"
