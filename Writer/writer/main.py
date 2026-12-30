@@ -1461,7 +1461,8 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
         sandbox.prepare_dependencies(log)
     except DependencyError as error:
         raise SystemExit(f"The project's dependency files aren't allowed: {error}") from None
-    sandbox.fetch_main_build(cfg.get("main_build", {}).get("url", ""), log)
+    main_build = cfg.get("main_build", {})
+    sandbox.fetch_main_build(main_build.get("url", ""), main_build.get("min_files", 100), workspace, log)
 
     passed_ci = {"fingerprint": None, "failing": set()}   # the last run that passed, which a run on the very same files would repeat
 
@@ -1499,6 +1500,8 @@ def _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agen
         scripts = {path.name for path in CI_SCRIPTS.iterdir()
                    if path.is_file() and os.access(path, os.X_OK) and not path.name.startswith("0")}
         results, how = ci_in_order(run, failing, full, scripts)
+        if any(name == "build" and result.passed for name, result in results):
+            sandbox.note_built(workspace)
         passed, report = ci_report(results)
         if how == "all":
             passed_ci["failing"] = failing_after_build(results)

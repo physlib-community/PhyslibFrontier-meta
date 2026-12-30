@@ -343,18 +343,37 @@ class Sandbox:
         ready.write_text(toolchain)
         self.deps_volume = volume
 
-    def fetch_main_build(self, url: str, log=print) -> None:
+    def note_built(self, workspace, rev: str | None = None) -> None:
+        """Remember which Lean files the build folder now holds the output of: those of `rev`, or the
+        workspace's as they are. Only fetch_main_build reads it, so failing to is no reason to stop."""
+        note = self.state / "built.json"
+        try:
+            files = workspace.lean_files(rev or workspace.snapshot())
+            note.write_text(json.dumps({"dependencies": self.deps_volume, "files": files or {}}))
+        except (OSError, RuntimeError):
+            note.unlink(missing_ok=True)
+
+    def _built(self) -> dict[str, str]:
+        """What note_built remembered; nothing if it was built with other dependencies."""
+        try:
+            note = json.loads((self.state / "built.json").read_text())
+            return note["files"] if note["dependencies"] == self.deps_volume else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def fetch_main_build(self, url: str, min_files: int, workspace, log=print) -> None:
         """Start from the build output of `main` that the reviewer server shares at `url`, so that Lean compiles
         only what differs from it. Lake decides that from the sources, module by module, so an output a few
         merges old still helps and can't make a stale module pass for a fresh one.
 
-        Only merged code is built there, and what comes back is only ever used inside this sandbox. Taken once
-        per build of main, and only one made with this workspace's own dependencies. It is a head start and
-        nothing more: if anything goes wrong, the writer builds for itself as before."""
+        It replaces the output already here, which may hold most of `main` and the writer's own change. So it is
+        downloaded only when that leaves Lean at least `min_files` fewer files to compile, or nothing is built yet.
+
+        Only merged code is built there, and what comes back is only ever used inside this sandbox. Only one made
+        with this workspace's own dependencies is taken. It is a head start and nothing more: if anything goes
+        wrong, the writer builds for itself as before."""
         if not url.startswith("https://") or not self.deps_volume:
             return
-        key = self.deps_volume.removeprefix(f"{PREFIX}-deps-")
-        taken = self.state / "main-build.taken"
         base = url.rstrip("/")
         try:
             with _open(f"{base}/main-build.json", timeout=15) as response:
@@ -363,12 +382,19 @@ class Sandbox:
             if not (re.fullmatch(r"[0-9a-f]{40}", commit) and re.fullmatch(r"[0-9a-f]{64}", sha256)
                     and type(size) is int and 0 < size <= MAIN_BUILD_LIMIT):
                 raise ValueError("its description isn't one the writer understands")
-            if manifest["key"] != key:
+            if manifest["key"] != self.deps_volume.removeprefix(f"{PREFIX}-deps-"):
                 return      # built with other versions of Lean or the packages: no use here
-            built = (self.workspace / ".lake" / "build" / "lib").is_dir()
-            if built and taken.exists() and taken.read_text() == f"{key} {commit}":
-                return      # already started from this one
-            log(f"Downloading the reviewers' build of `main` ({size / 1e6:.0f} MB), so Lean compiles only what's new.")
+            shared = workspace.lean_files(commit)
+            saving = ""
+            if (self.workspace / ".lake" / "build" / "lib").is_dir():
+                if shared is None:
+                    return      # of a commit newer than this workspace's: it can't be compared
+                tree = workspace.snapshot()
+                saved = workspace.to_compile(tree, self._built()) - workspace.to_compile(tree, shared)
+                if saved < min_files:
+                    return
+                saving = f": about {saved} fewer files for Lean to compile"
+            log(f"Downloading the reviewers' build of `main` ({size / 1e6:.0f} MB){saving}.")
             with tempfile.TemporaryDirectory(prefix="main-build-", dir=self.state) as tmp:
                 archive = Path(tmp) / "main-build.tar.gz"
                 _download(f"{base}/main-build-{commit}.tar.gz", archive, size, sha256)
@@ -381,8 +407,8 @@ class Sandbox:
                                    network="none", workdir="/work", timeout_minutes=MAIN_BUILD_MINUTES)
             if not result.passed:
                 raise ValueError(f"unpacking it failed: {result.output.strip()[-300:]}")
-            taken.write_text(f"{key} {commit}")
-        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
+            self.note_built(workspace, commit)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
             log(f"Couldn't use the reviewers' build of `main` ({error}); building it here instead.")
 
     def _volume_exists(self, volume: str) -> bool:

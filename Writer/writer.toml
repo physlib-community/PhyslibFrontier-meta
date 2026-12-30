@@ -23,7 +23,9 @@ url = "https://arena.physlib.io/"
 # so Lean here compiles only what differs from it. Used only inside the
 # sandbox. Empty: every writer builds main for itself.
 [main_build]
-url = ""
+url = "https://frontier-cache.physlib.io"
+min_files = 100                 # downloaded only if it saves Lean compiling at least this many files:
+                                # downloading and unpacking it takes a minute or more
 
 [agent]
 # Who runs the agent (writer/agents/; --agent overrides it):

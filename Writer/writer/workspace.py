@@ -237,6 +237,35 @@ class Workspace:
         finally:
             index.unlink(missing_ok=True)
 
+    # ------------------------------------------------------------ what Lean has to compile
+
+    def lean_files(self, rev: str) -> dict[str, str] | None:
+        """Each Lean file in a commit or tree, with the id of its contents; None if git doesn't have `rev`."""
+        listing = self._run_git("ls-tree", "-r", rev)
+        if listing.returncode != 0:
+            return None
+        entries = (line.split("\t", 1) for line in listing.stdout.splitlines())
+        return {path: about.split()[2] for about, path in entries if path.endswith(".lean")}
+
+    def to_compile(self, tree: str, built: dict[str, str]) -> int:
+        """How many of `tree`'s Lean files need compiling when those in `built` (as from lean_files) already are:
+        the ones that differ, and every file that imports one of them, directly or not."""
+        files = {path.removesuffix(".lean").replace("/", "."): (path, blob)
+                 for path, blob in (self.lean_files(tree) or {}).items()}
+        importers: dict[str, list[str]] = {}
+        # Exits with 1 when nothing matches: then no file imports another.
+        for line in self._run_git("grep", "-E", r"^((public|private|meta) +)*import +", tree, "--",
+                                  "*.lean").stdout.splitlines():
+            path, text = line.removeprefix(f"{tree}:").split(":", 1)
+            importers.setdefault(text.split()[-1], []).append(path.removesuffix(".lean").replace("/", "."))
+        stale = {module for module, (path, blob) in files.items() if built.get(path) != blob}
+        waiting = list(stale)
+        while waiting:
+            new = set(importers.get(waiting.pop(), ())) & files.keys() - stale
+            stale |= new
+            waiting += new
+        return len(stale)
+
     # ------------------------------------------------------------ paths
 
     def path(self, relative: str) -> Path:
