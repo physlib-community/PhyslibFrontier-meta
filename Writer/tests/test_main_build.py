@@ -91,6 +91,8 @@ class MainBuild(unittest.TestCase):
         shared.main_moves_on("P/Alone.lean")     # nothing imports it: one file to compile
         shared.fetch()
         self.assertEqual(shared.downloads, 1)
+        self.assertIn("Using the build already here", shared.logged[-1])
+        self.assertIn("about 1.", shared.logged[-1])
         shared.main_moves_on("P/Base.lean")      # everything imports it
         shared.fetch()
         self.assertEqual((shared.downloads, shared.unpacked), (2, 2))
@@ -132,6 +134,13 @@ class MainBuild(unittest.TestCase):
         self.assertEqual(shared.downloads, 1)
         shared.fetch()
         self.assertEqual(shared.downloads, 1)
+        self.assertIn("Using the build already here", shared.logged[-1])
+
+    def test_one_made_with_other_versions_is_left_and_said_so(self):
+        shared = Shared("other")
+        shared.fetch()
+        self.assertEqual(shared.downloads, 0)
+        self.assertIn("other versions", shared.logged[-1])
 
     def test_it_is_taken_again_when_the_build_folder_is_gone(self):
         shared = Shared()
