@@ -3,8 +3,6 @@ import { useArena } from "../lib/arena.jsx";
 // The pages of About.
 const ABOUT = [
   { label: "Overview", href: "#about" },
-  { label: "Propose a goal", href: "#propose" },
-  { label: "Run a writer", href: "#writer" },
   { label: "How review works", href: "#reviewing" },
   { label: "Handbooks", href: "#handbooks" },
 ];
@@ -18,6 +16,7 @@ export function useNav() {
     { label: "Workflow", href: "#workflow" },
     ...(user?.maintainer ? [{ label: "Maintainer", href: "#maintainer", count }] : []),
     { label: "Library", href: "#library" },
+    { label: "Contribute", href: "#contribute" },
     { label: "About", href: "#about", links: ABOUT, also: "technical" },
   ];
 }

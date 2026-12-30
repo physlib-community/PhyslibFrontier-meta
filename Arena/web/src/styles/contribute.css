@@ -1,0 +1,42 @@
+/* The Contribute page: what the reader wants to do, then the ways to do it. */
+.contribute { max-width: 62rem; margin-inline: auto; }
+.contribute .view-title { margin-bottom: 2rem; }
+.ask { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ask legend { margin-bottom: 1rem; padding: 0; font: 400 var(--title-xs)/1.2 var(--serif); letter-spacing: -.015em; }
+.ask-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .875rem; }
+.ask label { position: relative; display: flex; flex-direction: column; gap: .5rem; padding: 1.2rem 1.3rem 1.3rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; transition: border-color .15s; }
+.ask label:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.ask label:has(:checked) { border-color: var(--accent); background: var(--accent-tint); box-shadow: 0 0 0 1px var(--accent); }
+.ask label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ask input { position: absolute; opacity: 0; }
+.ask strong { font-weight: 500; font-size: 1.125rem; line-height: 1.35; letter-spacing: -.01em; }
+.ask label span { color: var(--muted); font-size: var(--text-md); line-height: 1.5; }
+.unsure { margin-top: 1.25rem; color: var(--muted); font-size: var(--text-md); }
+
+.path { margin-top: 3rem; }
+.path > h2 { margin-bottom: 1.5rem; font: 400 var(--title-md)/1.25 var(--serif); letter-spacing: -.015em; }
+.activity { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: .75rem 3rem; padding-block: 1.9rem 2.1rem; border-top: 1px solid var(--border); scroll-margin-top: var(--header-height); }
+.activity h3 { margin: 0; font-size: 1.125rem; font-weight: 500; line-height: 1.4; letter-spacing: -.01em; }
+.activity h3 small { display: block; margin-top: .15rem; color: var(--muted); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; }
+.activity .guide-text { margin-top: 0; }
+.activity .guide-text > * + * { margin-top: .95rem; }
+.activity .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.4rem; }
+.activity details { font-size: var(--text-md); }
+.activity summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.activity details p { margin-top: .6rem; color: var(--muted); line-height: 1.6; }
+.activity .steps { padding-left: 1.3em; list-style: decimal; }
+.activity .steps li + li { margin-top: .6rem; }
+.activity .example { color: var(--muted); font-size: var(--text-md); }
+
+.options { margin-bottom: 0; border-bottom: 1px solid var(--border); }
+.options > div { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: .2rem 1.25rem; padding: .6rem 0; border-top: 1px solid var(--border); }
+.options dt { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
+.options dd { margin: 0; color: var(--muted); font-size: var(--text-md); line-height: 1.55; }
+.guide-text .options code { padding: 0; background: none; font: .92em var(--mono); }
+.guide-text .options dt code { font: 500 var(--text-sm)/1.6 var(--mono); }
+
+@media (max-width: 760px) {
+  .ask-options, .activity, .options > div { grid-template-columns: minmax(0, 1fr); }
+  .ask label { gap: .3rem; padding: 1rem 1.1rem; }
+  .path { margin-top: 2.25rem; }
+}

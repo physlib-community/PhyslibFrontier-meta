@@ -1,8 +1,7 @@
 import { useArena } from "./lib/arena.jsx";
 import AboutPage from "./pages/about/AboutPage.jsx";
-import ProposePage from "./pages/about/ProposePage.jsx";
-import WriterPage from "./pages/about/WriterPage.jsx";
 import BehaviourPage from "./pages/behaviour/BehaviourPage.jsx";
+import ContributePage from "./pages/contribute/ContributePage.jsx";
 import LibraryPage from "./pages/library/LibraryPage.jsx";
 import EntryPage from "./pages/entry/EntryPage.jsx";
 import GoalsPage from "./pages/goals/GoalsPage.jsx";
@@ -26,8 +25,7 @@ const PAGES = {
   entry: EntryPage,
   library: LibraryPage,
   about: AboutPage,
-  propose: ProposePage,
-  writer: WriterPage,
+  contribute: ContributePage,
   reviewing: ReviewingPage,
   handbooks: HandbooksPage,
   technical: TechnicalPage,

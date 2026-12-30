@@ -27,7 +27,8 @@ TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')
 # Keep the return destination on the Arena, including its goal and handbook deep links.
 RETURN_HASH = re.compile(
-    r'#(?:home|activity|workflow|goals|directions|submit|mine|mine/reviewer-keys|review|maintainer|about|propose|writer|technical|papers'
+    r'#(?:home|activity|workflow|goals|directions|mine|mine/reviewer-keys|review|maintainer|about|propose|writer|technical|papers'
+    r'|contribute(?:/(?:ai|physics|method))?|submit(?:/(?:question|direction|paper))?'
     r'|(?:question|goal|direction)/[a-z0-9-]{1,64}|paper/[A-Za-z0-9._-]{1,64}'
     r'|(?:library|code)(?:/[A-Za-z0-9._%:/-]{1,400})?'
     r'|behaviour(?:/[A-Za-z0-9_-]{1,128})?'

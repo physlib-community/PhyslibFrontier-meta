@@ -2,12 +2,14 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 // The address's #fragment names the page: "#question/<id>" is the question page, for that id.
 const PAGES = {
-  home: "home", workflow: "workflow", about: "about", propose: "propose", writer: "writer", reviewing: "reviewing", handbooks: "handbooks",
+  home: "home", workflow: "workflow", about: "about", contribute: "contribute", reviewing: "reviewing", handbooks: "handbooks",
   library: "library", technical: "technical", behaviour: "behaviour",
   question: "entry", direction: "entry", paper: "entry",
   goals: "goals", submit: "workflow", mine: "mine", maintainer: "maintainer", review: "maintainer", moderate: "moderate",
   // Addresses from before the Workflow page brought these together.
   activity: "workflow", board: "workflow", progress: "workflow", directions: "workflow", papers: "workflow",
+  // The Contribute page took the place of these two.
+  propose: "contribute", writer: "contribute",
   // The Library page's first address.
   code: "library",
 };
@@ -34,10 +36,12 @@ const shown = ({ page, argument }) => {
 };
 export const isSamePlace = (a, b) => a.page === b.page && shown(a) === shown(b);
 
-// A goal's page, and the form to propose one, belong to the list the reader came from: Goals or Workflow.
+// A goal's page belongs to the list the reader came from, Goals or Workflow. The form to propose one
+// (#submit, or #submit/<kind>) opens over that list too, or over the Contribute page.
 export function withOrigin(route, last = "workflow") {
-  const listed = route.view !== "submit" && ["goals", "workflow"].includes(route.page);
-  const origin = listed ? route.page : last;
+  const opener = route.view !== "submit" && ["goals", "workflow", "contribute"].includes(route.page);
+  let origin = opener ? route.page : last;
+  if (route.page === "entry" && origin === "contribute") origin = "goals";
   if (route.view === "submit") return { ...route, origin, page: origin, area: origin };
   return { ...route, origin, area: route.page === "entry" ? origin : route.area };
 }

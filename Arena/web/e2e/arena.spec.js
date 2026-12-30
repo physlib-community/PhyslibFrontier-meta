@@ -220,3 +220,29 @@ test("the library: its numbers, a file's source and lines, reading it, and searc
   await page.locator(".read p").getByRole("link", { name: "Waves.wave" }).click();
   await expect(page.locator(".declaration.picked")).toContainText("A wave.");
 });
+
+test("contributing: what the reader wants to do, the commands for their AI, and the form for a paper", async ({ page }) => {
+  await open(page, "home");
+  await page.locator("#arena-nav").getByRole("link", { name: "Contribute" }).click();
+  await expect(page.getByRole("link", { name: "How the Arena works" })).toBeVisible();
+  await page.getByText("Use my AI to help formalize physics").click();
+  await expect(page).toHaveURL(/#contribute\/ai$/);
+  await expect(page.locator(".activity h3")).toHaveText(["Set up", "Write", "Lend the reviewer a key", "Become a trusted reviewer",
+    "Write, and review its own changesTrusted reviewers", "ReviewTrusted reviewers"]);
+  const picker = page.getByRole("button", { name: /What runs the writer/ });
+  await picker.click();
+  await page.getByRole("option", { name: "ChatGPT subscription" }).click();
+  await expect(page.getByText("physlib-frontier write-review --agent codex --loop")).toBeVisible();
+  await picker.click();
+  await page.getByRole("option", { name: "local model (Ollama)" }).click();
+  await expect(page.getByText(/^Reviewing needs a Claude subscription/)).toHaveCount(2);
+  await page.getByRole("radio", { name: /Use my AI/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("link", { name: "Add a paper" }).click();
+  await expect(page.getByLabel("arXiv ID or link")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#contribute\/physics$/);
+  await expect(page.getByRole("heading", { name: "Add a paper" })).toBeVisible();
+  await page.goto("/#writer");
+  await expect(page.getByRole("heading", { name: "Put your AI to work" })).toBeVisible();
+});

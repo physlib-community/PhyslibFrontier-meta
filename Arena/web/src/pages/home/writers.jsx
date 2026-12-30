@@ -63,10 +63,21 @@ const ApiSetup = () => (
   </>
 );
 
+const OpenAIStyleSetup = () => (
+  <>
+    You need <Uv />, git, Docker, the API's key in <code>OPENAI_API_KEY</code>, and <CoreAccount /> Name the model
+    with <code>--model</code>. For a provider other than OpenAI, also give its address in <code>writer.toml</code>. <MoreModels />
+  </>
+);
+
+// `flags` choose it in a command. Only some can review: those the reviewer's servers use too.
 export const WRITERS = [
-  { name: "claude", label: "Claude subscription", command: "physlib-frontier work --loop", Setup: ClaudeSetup },
-  { name: "codex", label: "ChatGPT subscription", command: "physlib-frontier work --agent codex --loop", Setup: CodexSetup },
-  { name: "ollama", label: "local model (Ollama)", command: "physlib-frontier work --agent ollama --model qwen3.5:9b --loop", Setup: OllamaSetup },
-  { name: "opencode", label: "local model (opencode)", command: "physlib-frontier work --agent opencode --model ollama/qwen3.5:9b --loop", Setup: OpencodeSetup },
-  { name: "api", label: "Anthropic API key", command: "physlib-frontier work --agent api --loop", Setup: ApiSetup },
+  { name: "claude", label: "Claude subscription", flags: "", reviews: true, Setup: ClaudeSetup },
+  { name: "codex", label: "ChatGPT subscription", flags: "--agent codex", reviews: true, Setup: CodexSetup },
+  { name: "ollama", label: "local model (Ollama)", flags: "--agent ollama --model qwen3.5:9b", Setup: OllamaSetup },
+  { name: "opencode", label: "local model (opencode)", flags: "--agent opencode --model ollama/qwen3.5:9b", Setup: OpencodeSetup },
+  { name: "openai", label: "OpenAI-style API", flags: "--agent openai --model MODEL", Setup: OpenAIStyleSetup },
+  { name: "api", label: "Anthropic API key", flags: "--agent api", reviews: true, Setup: ApiSetup },
 ];
+
+export const commandFor = (writer, what, rest = "") => ["physlib-frontier", what, writer.flags, rest].filter(Boolean).join(" ");
