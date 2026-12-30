@@ -189,11 +189,6 @@ Feature: What the writer does
       When the new patch set is ready to upload
       Then the writer doesn't restore the change, saying change 90 has it
 
-    Scenario: The AI's usage limit is reached part-way through a revision
-      Given my claimed change was sent back
-      When the AI's usage limit is reached while revising it
-      Then the writer hands the direction back at once, and may come back to it
-
   Rule: Limits
 
     Scenario: A change gets at most 8 patch sets before it passes review

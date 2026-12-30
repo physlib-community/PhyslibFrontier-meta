@@ -525,39 +525,6 @@ def leaves_it(world, number):
     assert f"in change {number}" in world.problem and world.asked == [], (world.problem, world.asked)
 
 
-@steps.step("the AI's usage limit is reached while revising it")
-def limit_part_way(world):
-    c = world.changes[-1]
-
-    def limited(*args):
-        args[-1]["claim"] = main.Claim(CORE, {}, CONFIG, c, changelog.item_of(c), new=False)
-        raise main.UsageLimit("limit reached")
-
-    def run():
-        args = types.SimpleNamespace(agent=None, change=5, question=None, direction=None, paper=None, no_upload=True)
-        with mock.patch.object(main, "_round", limited), mock.patch.object(main, "find_revision", return_value=c), \
-                mock.patch.object(main, "choose_agent", return_value="claude-code"), \
-                mock.patch.object(main, "load_env", return_value={}), mock.patch.object(main, "check_docker"), \
-                mock.patch.object(main, "DATA", world.dir), \
-                mock.patch.object(main, "resolve_task", return_value=({}, "direction")):
-            try:
-                main.run_round(args, "auto", True, CORE, CONFIG, TASKS, "")
-            except main.UsageLimit:
-                return
-            raise AssertionError("the limit was swallowed")
-    asking_gerrit(world, run)
-
-
-@steps.step("the writer hands the direction back at once, and may come back to it")
-def handed_back(world):
-    (path, body), = world.asked
-    assert path.endswith("/abandon") and changelog.LAPSED in body["message"], world.asked
-    c = world.changes[-1]
-    c["messages"].append(message(59, changelog.ABANDON, "Abandoned\n\n" + body["message"], 2, CLAIM_DAY))
-    c["status"] = "ABANDONED"
-    assert changelog.can_return(c, CONFIG) and not changelog.upload_only(c)
-
-
 @steps.step("the writer may not come back to it")
 def may_not_return(world):
     assert not changelog.can_return(world.changes[-1], CONFIG)

@@ -30,9 +30,7 @@ clean-up, don't claim anything. Below, G is the item.
    second lapse with no new patch set, the writer no longer holds G while it works: it gets G back only
    by uploading a new patch set (`LAPSED_AGAIN`), if G is still free then. Gerrit takes no patch set on
    an abandoned change, so it restores the change just before uploading; one restored with nothing
-   uploaded within `UPLOAD_MINUTES` is abandoned again. A new patch set starts the count afresh. A
-   writer that has to stop part-way (its AI's usage limit, say) hands G back early in the same way,
-   which counts as a lapse.
+   uploaded within `UPLOAD_MINUTES` is abandoned again. A new patch set starts the count afresh.
 
 Keeping up with main (every change, claimed or not): the writer makes each new patch set on the
 latest `main`, so it has no conflicts when it is reviewed. If a change passes review but `main` has
@@ -322,7 +320,7 @@ def says_lapsed(text: str) -> bool:
 
 def is_lapse(change: dict, message: dict) -> bool:
     """Whether a message is the claim lapsing: a reviewer server abandoning the change at a deadline, or its
-    owner handing it back."""
+    owner doing so because the upload it was restored for failed."""
     if message.get("tag") != ABANDON or not says_lapsed(message.get("message", "")):
         return False
     owner = (change.get("owner") or {}).get("_account_id")
@@ -357,7 +355,7 @@ def upload_deadline(change: dict) -> float:
 def restarts_the_clock(change: dict, message: dict) -> bool:
     """Whether, after this message, the claim's writer may start its clock again by working again: the
     reviewer server's verdict, its conflict note, or its abandoning the change (a lapse), not its progress
-    notes while reviewing. The writer handing the change back counts as a lapse."""
+    notes while reviewing. A failed upload (is_lapse) counts too."""
     tag = message.get("tag")
     return is_lapse(change, message) or by_reviewer(message) and (tag == ABANDON or (is_reviewer_tag(tag) and tag not in (STARTED, STAGE)))
 

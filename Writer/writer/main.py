@@ -333,8 +333,8 @@ class Claim:
         self._stop.set()
 
     def hand_back(self, why: str) -> None:
-        """Stop part-way through a revision: abandon the change for now, so what it works on is free, saying
-        how the writer may get it back (changelog.after_lapse: this counts as a lapse)."""
+        """Abandon a change restored only to upload (reopen_to_upload) when the upload failed, so what it works on
+        is free again at once, saying how the writer may get it back. This counts as a lapse."""
         self.stop()
         try:
             gerrit_request(self.cfg, self.env, f"changes/{self.change['id']}/abandon",
@@ -1285,13 +1285,6 @@ def run_round(args, task_id: str, yes: bool, cfg: dict, reviewer_cfg: dict, task
     try:
         return _round(args, task_id, yes, cfg, reviewer_cfg, tasks, project_url, core, agent, env,
                       *((task, works_on) if task_id != "auto" else (None, None)), revision, held)
-    except UsageLimit:
-        # Nothing more happens on it until the limit resets, so others may have it meanwhile. (A new claim
-        # with nothing uploaded is released below.)
-        claim = held.get("claim")
-        if claim and not claim.new and not claim.uploaded:
-            claim.hand_back("its AI's usage limit is reached.")
-        raise
     finally:
         if watcher:
             watcher.stop()
@@ -2103,7 +2096,7 @@ def work(args, cfg: dict, reviewer_cfg: dict, tasks: dict, project_url: str) -> 
                     return 75
                 wait = max(600.0, limit.resets_at - time.time() + 120) if limit.resets_at else 1800.0
                 code, limited = None, True
-                log(f"\nYour AI's usage limit is reached ({limit}). Nothing is claimed meanwhile. Waiting until "
+                log(f"\nYour AI's usage limit is reached ({limit}). Nothing new is claimed meanwhile. Waiting until "
                     f"{time.strftime('%H:%M', time.localtime(time.time() + wait))}, then carrying on.")
             except AgentError as error:
                 if not args.loop:

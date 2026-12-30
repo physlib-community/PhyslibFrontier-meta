@@ -56,7 +56,7 @@ class NetworkBlips(unittest.TestCase):
             code, waits, logged = self.run_work(rounds, paper=None)
         self.assertEqual((code, waits), (0, [1800.0, 1800.0]))
         self.assertEqual((backend.ask_json.call_count, rounds.call_count), (2, 2))
-        self.assertIn("Nothing is claimed meanwhile", logged)
+        self.assertIn("Nothing new is claimed meanwhile", logged)
 
     def test_without_loop_it_stops_with_the_message(self):
         with self.assertRaises(main.Unreachable):
