@@ -189,7 +189,7 @@ test("the Maintainer page: what waits, and asking for another review", async ({ 
   await expect(page.getByText("1 key from 1 person")).toBeVisible();
 });
 
-test("the code: its numbers, a file's source and lines, reading it, and searching", async ({ page }) => {
+test("the library: its numbers, a file's source and lines, reading it, and searching", async ({ page }) => {
   const path = "PhyslibFrontier/Waves/Basic.lean";
   const text = "/-! # Waves -/\n/-- A wave. -/\ntheorem wave : True := by\n  trivial\n";
   answers.code = { commit: "abc", error: null, names: [["Waves.wave", 0, 3, "theorem"]],
@@ -201,7 +201,7 @@ test("the code: its numbers, a file's source and lines, reading it, and searchin
     { type: "declaration", kind: "theorem", name: "wave", full: "Waves.wave", private: false, statement: "theorem wave : True", body: ":= by\n  trivial", doc: "A wave.", line: 2, at: 3, end: 4 }] };
   answers["code/search"] = { paths: [path], count: 1 };
   await open(page, "home");
-  await page.locator("#arena-nav").getByRole("link", { name: "View the code" }).click();
+  await page.locator("#arena-nav").getByRole("link", { name: "Library", exact: true }).click();
   await expect(page.getByText("Lemmas and theorems")).toBeVisible();
   await expect(page.getByText("Changes merged")).toHaveCount(0);   // not known
   await page.getByText("Download · 7.2 MB unpacked").click();

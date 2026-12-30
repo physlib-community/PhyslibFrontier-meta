@@ -3,7 +3,7 @@ import AboutPage from "./pages/about/AboutPage.jsx";
 import ProposePage from "./pages/about/ProposePage.jsx";
 import WriterPage from "./pages/about/WriterPage.jsx";
 import BehaviourPage from "./pages/behaviour/BehaviourPage.jsx";
-import CodePage from "./pages/code/CodePage.jsx";
+import LibraryPage from "./pages/library/LibraryPage.jsx";
 import EntryPage from "./pages/entry/EntryPage.jsx";
 import GoalsPage from "./pages/goals/GoalsPage.jsx";
 import HomePage from "./pages/home/HomePage.jsx";
@@ -24,7 +24,7 @@ const PAGES = {
   goals: GoalsPage,
   workflow: WorkflowPage,
   entry: EntryPage,
-  code: CodePage,
+  library: LibraryPage,
   about: AboutPage,
   propose: ProposePage,
   writer: WriterPage,

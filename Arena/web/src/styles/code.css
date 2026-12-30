@@ -1,6 +1,7 @@
-/* The Code page. */
+/* The Library page. */
 .code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
 .code-head .view-title { margin: 0; }
+.code-lead { margin: .5rem 0 0; color: var(--muted); }
 .download { position: relative; }
 .download > summary { list-style: none; }
 .download > summary::-webkit-details-marker { display: none; }
@@ -109,7 +110,7 @@
   .browse[open] > summary { margin-bottom: .75rem; }
   .tree { max-height: 22rem; }
   .code-stats { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
-  .code-page--inside :is(.code-stats, .code-outside) { display: none; }
+  .code-page--inside :is(.code-lead, .code-stats, .code-outside) { display: none; }
   .code-table :is(td, th):last-child { display: none; }
   .row-number { width: 2.75rem; padding-right: .5rem; }
 }

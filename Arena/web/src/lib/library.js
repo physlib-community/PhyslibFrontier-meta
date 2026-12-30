@@ -1,4 +1,4 @@
-// The library's files as the Code page shows them: folders, names, addresses, searching, and links to
+// The library's files as the Library page shows them: folders, names, addresses, searching, and links to
 // the same place on the Core server and the mirror. The files come from the backend (`library.py`).
 import { highlightLean } from "./lean.js";
 
@@ -79,10 +79,10 @@ export function linkOf(library, text) {
   return library.files.has(module) ? address(module) : null;
 }
 
-// ---- Addresses: #code/<path>, then :12 or :12-20 for lines of the source, :read for the file as a
+// ---- Addresses: #library/<path>, then :12 or :12-20 for lines of the source, :read for the file as a
 // document, or :<name of a result> for its place in that document.
 
-export const address = (path, at = "") => `#code/${path}${at ? `:${at}` : ""}`;
+export const address = (path, at = "") => `#library/${path}${at ? `:${at}` : ""}`;
 export const lineRange = (from, to) => (to > from ? `${from}-${to}` : `${from}`);
 
 export function parseAddress(argument) {

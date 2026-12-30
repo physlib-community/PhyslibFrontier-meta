@@ -1,4 +1,4 @@
-"""The library's code, for the Code page (/api/code): what files there are, what each one holds, and its text.
+"""The library's code, for the Library page (/api/code): what files there are, what each one holds, and its text.
 
 Everything comes from the Core server, through the clone of main that `core.py` keeps. What a file holds is
 worked out once for each version of it. When each file last changed needs the whole history, which is fetched

@@ -14,7 +14,7 @@ const GOALS = {
 export function Crumbs({ path }) {
   return (
     <nav className="crumbs" aria-label="Where this is">
-      <a href="#code">The code</a>
+      <a href="#library">Library</a>
       {parents(path).map((folder) => <Fragment key={folder}><span aria-hidden="true">/</span><a href={address(folder)}>{baseName(folder)}</a></Fragment>)}
       <span aria-hidden="true">/</span><span aria-current="page">{baseName(path)}</span>
     </nav>
@@ -53,7 +53,7 @@ export function FolderPage({ folder }) {
   return (
     <>
       <Crumbs path={folder.path} />
-      <div className="file-head"><h2>{folder.path === LIBRARY ? "The library" : inWords(folder.name)}</h2></div>
+      <div className="file-head"><h2>{folder.path === LIBRARY ? LIBRARY : inWords(folder.name)}</h2></div>
       <div className="file-bar">
         <p>{facts.filter(Boolean).join(" · ")}</p>
         <p className="file-links">
@@ -85,7 +85,7 @@ export function HomePage() {
   const goals = Object.keys(GOALS).filter((path) => library.folders.has(path));
   return (
     <>
-      <h2 className="code-heading">The library, by field</h2>
+      <h2 className="code-heading">By field</h2>
       <Listing rows={(own?.folders || []).map((folder) => folderRow(folder, inWords(folder.name)))} />
       <Short title="Changed most recently" rows={recent.map(({ path, title, changed }) => ({ path, label: title || baseName(path), sub: `${path.replace(`${LIBRARY}/`, "")} · ${day(changed)}` }))} />
       <Short title="Goals kept with the code" rows={goals.map((path) => ({ path, label: path, sub: GOALS[path] }))} />

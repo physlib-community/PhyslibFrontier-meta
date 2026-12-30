@@ -17,7 +17,7 @@ export function useNav() {
     { label: "Goals", href: "#goals" },
     { label: "Workflow", href: "#workflow" },
     ...(user?.maintainer ? [{ label: "Maintainer", href: "#maintainer", count }] : []),
-    { label: "View the code", href: "#code" },
+    { label: "Library", href: "#library" },
     { label: "About", href: "#about", links: ABOUT, also: "technical" },
   ];
 }

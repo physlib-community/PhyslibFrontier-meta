@@ -52,12 +52,18 @@ function Stats({ stats }) {
   return <dl className="code-stats">{shown.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-export default function CodeHead() {
+export default function LibraryHead() {
   const { library, links } = useLibrary();
   const { mirror } = useCoreLinks();
   return (
     <header>
-      <div className="code-head"><h1 className="view-title">The code</h1><Download /></div>
+      <div className="code-head">
+        <div>
+          <h1 className="view-title">Library</h1>
+          <p className="code-lead">PhyslibFrontier: all the Lean code written so far, checked and merged.</p>
+        </div>
+        <Download />
+      </div>
       <Stats stats={library.stats} />
       <p className="code-outside">
         Also on <ExternalLink href={links.files}>Gerrit</ExternalLink> and the <ExternalLink href={mirror}>GitHub mirror</ExternalLink>.{" "}

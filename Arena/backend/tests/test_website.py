@@ -55,11 +55,11 @@ class WebsiteTest(unittest.TestCase):
 class ReturnTest(unittest.TestCase):
     def test_signing_in_comes_back_to_the_websites_pages(self):
         for address in ("#home", "#workflow", "#submit", "#behaviour", "#mine/reviewer-keys", "#direction/band-theory",
-                        "#question/a-question", "#paper/2104.14555", "#code", "#code/PhyslibFrontier/A.lean:12-20"):
+                        "#question/a-question", "#paper/2104.14555", "#library", "#library/PhyslibFrontier/A.lean:12-20", "#code/README.md"):
             self.assertTrue(RETURN_HASH.fullmatch(address), address)
 
     def test_and_nowhere_else(self):
-        for address in ("", "https://example.com", "#mine/other", "#direction/", "#direction/../x", "#workflow#x", "#code/<x>"):
+        for address in ("", "https://example.com", "#mine/other", "#direction/", "#direction/../x", "#workflow#x", "#library/<x>"):
             self.assertFalse(RETURN_HASH.fullmatch(address), address)
 
 
