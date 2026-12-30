@@ -33,6 +33,7 @@ from activity import Activity, listed
 from leaderboard import Leaderboard
 from reviewing import Reviewing
 from behaviour import Behaviour
+from library import Library
 from core import ITEM_ID, Core, CoreError, slug, title_of
 from reviewer_keys import ReviewerKeys
 from review_desk import DESK_REQUEST_LIMIT, ReviewDesk
@@ -162,6 +163,7 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
         SETUP_ACCOUNT, arena_account,
         *(((activity.config or {}).get("gerrit") or {}).get("reviewer_accounts") or [])) if login}
     leaderboard = Leaderboard(core.api_url, core.project, activity.changelog, lambda: not_people)
+    library = Library(core)
     reviewing = Reviewing(reviewer_dir, data_dir)
     # The behaviour files sit next to the Reviewer folder in the checkout (and in the container).
     behaviour = Behaviour(behaviour_dir or (reviewer_dir.parent / "Behaviour" if reviewer_dir else None))
@@ -330,6 +332,15 @@ def make_handler(*, frontend: Path, submissions: Submissions, votes: Votes, core
                                                  "error": core.error})
             if path == "/api/reviewing":
                 return self.json(HTTPStatus.OK, reviewing.info())
+            if path == "/api/code":
+                return self.json(HTTPStatus.OK, library.index())
+            if path == "/api/code/file":
+                file = library.file(parse_qs(url.query).get("path", [""])[0])
+                if file is None:
+                    return self.json(HTTPStatus.NOT_FOUND, {"error": "The library has no such file."})
+                return self.json(HTTPStatus.OK, file)
+            if path == "/api/code/search":
+                return self.json(HTTPStatus.OK, library.search(parse_qs(url.query).get("q", [""])[0]))
             if path == "/api/behaviour":
                 return self.json(HTTPStatus.OK, behaviour.info())
             if path == "/api/activity":

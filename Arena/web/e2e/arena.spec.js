@@ -188,3 +188,35 @@ test("the Maintainer page: what waits, and asking for another review", async ({ 
   await expect.poll(() => posts).toEqual([["stuck", { number: 7, action: "withdraw" }], ["review-again", { number: 8 }], ["trusted", { login: "bo", trusted: true }]]);
   await expect(page.getByText("1 key from 1 person")).toBeVisible();
 });
+
+test("the code: its numbers, a file's source and lines, reading it, and searching", async ({ page }) => {
+  const path = "PhyslibFrontier/Waves/Basic.lean";
+  const text = "/-! # Waves -/\n/-- A wave. -/\ntheorem wave : True := by\n  trivial\n";
+  answers.code = { commit: "abc", error: null, names: [["Waves.wave", 0, 3, "theorem"]],
+    files: [{ path, title: "Waves", size: 80, lines: 4, results: 1, definitions: 0, changed: 1760000000, commit: "abc" }],
+    stats: { lines: 4, results: 1, definitions: 0, unfinished: 0, files: 1, changes: null, updated: 1760000000 },
+    download: { packed: 1500000, unpacked: 7200000 } };
+  answers["code/file"] = { path, commit: "abc", size: 80, text, blocks: [
+    { type: "text", text: "# Waves\n\nSee `Waves.wave`.", line: 1, end: 1 },
+    { type: "declaration", kind: "theorem", name: "wave", full: "Waves.wave", private: false, statement: "theorem wave : True", body: ":= by\n  trivial", doc: "A wave.", line: 2, at: 3, end: 4 }] };
+  answers["code/search"] = { paths: [path], count: 1 };
+  await open(page, "home");
+  await page.locator("#arena-nav").getByRole("link", { name: "View the code" }).click();
+  await expect(page.getByText("Lemmas and theorems")).toBeVisible();
+  await expect(page.getByText("Changes merged")).toHaveCount(0);   // not known
+  await page.getByText("Download · 7.2 MB unpacked").click();
+  await expect(page.getByRole("link", { name: /Download as .tar.gz/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: /Download as .tar.gz/ })).toBeHidden();
+  await page.getByRole("searchbox", { name: "Find a file or result" }).fill("trivial");
+  await page.locator(".found").getByRole("link", { name: /Basic.lean/ }).click();
+  await expect(page.locator(".row")).toHaveCount(4);
+  await page.getByRole("link", { name: "Line 2", exact: true }).click();
+  await page.getByRole("link", { name: "Line 4", exact: true }).click({ modifiers: ["Shift"] });
+  await expect(page).toHaveURL(/Basic\.lean:2-4$/);
+  await expect(page.locator(".row.picked")).toHaveCount(3);
+  await page.getByRole("link", { name: "Read", exact: true }).click();
+  await expect(page.getByText(":= by")).toBeHidden();
+  await page.locator(".read p").getByRole("link", { name: "Waves.wave" }).click();
+  await expect(page.locator(".declaration.picked")).toContainText("A wave.");
+});

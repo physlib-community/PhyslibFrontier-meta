@@ -8,9 +8,10 @@ const TABLE = /^\s*\|/;
 const ITEM = /^(\s*)([-*]|\d+\.)\s+(.*)$/;
 const ORDERED = /^\s*\d+\./;
 const INDENTED = /^\s{2,}\S/;
-const HTML_ANCHOR = /^\s*<[^>]+>\s*(<\/[^>]+>)?\s*$/;
-const NEW_BLOCK = /^(#{1,6}\s|```|\s*\||\s*([-*]|\d+\.)\s|>|\s*<)/;
-const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(\$\$[^$]+\$\$|\$[^$\n]+\$)/g;
+const RULE = /^\s*([-*_])\1{2,}\s*$/;
+const HTML_ANCHOR = /^\s*<(?!https?:)[^>]+>\s*(<\/[^>]+>)?\s*$/;
+const NEW_BLOCK = /^(#{1,6}\s|```|\s*\||\s*([-*]|\d+\.)\s|>|\s*<(?!https?:)|\s*([-*_])\3{2,}\s*$)/;
+const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(\$\$[^$]+\$\$|\$[^$\n]+\$)|<(https?:\/\/[^>\s]+)>|(https?:\/\/(?:[^\s<>()`]|\([^\s<>()`]*\))+(?<![.,;:!?'"*]))/g;
 
 function linkPiece(label, target, base) {
   if (target.startsWith("#")) return { type: "text", text: label };   // a link within the page on GitHub
@@ -24,12 +25,13 @@ export function parseInline(text, base) {
   const out = [];
   let at = 0;
   for (const match of text.matchAll(INLINE)) {
-    const [whole, code, bold, label, target, math] = match;
+    const [whole, code, bold, label, target, math, marked, bare] = match;
     if (match.index > at) out.push({ type: "text", text: text.slice(at, match.index) });
     if (math !== undefined) out.push({ type: "text", text: math });
     else if (code !== undefined) out.push({ type: "code", text: code });
     else if (bold !== undefined) out.push({ type: "bold", pieces: parseInline(bold, base) });
-    else out.push(linkPiece(label, target, base));
+    else if (label !== undefined) out.push(linkPiece(label, target, base));
+    else out.push(linkPiece(marked || bare, marked || bare, base));
     at = match.index + whole.length;
   }
   if (at < text.length) out.push({ type: "text", text: text.slice(at) });
@@ -136,6 +138,7 @@ export function parseMarkdown(text) {
     const heading = line.match(HEADING);
     let block;
     if (heading) [block, i] = [{ type: "heading", level: Math.min(heading[1].length + 1, 6), text: heading[2] }, i + 1];
+    else if (RULE.test(line)) [block, i] = [{ type: "rule" }, i + 1];
     else if (FENCE.test(line)) [block, i] = readCode(lines, i);
     else if (TABLE.test(line)) [block, i] = readTable(lines, i);
     else if (ITEM.test(line)) [block, i] = readList(lines, i);

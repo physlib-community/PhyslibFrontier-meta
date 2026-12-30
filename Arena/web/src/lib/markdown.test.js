@@ -26,6 +26,17 @@ test("blocks", () => {
   ]);
 });
 
+test("addresses written out are links, without the punctuation after them", () => {
+  const links = (text) => parseInline(text, BASE).filter(({ type }) => type === "link").map(({ href }) => href);
+  assert.deepEqual(links("See <https://a.test/x>, https://b.test/Ice_(water). Also (https://c.test/y)."), ["https://a.test/x", "https://b.test/Ice_(water)", "https://c.test/y"]);
+  assert.deepEqual(links("`https://a.test` [b](https://b.test)"), ["https://b.test/"]);
+  assert.equal(parseMarkdown("<https://a.test/x>")[0].type, "paragraph");
+});
+
+test("a line of dashes is a rule", () => {
+  assert.deepEqual(parseMarkdown("One\n---\nTwo\n\n***").map(({ type }) => type), ["paragraph", "rule", "paragraph", "rule"]);
+});
+
 test("lists: wrapped lines, nested lists and paragraphs in an item", () => {
   const [list, after] = parseMarkdown("3. one\n   wrapped\n   - inner\n     more\n\n   para\n\n4. two\n\nAfter");
   assert.deepEqual([list.ordered, list.start, list.items.length], [true, 3, 2]);

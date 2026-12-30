@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 // The address's #fragment names the page: "#question/<id>" is the question page, for that id.
 const PAGES = {
   home: "home", workflow: "workflow", about: "about", propose: "propose", writer: "writer", reviewing: "reviewing", handbooks: "handbooks",
-  technical: "technical", behaviour: "behaviour",
+  code: "code", technical: "technical", behaviour: "behaviour",
   question: "entry", direction: "entry", paper: "entry",
   goals: "goals", submit: "workflow", mine: "mine", maintainer: "maintainer", review: "maintainer", moderate: "moderate",
   // Addresses from before the Workflow page brought these together.
@@ -24,6 +24,13 @@ export function parseRoute(hash) {
   const page = view === "reviewing" && argument ? "handbooks" : PAGES[view];
   return { view, page, area: AREAS[page] || page, argument };
 }
+
+// Which of a page's own pages is shown: a goal, a handbook's page, or a file, whichever of its lines is asked for.
+const shown = ({ page, argument }) => {
+  if (page === "code") return argument.split(":")[0];
+  return ["entry", "handbooks"].includes(page) ? argument : "";
+};
+export const isSamePlace = (a, b) => a.page === b.page && shown(a) === shown(b);
 
 // A goal's page, and the form to propose one, belong to the list the reader came from: Goals or Workflow.
 export function withOrigin(route, last = "workflow") {
@@ -46,8 +53,8 @@ export function useRoute(onChange) {
     if (followOldLink()) return;
     onChange();
     const next = withOrigin(parseRoute(window.location.hash), route.origin);
-    // Another page, or another goal, starts at its top; places within a page keep the scroll.
-    if (next.page !== route.page || (["entry", "handbooks"].includes(next.page) && next.argument !== route.argument)) window.scrollTo(0, 0);
+    // Another page, goal or file starts at its top; places within a page keep the scroll.
+    if (!isSamePlace(next, route)) window.scrollTo(0, 0);
     setRoute(next);
   });
   useEffect(() => {

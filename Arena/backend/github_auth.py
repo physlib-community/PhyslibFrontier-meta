@@ -29,6 +29,7 @@ LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')
 RETURN_HASH = re.compile(
     r'#(?:home|activity|workflow|goals|directions|submit|mine|mine/reviewer-keys|review|maintainer|about|propose|writer|technical|papers'
     r'|(?:question|goal|direction)/[a-z0-9-]{1,64}|paper/[A-Za-z0-9._-]{1,64}'
+    r'|code(?:/[A-Za-z0-9._%:/-]{1,400})?'
     r'|behaviour(?:/[A-Za-z0-9_-]{1,128})?'
     r'|(?:reviewing|handbooks)(?:/[A-Za-z0-9_-]{1,32}(?:%3A|:)[A-Za-z0-9_.-]{1,96})?)'
 )

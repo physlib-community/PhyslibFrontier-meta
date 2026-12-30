@@ -6,7 +6,9 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | --- | --- |
 | [`server.py`](server.py) | The web server: pages, the API below, and its command-line options. |
 | [`submissions.py`](submissions.py) | The holding area: submitted questions, directions and papers, in SQLite. |
-| [`core.py`](core.py) | The link to the Core: reads `Questions/`, `Directions/` and `Papers/` from a clone of the repository, and opens a change when a submission is approved. |
+| [`core.py`](core.py) | The link to the Core: reads `Questions/`, `Directions/` and `Papers/` from a clone of the repository, and opens a change when a submission is approved. It also gives the Code page the files and their history. |
+| [`library.py`](library.py) | The Code page: every file of the library, what each holds, when it last changed, its text, and searching them all. |
+| [`lean_file.py`](lean_file.py) | Splits a Lean file into its explanations and declarations, by its text alone; Lean is not run. |
 | [`reviewing.py`](reviewing.py) | The Review process page: the reviewers' handbooks, instructions and CI checks, read from the `Reviewer/` folder of the same checkout (`--reviewer-dir`; mounted read-only on a server), with Physlib's handbook pages downloaded as the reviewers do. |
 | [`behaviour.py`](behaviour.py) | The How it behaves page: the feature files of the `Behaviour/` folder of the same checkout (next to `--reviewer-dir`, or `--behaviour-dir`; mounted read-only on a server), parsed into rules, scenarios and steps. |
 | [`activity.py`](activity.py) | The Activity dashboard: reads the last 30 days of changes from the Core (at most every 20 seconds) and gives each a status, its votes, its log (claims, uploads, the reviewer's progress and verdicts), its claim's state and deadline, and what the reviewer is doing on it, read with `Reviewer/app/changelog.py` and the `[claims]` settings of `Reviewer/reviewer.toml` (`--reviewer-dir`). |
@@ -23,6 +25,9 @@ A small Python web server using only the standard library (Python 3.10 or later)
 | `GET /api/questions`, `GET /api/questions/<id>` | anyone | approved questions, and one question with its evidence files |
 | `GET /api/directions` | anyone | approved directions |
 | `GET /api/reviewing` | anyone | the review handbooks with every page's text and GitHub links, the CI checks, the reviewers' instructions |
+| `GET /api/code` | anyone | the library's files, what each declares, the library in numbers, and the size of a download |
+| `GET /api/code/file?path=` | anyone | one file's text, and a Lean file's blocks to read; 404 for anything that isn't a file of the library |
+| `GET /api/code/search?q=` | anyone | the files whose text has those words (the first 50) and how many there are |
 | `GET /api/activity` | anyone | the last 30 days of changes (status, votes, claim, review progress, and the log of those still open) and submissions; a pending or rejected submission's title is shown only to maintainers and its author |
 | `GET /api/activity/<number>` | anyone | one of those changes' log |
 | `GET /api/papers`, `GET /api/papers/<id>` | anyone | papers with counts of their links, and one paper with every link |
