@@ -795,6 +795,49 @@ def order(world):
     assert world.ran[0] == "05-static-security" and world.ran[1] == "build" and len(world.ran) > 2, world.ran
 
 
+# ------------------------------------------------------------ the reviewers' build of main
+
+def share_build(world, key):
+    import test_main_build
+    world.shared = test_main_build.Shared(key)
+
+
+@steps.step("the reviewer server shares a build of main made with my versions of Lean and the packages")
+def shares_build(world):
+    share_build(world, "mine")
+
+
+@steps.step("the reviewer server shares a build of main made with other versions")
+def shares_other_build(world):
+    share_build(world, "other")
+
+
+@steps.step("the download is damaged on the way")
+def damaged(world):
+    world.shared.sent = world.shared.archive[:-1] + b"x"
+
+
+@steps.step("the writer starts a round")
+def starts_a_round(world):
+    world.shared.fetch()
+
+
+@steps.step("it starts from the shared build")
+def starts_from_shared(world):
+    assert world.shared.unpacked == 1, world.shared.logged
+
+
+@steps.step("it doesn't download the same build again in the next round")
+def not_again(world):
+    world.shared.fetch()
+    assert world.shared.unpacked == 1 and world.shared.downloads == 1
+
+
+@steps.step("it builds everything itself")
+def builds_itself(world):
+    assert world.shared.unpacked == 0
+
+
 @steps.step("this writer gave up on it")
 def gave_up_on_it(world):
     main.give_up_on(world.changes[-1]["current_revision"])

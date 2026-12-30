@@ -44,6 +44,24 @@ CI_SCRIPTS = Path("/reviewer/CI-scripts")
 RUNNER = 1000                       # uid and gid of the sandbox user
 LAKE_CACHE = "/tmp/lake-cache"      # Lake's cache in every step's sandbox (see _step)
 DEPS_LABEL = "physlib-reviewer.dependencies"
+# Pack the target branch's build output for writers to download (Sandbox.share_main_build). $1 is its commit, $2
+# its dependency key. The manifest is replaced last, in one step, so it always names a whole archive; the archive
+# before it stays, for a writer that has just read the old manifest.
+SHARE_MAIN_BUILD = """set -eu
+umask 022
+[ -d /main-build/lib ] || { echo 'There is no build output to share.'; exit 1; }
+cd /share
+rm -f ./*.new
+name="main-build-$1.tar.gz"
+tar -czf archive.new -C /main-build .
+bytes=$(stat -c %s archive.new)
+sha256=$(sha256sum archive.new | cut -d' ' -f1)
+printf '{"commit": "%s", "key": "%s", "archive": "%s", "bytes": %s, "sha256": "%s"}\\n' \\
+  "$1" "$2" "$name" "$bytes" "$sha256" > manifest.new
+mv archive.new "$name"
+mv manifest.new main-build.json
+ls -t main-build-*.tar.gz | tail -n +3 | xargs -r rm -f --
+"""
 NAME_CHARS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -492,6 +510,18 @@ class Sandbox:
         if not keep.passed:
             subprocess.run(["docker", "volume", "rm", "-f", self.main_build], capture_output=True)
         return keep.passed
+
+    def share_main_build(self, commit: str, key: str, log_dir: Path) -> bool:
+        """Pack the kept build output of the target branch (build_main) into the volume the `builds` web server
+        (compose.yaml) gives writers it from. That server sees this volume, read-only, and nothing else."""
+        share = f"{self.prefix}_main-build-share"
+        run("docker", "volume", "create", share)
+        self._give_volume_to_runner(share)
+        # Not run from /share: Docker would make that folder as root, and the empty volume would take its owner.
+        return self._step("share the build", ["sh", "-c", SHARE_MAIN_BUILD, "share", commit, key], network="none",
+                          workdir="/", runtime="runc", timeout_minutes=30, log=log_dir / "share.log", mounts=[
+                              f"type=volume,src={self.main_build},dst=/main-build,readonly",
+                              f"type=volume,src={share},dst=/share"]).passed
 
     def ci(self, deps_volume: str, log_dir: Path, main_build: bool = False) -> list[Step]:
         """The CI scripts whose names start with `0` (the static security checks), then, if they all pass,

@@ -15,8 +15,10 @@ checking they name only allowed sources, never the project's Lean code.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -24,6 +26,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +51,8 @@ PREFIX = "physlib-writer"
 KEEP_DEPENDENCY_SETS = 2
 SPACE_NEEDED_GB = 12          # free space on Docker's disk a new version needs: its packages and toolchain
 DOWNLOAD_TRIES = 2            # downloads of one version per round before giving up on it (each takes minutes)
+MAIN_BUILD_LIMIT = 2 * 1024 ** 3     # the largest build of main the writer downloads (it was about 0.1 GB in 2026)
+MAIN_BUILD_MINUTES = 10              # past this, building it here is no slower
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -87,6 +93,24 @@ def disk_full(free: float | None) -> str:
 
 def docker(*args: str) -> str:
     return subprocess.run(["docker", *args], check=True, capture_output=True, text=True).stdout
+
+
+def _open(url: str, timeout: int):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "physlib-writer"}), timeout=timeout)
+
+
+def _download(url: str, path: Path, size: int, sha256: str) -> None:
+    """Download exactly `size` bytes with this hash to `path`, within MAIN_BUILD_MINUTES, or raise."""
+    digest, left, deadline = hashlib.sha256(), size, time.monotonic() + MAIN_BUILD_MINUTES * 60
+    with _open(url, timeout=30) as response, path.open("wb") as out:
+        while left and (chunk := response.read(min(left, 1 << 20))):
+            out.write(chunk)
+            digest.update(chunk)
+            left -= len(chunk)
+            if time.monotonic() > deadline:
+                raise ValueError(f"it didn't arrive within {MAIN_BUILD_MINUTES} minutes")
+    if left or digest.hexdigest() != sha256:
+        raise ValueError("what arrived isn't what the server described")
 
 
 class Sandbox:
@@ -318,6 +342,48 @@ class Sandbox:
         ready.parent.mkdir(parents=True, exist_ok=True)
         ready.write_text(toolchain)
         self.deps_volume = volume
+
+    def fetch_main_build(self, url: str, log=print) -> None:
+        """Start from the build output of `main` that the reviewer server shares at `url`, so that Lean compiles
+        only what differs from it. Lake decides that from the sources, module by module, so an output a few
+        merges old still helps and can't make a stale module pass for a fresh one.
+
+        Only merged code is built there, and what comes back is only ever used inside this sandbox. Taken once
+        per build of main, and only one made with this workspace's own dependencies. It is a head start and
+        nothing more: if anything goes wrong, the writer builds for itself as before."""
+        if not url.startswith("https://") or not self.deps_volume:
+            return
+        key = self.deps_volume.removeprefix(f"{PREFIX}-deps-")
+        taken = self.state / "main-build.taken"
+        base = url.rstrip("/")
+        try:
+            with _open(f"{base}/main-build.json", timeout=15) as response:
+                manifest = json.loads(response.read(10_000))
+            commit, size, sha256 = manifest["commit"], manifest["bytes"], manifest["sha256"]
+            if not (re.fullmatch(r"[0-9a-f]{40}", commit) and re.fullmatch(r"[0-9a-f]{64}", sha256)
+                    and type(size) is int and 0 < size <= MAIN_BUILD_LIMIT):
+                raise ValueError("its description isn't one the writer understands")
+            if manifest["key"] != key:
+                return      # built with other versions of Lean or the packages: no use here
+            built = (self.workspace / ".lake" / "build" / "lib").is_dir()
+            if built and taken.exists() and taken.read_text() == f"{key} {commit}":
+                return      # already started from this one
+            log(f"Downloading the reviewers' build of `main` ({size / 1e6:.0f} MB), so Lean compiles only what's new.")
+            with tempfile.TemporaryDirectory(prefix="main-build-", dir=self.state) as tmp:
+                archive = Path(tmp) / "main-build.tar.gz"
+                _download(f"{base}/main-build-{commit}.tar.gz", archive, size, sha256)
+                # Unpacked beside the old output, then swapped in whole: half of one build over half of another
+                # could leave a module's files not matching the hashes Lake keeps beside them.
+                result = self._run(["sh", "-c", "set -e; cd /work/.lake; rm -rf build.new; mkdir build.new; "
+                                    "tar -xzf /archive/main-build.tar.gz --no-same-owner -C build.new; "
+                                    "[ -d build.new/lib ]; rm -rf build; mv build.new build"],
+                                   mounts=[*self._work_mounts(), f"type=bind,src={tmp},dst=/archive,readonly"],
+                                   network="none", workdir="/work", timeout_minutes=MAIN_BUILD_MINUTES)
+            if not result.passed:
+                raise ValueError(f"unpacking it failed: {result.output.strip()[-300:]}")
+            taken.write_text(f"{key} {commit}")
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
+            log(f"Couldn't use the reviewers' build of `main` ({error}); building it here instead.")
 
     def _volume_exists(self, volume: str) -> bool:
         return subprocess.run(["docker", "volume", "inspect", volume], capture_output=True).returncode == 0

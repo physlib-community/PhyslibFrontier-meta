@@ -272,6 +272,22 @@ Feature: What the reviewer does
       When the change gets a new patch set before the build worker reaches it
       Then it isn't built or voted on, and leaves the build queue
 
+  Rule: Writers can start from this server's build of main
+
+    The reviewer builds `main` whenever it moves on, for changes' builds to start from. A server with a web
+    address for it shares that build with writers. A change's own build is never shared.
+
+    Scenario: The build of main is shared once
+      Given this server has a web address for its builds
+      And it has built main
+      When the build worker has nothing to build, twice
+      Then main's build is packed for writers once
+
+    Scenario: Without a web address nothing is shared
+      Given it has built main
+      When the build worker has nothing to build, twice
+      Then nothing is packed for writers
+
   Rule: Only the reviewer servers' accounts speak for the reviewer
 
     Anyone signed in to Gerrit can post a message with any tag. The reviewer, the writers and

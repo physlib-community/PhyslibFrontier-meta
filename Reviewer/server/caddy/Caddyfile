@@ -1,0 +1,32 @@
+# Gives writers main's build output, packed by the reviewer (share_main_build in app/sandbox.py). Caddy gets
+# and renews the certificate itself. It serves two kinds of file and nothing else, and keeps no access logs.
+{
+	admin localhost:2019
+	servers {
+		# Drop clients that send their request too slowly.
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 1m
+		}
+	}
+}
+
+{$BUILDS_HOST} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	root * /srv
+	@build {
+		method GET HEAD
+		path_regexp ^/main-build(\.json|-[0-9a-f]{40}\.tar\.gz)$
+	}
+	handle @build {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

@@ -228,6 +228,29 @@ Feature: What the writer does
       When the writer brings the change up to date
       Then that file is left with conflict markers for the agent to resolve
 
+  Rule: Starting from the reviewers' build of main
+
+    The reviewer server can share its build of `main`, which only ever holds merged code. The writer starts
+    from it, inside its sandbox, so Lean compiles only what differs. It is only a head start: without it, the
+    writer builds everything itself.
+
+    Scenario: A newer build of main is used
+      Given the reviewer server shares a build of main made with my versions of Lean and the packages
+      When the writer starts a round
+      Then it starts from the shared build
+      And it doesn't download the same build again in the next round
+
+    Scenario: A build made with other versions is left alone
+      Given the reviewer server shares a build of main made with other versions
+      When the writer starts a round
+      Then it builds everything itself
+
+    Scenario: A download that isn't what the server described is thrown away
+      Given the reviewer server shares a build of main made with my versions of Lean and the packages
+      And the download is damaged on the way
+      When the writer starts a round
+      Then it builds everything itself
+
   Rule: Giving up on a change
 
     Scenario: The agent stops without submitting once: the change is tried again

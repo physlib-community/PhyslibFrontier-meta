@@ -241,6 +241,13 @@ else
   export COMPOSE_PROJECT_NAME=physlib-reviewer-local
 fi
 export GERRIT_USER SECRETS_DIR
+# The web address writers download main's build output from, if this server shares it. A bad one only turns
+# sharing off: reviewing matters more, and an automatic update has nobody to ask.
+if [ -n "${BUILDS_HOST:-}" ] && ! [[ "$BUILDS_HOST" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+  warn "BUILDS_HOST in ${ENV_FILE#"$REVIEWER_DIR"/} must be a plain host name, like builds.example.org. Not sharing builds."
+  BUILDS_HOST=""
+fi
+export BUILDS_HOST="${BUILDS_HOST:-}"
 export SANDBOX_IMAGE="$COMPOSE_PROJECT_NAME-sandbox:latest"
 export HOST_CI_SCRIPTS="$REVIEWER_DIR/CI-scripts"
 # Inside the container, "localhost" is the container itself.
@@ -269,6 +276,22 @@ say "Building the sandbox and the reviewer"
 
 say "Starting the reviewer"
 "${COMPOSE[@]}" up -d --force-recreate reviewer
+
+# The web server for main's build output. Nothing here may fail the setup: writers build for themselves without it.
+if [ -n "$BUILDS_HOST" ]; then
+  say "Sharing main's build at https://$BUILDS_HOST"
+  if "${COMPOSE[@]}" --profile builds up -d builds; then
+    # It may have been running already, with an older Caddyfile.
+    for _ in 1 2 3 4 5; do
+      "${COMPOSE[@]}" --profile builds exec -T builds caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 && break
+      sleep 1
+    done
+  else
+    warn "Couldn't start it (are ports 80 and 443 free?). Reviewing isn't affected."
+  fi
+else
+  "${COMPOSE[@]}" --profile builds rm -sf builds >/dev/null 2>&1 || true
+fi
 printf '%s\n' "$NOW" > "$DEPLOYED_FILE"
 record_update ok "deployed" deployed
 if [ "$AUTO_UPDATE" = yes ] && [ "$MODE" = production ]; then

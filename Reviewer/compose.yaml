@@ -13,6 +13,7 @@ services:
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:?}
       VOLUME_PREFIX: ${COMPOSE_PROJECT_NAME:?}
       HOST_CI_SCRIPTS: ${HOST_CI_SCRIPTS:?}   # the host's path to CI-scripts, for the sandbox to mount
+      BUILDS_HOST: ${BUILDS_HOST:-}           # set: share main's build output with writers (the builds service)
     # Secrets are mounted as files in /run/secrets, only into this container.
     # (No API key: the reviewer uses only reviewer keys from PhyslibArena, decrypted in app/keyholder.py.)
     secrets:
@@ -41,6 +42,29 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway   # reaches a local Core server in --local trials
 
+  # Gives writers the build output of main over HTTPS, so they don't compile what is already merged.
+  # server/setup starts it only when BUILDS_HOST is set in server/.env. It faces the internet, so it gets
+  # none of the reviewer's secrets, data or network: only the packed builds, read-only.
+  builds:
+    image: caddy:2
+    profiles: [builds]
+    restart: unless-stopped
+    environment:
+      BUILDS_HOST: ${BUILDS_HOST:-}
+    ports:
+      - "80:80"      # only to get the certificate, and to redirect to HTTPS
+      - "443:443"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 512m
+    networks: [builds]
+    volumes:
+      - ./server/caddy:/etc/caddy:ro
+      - main-build-share:/srv:ro
+      - builds-caddy-data:/data       # its certificate
+      - builds-caddy-config:/config
+
   # Only here so that compose builds the sandbox image; the reviewer runs it.
   sandbox:
     build: sandbox
@@ -56,3 +80,9 @@ volumes:
   checkout:
   prep:
   ci-input:
+  main-build-share:
+  builds-caddy-data:
+  builds-caddy-config:
+
+networks:
+  builds:

@@ -5,6 +5,7 @@ This folder runs a reviewer server: the reviewer program in [`../app`](../app) a
 | File | What it is | Edit it to |
 | --- | --- | --- |
 | [`setup`](setup) | Sets up the reviewer, checks its account, starts it, and installs the update timer. | change how a reviewer is installed |
+| [`caddy/Caddyfile`](caddy/Caddyfile) | The web server that shares `main`'s build with writers, if turned on. | change what it serves |
 | [`update`](update), [`lib/common.sh`](lib/common.sh) | Applies new commits; run by the timer. Identical copies live in [`Core/server`](../../Core/server) and [`Arena/server`](../../Arena/server); a GitHub check fails if they differ. | change every copy together |
 
 ## Set it up
@@ -30,6 +31,22 @@ The reviewer won't start until both prompts (`prompts/code-review.md` and `promp
 Re-run the script at any time to check the setup again, or to restart the reviewer after editing `reviewer.toml` or the prompts. To change the Gerrit password, run `./Reviewer/server/setup --replace gerrit-http-password`.
 
 To try it against a local Core server (`./Core/initial-setup --local`), run `./Reviewer/server/setup --local`. It keeps its settings and secrets separate from production, and doesn't install the update timer. It works without gVisor, but then the sandbox is an ordinary container.
+
+## Sharing main's build with writers
+
+The reviewer already keeps the build output of `main`. It can share it over HTTPS, so writers compile only what differs from it instead of the whole library. This is off until you turn it on:
+
+1. Point a DNS name, such as `builds.example.org`, at this server.
+2. Open ports 80 and 443 in its firewall. Port 80 is only for getting the certificate and redirecting to HTTPS.
+3. Add `BUILDS_HOST=builds.example.org` to `Reviewer/server/.env` and run `./Reviewer/server/setup`.
+4. Check that `https://builds.example.org/main-build.json` answers. The reviewer packs the build when its build queue is next empty.
+5. Set `url` under `[main_build]` in [`Writer/writer.toml`](../../Writer/writer.toml) by pull request.
+
+After each build of `main`, the reviewer packs the output and describes it in `main-build.json`: the commit, the dependency versions, the size and a SHA-256. It keeps the newest two. Only merged code is ever in it, never a change's build.
+
+The web server is a separate container (`builds` in [`../compose.yaml`](../compose.yaml)). It sees only the packed builds, read-only: not the Docker socket, the secrets, the reviewer's data or its network. If it can't start, reviewing carries on.
+
+To turn it off, remove `BUILDS_HOST`, run `setup` again and close the ports. Writers go back to building for themselves.
 
 ## Automatic updates
 
