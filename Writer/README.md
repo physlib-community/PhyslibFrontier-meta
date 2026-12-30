@@ -26,7 +26,6 @@ physlib-frontier setup                         # change your account
 ```
 
 Other `work` options:
-- `--note "..."`: extra directions for the agent.
 - `--no-upload`: stop before uploading.
 - `--task ID`: choose the task (`--task revise` only revises a change that was sent back).
 - `--change N`: revise change N.

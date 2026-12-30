@@ -76,7 +76,7 @@ class CodexTests(unittest.TestCase):
                     codex_cli.check_login()
 
     def test_real_mcp_permissions_and_submission(self):
-        def session(settings, system, note, *, server):
+        def session(settings, system, text, *, server):
             def call(name, args):
                 body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                    "params": {"name": name, "arguments": args}}).encode()
@@ -99,7 +99,7 @@ class CodexTests(unittest.TestCase):
 
         with patch.object(codex_cli, "_exec", session), patch.object(codex_cli, "check_login"), \
                 patch.object(codex_cli, "verify_tools"):
-            result = codex_cli.run({}, "system", "note", self.ctx, make_tools(self.ctx))
+            result = codex_cli.run({}, "system", self.ctx, make_tools(self.ctx))
         self.assertEqual(result["title"], "Test")
         self.ctx.sandbox.run.assert_called_once_with("lake build")
         self.assertEqual([p.name for p in self.ctx.workspace.root.iterdir()], ["ok.lean"])
@@ -107,7 +107,7 @@ class CodexTests(unittest.TestCase):
     def test_text_cannot_submit(self):
         with patch.object(codex_cli, "_exec", return_value='{"title":"fake"}'), \
                 patch.object(codex_cli, "check_login"), patch.object(codex_cli, "verify_tools"):
-            self.assertIsNone(codex_cli.run({}, "system", "", self.ctx, make_tools(self.ctx)))
+            self.assertIsNone(codex_cli.run({}, "system", self.ctx, make_tools(self.ctx)))
 
     def test_no_upload_round_without_anthropic_credentials(self):
         cfg = main.load_toml(WRITER / "writer.toml")
@@ -121,7 +121,7 @@ class CodexTests(unittest.TestCase):
 
         def session(settings, system, text, *, server=None, schema=None, extra=None):
             if server:
-                self.assertEqual(text, "test note")
+                self.assertEqual(text, "Start on the task.")
                 server.call("write_file", {"path": "ok.lean", "content": "ok"})
                 submission = {"title": "Test", "description": "done"}
                 server.call("review", submission)
@@ -141,7 +141,7 @@ class CodexTests(unittest.TestCase):
               patch.object(main.handbook, "for_task", return_value={"Code": {"page": "rules"}}),
               patch.object(main, "log"), patch.object(codex_cli, "_exec", session),
               patch.object(codex_cli, "check_login"), patch.object(codex_cli, "verify_tools")):
-            status = main._round(Mock(no_upload=True, note="test note"), "test", True, cfg, reviewer, {},
+            status = main._round(Mock(no_upload=True), "test", True, cfg, reviewer, {},
                                  "test", cfg["core"], "codex", {}, {"permissions": ["ok.lean"]}, None)
         self.assertEqual(status, 0)
         self.assertEqual((workspace.root / "ok.lean").read_text(), "ok")

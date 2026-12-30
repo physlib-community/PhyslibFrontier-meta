@@ -10,7 +10,7 @@ A backend module defines:
     NAME, LABEL         its --agent name, and how the writer describes it
     READS_PDF           whether run() can be given a PDF (otherwise it gets the PDF's text)
     problem(cfg)        why it can't run on this computer, or None
-    run(cfg, system, note, ctx, tools, document) -> the submission, or None
+    run(cfg, system, ctx, tools, document) -> the submission, or None
     ask_json(cfg, reviewer_cfg, system, text, schema, effort) -> dict   (for the self-review)
 """
 

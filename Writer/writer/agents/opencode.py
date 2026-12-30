@@ -118,7 +118,7 @@ def _config(s: dict, system: str, server: ToolServer) -> tuple[dict, str]:
     return config, model
 
 
-def run(cfg: dict, system: str, note: str, ctx, tools: list, document=None) -> dict | None:
+def run(cfg: dict, system: str, ctx, tools: list, document=None) -> dict | None:
     """Run the agent with opencode until it submits. `document` is a PDF, as (title, bytes)."""
     if not shutil.which("opencode"):
         raise AgentError("opencode isn't installed: https://opencode.ai")
@@ -134,7 +134,7 @@ def run(cfg: dict, system: str, note: str, ctx, tools: list, document=None) -> d
         # opencode takes its working folder from PWD, so both are set to the empty folder.
         env = {**os.environ, "XDG_CONFIG_HOME": str(folder / "config"), "PWD": str(folder)}
         command = ["opencode", "run", "--pure", "--dir", str(folder), "--agent", "writer", "--model", model,
-                   "--format", "json", chat._kickoff(note, document)]
+                   "--format", "json", chat._kickoff(document)]
         deadline = time.monotonic() + s["timeout_minutes"] * 60
         process = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)

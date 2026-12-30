@@ -45,9 +45,9 @@ def problem(cfg: dict) -> str | None:
     return None
 
 
-def run(cfg: dict, system: str, note: str, ctx, tools: list, document=None) -> dict | None:
+def run(cfg: dict, system: str, ctx, tools: list, document=None) -> dict | None:
     s = settings(cfg)
-    return chat.run_loop(chat.OpenAIStyle(s), s, system, note, ctx, tools, document)
+    return chat.run_loop(chat.OpenAIStyle(s), s, system, ctx, tools, document)
 
 
 def ask_json(cfg: dict, reviewer_cfg: dict, system: str, text: str, schema: dict, effort: str) -> dict:

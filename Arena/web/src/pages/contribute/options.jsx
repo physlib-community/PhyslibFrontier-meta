@@ -14,7 +14,6 @@ export const WRITE = [
   [["--change N"], "Revise change number N."],
   [["--agent NAME"], <>Which AI does the work: <code>claude</code>, <code>codex</code>, <code>api</code>, <code>openai</code>, <code>ollama</code> or <code>opencode</code>. Without it, the first that is ready of your Claude subscription, ChatGPT subscription and Anthropic API key.</>],
   [["--model NAME"], "Which of its models to use."],
-  [["--note \"…\""], "Give the AI extra directions."],
   [["--no-upload"], "Stop before uploading, and leave the change on your computer."],
 ];
 
