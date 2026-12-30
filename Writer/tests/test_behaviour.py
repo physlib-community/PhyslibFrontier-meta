@@ -833,6 +833,17 @@ def not_again(world):
     assert world.shared.unpacked == 1 and world.shared.downloads == 1
 
 
+@steps.step("I have most of main built already")
+def mostly_built(world):
+    world.shared.fetch()
+    world.shared.main_moves_on("P/Alone.lean")
+
+
+@steps.step("it keeps its own build, and downloads nothing")
+def keeps_its_own(world):
+    assert world.shared.downloads == 1, world.shared.logged
+
+
 @steps.step("it builds everything itself")
 def builds_itself(world):
     assert world.shared.unpacked == 0

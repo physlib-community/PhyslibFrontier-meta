@@ -240,6 +240,12 @@ Feature: What the writer does
       Then it starts from the shared build
       And it doesn't download the same build again in the next round
 
+    Scenario: A build that would save little is left alone
+      Given the reviewer server shares a build of main made with my versions of Lean and the packages
+      And I have most of main built already
+      When the writer starts a round
+      Then it keeps its own build, and downloads nothing
+
     Scenario: A build made with other versions is left alone
       Given the reviewer server shares a build of main made with other versions
       When the writer starts a round
