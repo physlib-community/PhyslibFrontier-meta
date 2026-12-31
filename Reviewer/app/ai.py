@@ -211,14 +211,16 @@ def page_result(ask) -> dict:
             return {"applies": False, "score": 5, "points": []}
         if result["score"] == 5:
             return {**result, "points": []}
-        if result["points"]:
-            answer = {**result, "points": [with_rule(point) for point in result["points"]]}
-            if all(point.get("rule", "").strip() for point in result["points"]):
+        # Check the explanation before appending the quoted rule.
+        points = [point for point in result["points"] if point["point"].strip()]
+        if points:
+            answer = {**result, "points": [with_rule(point) for point in points]}
+            if all(point.get("rule", "").strip() for point in points):
                 return answer
             unquoted = answer
     if unquoted:
         return unquoted
-    raise ReviewUnavailable(f"it scored {result['score']} twice without saying what to change")
+    raise ReviewUnavailable("it scored below 5 twice without saying what to change")
 
 
 class AIReviewer:

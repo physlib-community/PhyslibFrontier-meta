@@ -98,6 +98,18 @@ class CheckResult(unittest.TestCase):
         _, pages = desk.check_result(result, PAGES)
         self.assertIn("error", pages[("Code", "Basic.md")])
 
+    def test_a_blank_point_is_not_feedback(self):
+        page = GOOD["pages"]["Code"]["Naming.md"]
+        blank = {"path": "", "line": 0, "point": " \t "}
+        for points in ([blank], [blank, *page["points"]]):
+            code = {**GOOD["pages"]["Code"], "Naming.md": {**page, "points": points}}
+            _, pages = desk.check_result({**GOOD, "pages": {"Code": code}}, PAGES)
+            checked = pages[("Code", "Naming.md")]
+            if len(points) == 1:
+                self.assertIn("error", checked)
+            else:
+                self.assertEqual(checked, page)
+
     def test_a_page_that_doesnt_apply_scores_five(self):
         result = {**GOOD, "pages": {"Code": {**GOOD["pages"]["Code"], "Basic.md": {"applies": False, "score": 2,
                                                                                   "points": []}}}}

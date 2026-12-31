@@ -115,6 +115,22 @@ class OpenAIReviews(unittest.TestCase):
         self.assertEqual(ask(unquoted, unquoted), ("Name it better.", 2))
         self.assertEqual(ask(unquoted, empty), ("Name it better.", 2))
 
+    def test_a_rule_alone_does_not_say_what_to_change(self):
+        blank = {**PAGE, "points": [{**PAGE["points"][0], "point": " \n "}]}
+        self.replies = [answer(json.dumps(blank)), answer(json.dumps(PAGE))]
+        result = self.reviewer.review_page("Review it.", "Code", "Names", "Use good names.", "<change/>")
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("Name it better.", result["points"][0]["point"])
+        with self.assertRaises(ai.ReviewUnavailable):
+            ai.page_result(lambda: blank)
+
+    def test_blank_points_do_not_discard_useful_feedback(self):
+        point = PAGE["points"][0]
+        reply = {**PAGE, "points": [{**point, "point": "", "rule": ""}, point]}
+        ask = mock.Mock(return_value=reply)
+        self.assertEqual(ai.page_result(ask)["points"], [ai.with_rule(point)])
+        ask.assert_called_once()
+
     def test_the_security_check(self):
         self.replies = [answer('{"decision": "pass", "reason": "fine"}')]
         self.assertEqual(self.reviewer.security_review("Check it.", "<change/>"), {"decision": "pass", "reason": "fine"})

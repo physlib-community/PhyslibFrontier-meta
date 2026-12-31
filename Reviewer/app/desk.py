@@ -177,8 +177,9 @@ def check_result(result: object, pages: dict) -> tuple[dict, dict]:
         for point in points:
             if not isinstance(point, dict) or type(point.get("line")) is not int or point["line"] < 0:
                 raise ValueError("a point has the wrong shape")
-            clean.append({"path": _text(point.get("path"), 400), "line": point["line"],
-                          "point": _text(point.get("point"), 6000)})
+            path, text = _text(point.get("path"), 400), _text(point.get("point"), 6000)
+            if text.strip():
+                clean.append({"path": path, "line": point["line"], "point": text})
         if score < 5 and not clean:
             checked[key] = {"error": "it scored below 5 without saying what to change"}
         else:
