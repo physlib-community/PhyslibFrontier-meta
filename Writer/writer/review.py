@@ -454,7 +454,7 @@ def run(cfg: dict, reviewer_cfg: dict, backend: str, capacity: int, log, until=N
             low = sum(1 for items in answer["pages"].values() for entry in items.values()
                       if entry.get("error") or entry.get("score", 5) < 5)
             log(f"Change {payload['change_number']}: security check {answer['security']['decision']}; {low} handbook "
-                "page(s) below 5. Signed and sent; the server goes on with CI and votes.")
+                "page(s) below 5. Signed and sent to the reviewer server.")
 
     working: list[threading.Thread] = []
     signed = Signed(SIGNED)

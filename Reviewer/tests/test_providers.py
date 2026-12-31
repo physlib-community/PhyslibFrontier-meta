@@ -92,6 +92,8 @@ class OpenAIReviews(unittest.TestCase):
                                                   "schema": ai.PAGE_SCHEMA})
         self.assertIs(body["store"], False)
         self.assertIn("one page of one of the project's review handbooks", body["instructions"])
+        # The server can send a change back without running CI.
+        self.assertNotIn("passed CI", body["instructions"])
         # The change first, then the page: the same order as on Anthropic, so the change's prefix is shared.
         self.assertEqual([part["text"] for part in body["input"][0]["content"]][0], "<change>diff</change>")
         self.assertIn('<handbook_page handbook="Code" name="Names">', body["input"][0]["content"][1]["text"])
