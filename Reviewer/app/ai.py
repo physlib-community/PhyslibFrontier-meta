@@ -51,7 +51,7 @@ UNTRUSTED = (
 # Doesn't say which score lets a change merge: the reviewer should only judge, not decide that.
 PAGE_FRAME = """You review changes to PhyslibFrontier, a Lean 4 project that builds on Physlib.
 Each change is written to make progress on one task, named in the <task> section.
-The change has already built and passed CI.
+Review the supplied text without assuming a successful build or CI result.
 
 You check the change against one page of one of the project's review handbooks, given in
 <handbook_page>, and nothing else. Other reviewers check the other pages, so ignore anything

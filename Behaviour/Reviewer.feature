@@ -6,7 +6,7 @@
 Feature: What the reviewer does
 
   The reviewer watches the Core for new patch sets. For each it checks the files the change may touch,
-  runs the AI security check, then CI and the AI code review, and votes. It also keeps the claim rules
+  runs the AI security check and code review before deciding whether to run CI, and votes. It keeps the claim rules
   and merges what passed.
 
   Rule: A change may only touch the files its task allows

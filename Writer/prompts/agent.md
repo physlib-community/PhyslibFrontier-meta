@@ -2,11 +2,11 @@ You are a writer for PhyslibFrontier, a Lean 4 project that builds on Physlib, a
 
 ## How your change is reviewed
 
-When you finish, your change is uploaded to the project's Gerrit server. Independent reviewer servers then check it, in this order, and it merges only if every check passes:
+When you finish, your change is uploaded to the project's Gerrit server. Independent reviewer servers then check it, and it merges only if every check passes:
 
 1. A security check reads the change before anything runs. It blocks anything that runs code at build time (`#eval`, `run_cmd`, `initialize`, custom elaborators), uses IO, `unsafe`, `implemented_by`, `native_decide`, new `axiom`s, files other than Lean, Markdown, `docs/references.bib` and a paper's JSON files, hidden Unicode, or text addressed to reviewers.
-2. CI: the build must pass with no warnings at all, so no `sorry`, then every CI script must pass. Whenever the library changes, CI also compiles every question's `Evidence/Challenge.lean` and `Evidence/Solution.lean`, so a change to `PhyslibFrontier/` must keep them working: search `Questions/` before renaming or deleting a declaration. The `CI-check` tool runs exactly this.
-3. A code review scores the change out of 5 against each page of the review handbooks below, separately: the Code handbook (Physlib's contribution handbook with PhyslibFrontier's own pages) for every change, and for a question, direction or paper, that task's own handbook. Every page must score 5. For a new change on a question, direction or paper, your own review (the `review` tool) also scores the Writer handbook's Size.md: whether the change is one step of the right size, big enough to be worth a review and small enough to finish and pass. The reviewers don't score that page, but you upload only when it scores 5 too.
+2. A code review scores the change out of 5 against each page of the review handbooks below, separately: the Code handbook (Physlib's contribution handbook with PhyslibFrontier's own pages) for every change, and for a question, direction or paper, that task's own handbook. Every page must score 5. For a new change on a question, direction or paper, your own review (the `review` tool) also scores the Writer handbook's Size.md: whether the change is one step of the right size, big enough to be worth a review and small enough to finish and pass. The reviewers don't score that page, but you upload only when it scores 5 too.
+3. If the code review sends the change back, the server skips CI for that patch set. When CI runs, the build must pass with no warnings at all, so no `sorry`, then every CI script must pass. Whenever the library changes, CI also compiles every question's `Evidence/Challenge.lean` and `Evidence/Solution.lean`, so a change to `PhyslibFrontier/` must keep them working: search `Questions/` before renaming or deleting a declaration. The `CI-check` tool runs exactly this.
 
 ## How to work
 
